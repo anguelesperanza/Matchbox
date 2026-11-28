@@ -282,6 +282,62 @@ destroy_texture :: proc(texture:Texture)
 
 calculate_thumbstick_dead_zone :: proc(axis:[2]f32, dead_zone:f32 = mbi.thumbstick_settings.dead_zone) -> [2]f32
 
+// Desktop input and window (handhelds: stubs that answer "nothing happened")
+is_key_repeated :: proc(key:Key) -> bool
+get_typed_text :: proc() -> string
+is_close_requested :: proc() -> bool
+set_close_confirmation :: proc(enabled:bool = true)
+get_mouse_wheel_horizontal_value :: proc() -> i16
+set_cursor_shape :: proc(shape:Cursor_Shape)
+get_clipboard_text :: proc(allocator := context.temp_allocator) -> string
+set_clipboard_text :: proc(text:string) -> bool
+get_dropped_files :: proc() -> []Dropped_File
+get_display_scale :: proc() -> f32
+set_minimum_window_size :: proc(width:i32, height:i32)
+
+// Render targets, window read-back and multisampling
+read_window_pixels :: proc(allocator := context.allocator) -> (pixels:[]u8, size:[2]i32)
+set_window_samples :: proc(samples:i32) -> i32
+resize_render_target :: proc(target:^Render_Target, width, height:i32) -> (resized:bool)
+
+// Lights beyond sun, point and spot; shadows (PC only in effect: the handhelds draw an area light as a point light and no shadows)
+create_area_rect_light :: proc(position, direction, right:[3]f32, width, height:f32, color:[4]f32 = WHITE) -> Light
+create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]f32 = WHITE) -> Light
+set_shadow_casting :: proc(enabled:bool)
+get_shadow_settings :: proc(settings:Shadow_Settings) -> Shadow_Settings
+calculate_shadow_caster :: proc(lighting:Lighting_State) -> int
+calculate_shadow_matrix :: proc(light:Light, settings:Shadow_Settings) -> matrix[4, 4]f32 // PC only
+
+// Clipping (a scissor rectangle for the draws between clip_start and clip_end)
+clip_start :: proc(min, max:[2]f32)
+clip_end :: proc()
+get_clip_rectangle :: proc() -> (min, max:[2]f32, active:bool)
+
+// Rays and picking
+calculate_ray_point :: proc(ray:Ray, distance:f32) -> [3]f32
+calculate_ray_from_screen :: proc(camera:Camera, point, min, max:[2]f32) -> Ray
+calculate_world_to_screen :: proc(camera:Camera, point:[3]f32, min, max:[2]f32) -> (screen:[2]f32, in_front:bool)
+calculate_ray_plane :: proc(ray:Ray, point, normal:[3]f32) -> (distance:f32, hit:bool)
+calculate_ray_sphere :: proc(ray:Ray, centre:[3]f32, radius:f32) -> (distance:f32, hit:bool)
+calculate_ray_box :: proc(ray:Ray, lower, upper:[3]f32) -> (distance:f32, hit:bool)
+calculate_ray_oriented_box :: proc(ray:Ray, lower, upper:[3]f32, model:matrix[4, 4]f32) -> (distance:f32, hit:bool)
+
+// Lines and shapes
+render_line_3d :: proc(start, end:[3]f32, color:[4]f32)
+render_grid :: proc(slices:int, spacing:f32, color:[4]f32, height:f32 = 0)
+render_bounds_wires :: proc(lower, upper:[3]f32, color:[4]f32, model:matrix[4, 4]f32 = linalg.MATRIX4F32_IDENTITY)
+create_line_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh)
+create_line_geometry :: proc(allocator := context.allocator) -> (vertices:[]Vertex, indices:[]u16)
+render_circle_outline :: proc(position:[3]f32, radius, thickness:f32, color:[4]f32)
+render_texture_rectangle :: proc(texture:Texture, min, max:[2]f32, z:f32 = 0, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {0, 0, 1, 1})
+
+// Fonts and loading that reports failure instead of stopping (PC)
+create_font_metrics :: proc(bytes:[]byte, pixel_size:f32, pixels_per_unit:f32 = 0) -> Font
+load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture, ok:bool)
+load_skybox_panorama_checked :: proc(filename:string) -> (skybox:Skybox, ok:bool)
+load_skybox_cubemap_checked :: proc(filename:string) -> (skybox:Skybox, ok:bool)
+get_asset_names :: proc(asset_type:Asset_Type, extensions:[]string = {}, allocator := context.temp_allocator) -> []string
+
 print :: proc(args: ..any)
 get_window_size :: proc() -> [4]i32
 get_asset :: proc(filename:string, asset_type:Asset_Type) -> string

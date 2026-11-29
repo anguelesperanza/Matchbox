@@ -88,6 +88,14 @@ if not "%SRC%"=="." (
     call :pack_models %SRC%\assets\vita\models
     if errorlevel 1 goto :fail
 )
+:: Matchbox: the levels, as app0:/assets/levels/<name>.json, in the same order as the models
+echo Copying levels...
+call :copy_levels assets\levels %STAGE%\levels
+call :copy_levels assets\vita\levels %STAGE%\levels
+if not "%SRC%"=="." (
+    call :copy_levels %SRC%\assets\levels %STAGE%\levels
+    call :copy_levels %SRC%\assets\vita\levels %STAGE%\levels
+)
 echo.
 echo === Building %TARGET% ===
 :: ---------------------------------------------------------------
@@ -204,6 +212,15 @@ for %%m in ("%~1\*.gltf" "%~1\*.glb") do (
     "%MODELPACK%" "%%~m" "%MODELOUT%" "%STAGE%\images" 64
     if errorlevel 1 exit /b 1
 )
+exit /b 0
+:: ---------------------------------------------------------------
+:: Matchbox: copies one levels folder's level files into %~2, subfolders kept, over what is
+:: there. .level as well as .json: Stargate still opens levels saved before the change to .json.
+:: The same as in 3ds_build.bat
+:: ---------------------------------------------------------------
+:copy_levels
+if not exist "%~1" exit /b 0
+for %%e in (json level) do xcopy /S /Y "%~1\*.%%e" "%~2\" >nul 2>nul
 exit /b 0
 :fail
 echo.

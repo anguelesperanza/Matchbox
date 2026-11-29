@@ -579,6 +579,7 @@ when VITA {
 	*/
 	@(private)
 	render_item :: proc(item:Render_Item, blend:Blend_Mode) {
+		if item.mesh.index_count == 0 do return // an empty mesh (create_line_mesh until P3) has no index buffer to hand the GPU
 		// A game shader replaces the built-in for the meshes it has a pipeline for (shader_vita_freestanding_arm32.odin)
 		if data, pipeline := choose_game_shader(item); pipeline != nil {
 			render_game_item(item, blend, data, pipeline)

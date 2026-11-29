@@ -64,3 +64,12 @@ Use it to click things drawn between screen_start and screen_end*/
 calculate_mouse_screen_position :: proc() -> [2]f32 {
 	return calculate_mouse_world_position(get_screen_camera())
 }
+
+/*
+	A point in window pixels (a dropped file's `position`, say) as a position on the HUD, in HUD units: what `calculate_mouse_screen_position`
+	answers for the mouse, for any other point in the window. Sums the same things it does -- the internal resolution, the HUD's height --
+	so a game does not have to. Shared, because on the handhelds the window is the screen and the same sum holds
+*/
+calculate_screen_position_from_window_pixels :: proc(point:[2]f32) -> [2]f32 {
+	return calculate_screen_to_world_2d(get_screen_camera(), calculate_pointer_draw_position(point), get_pointer_draw_size())
+}

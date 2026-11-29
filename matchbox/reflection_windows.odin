@@ -18,14 +18,6 @@ import "core:strconv"
 import "core:strings"
 import "vendor:directx/dxgi"
 
-Block_Kind :: enum {
-	FRAME,
-	RENDER,
-	GAME,
-	LIGHTS, // declared by mbsc when a shader calls a light built-in, filled from mbi.lighting (light.odin)
-	SKIN, // a skinned draw's joint palette: three row arrays of `mbi.skin_settings.joint_limit` rows (skin.odin)
-}
-
 Reflected_Block :: struct {
 	present:bool,
 	register:int,

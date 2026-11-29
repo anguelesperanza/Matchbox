@@ -836,6 +836,7 @@ when !VITA {
 	/*Issues the draw call for one queued item. The pipeline is bound and the render state set*/
 	@(private)
 	render_item :: proc(pipeline:^Render_Pipeline, item:Render_Item) {
+		if item.mesh.index_count == 0 do return // an empty mesh (create_line_mesh until P3) has no index buffer to hand the GPU
 		if pipeline.lighting == .PER_PIXEL do set_lighting_unit_material(item.material)
 		// The material the per-vertex shader (or a game shader that lights in its own code) reads; -1, and skipped, in
 		// the others. A single float is written to every lane: the program reads it as a scalar from any one

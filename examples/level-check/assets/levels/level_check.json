@@ -1,0 +1,24 @@
+{
+	"version": 1,
+	"settings": {
+		"background": [0.1, 0.1, 0.1, 1],
+		"lighting": {"enabled": false, "exposure": 1}
+	},
+	"entities": [
+		{
+			"id": 1, "name": "crate_left", "parent": 0,
+			"transform": {"position": [-2, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+			"model": {"path": "assets/models/test_crate.glb", "tint": [1, 1, 1, 1], "casts_shadow": false}
+		},
+		{
+			"id": 2, "name": "crate_right", "parent": 0,
+			"transform": {"position": [2, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+			"model": {"path": "assets/models/test_crate.glb", "tint": [0.3, 0.6, 1, 1], "casts_shadow": false}
+		},
+		{
+			"id": 3, "name": "ball", "parent": 0,
+			"transform": {"position": [0, 0.5, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+			"model": {"path": "primitive:sphere", "tint": [0, 1, 0, 1], "casts_shadow": false}
+		}
+	]
+}

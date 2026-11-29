@@ -26,6 +26,15 @@ package matchbox
 	missing file is `ok` = false from load_shader_checked and a stop from load_shader
 */
 
+// The uniform blocks a shader can declare, which its reflection file names. Shared, so code naming one builds on every target
+Block_Kind :: enum {
+	FRAME,
+	RENDER,
+	GAME,
+	LIGHTS, // declared by mbsc when a shader calls a light built-in, filled from mbi.lighting (light.odin)
+	SKIN, // a skinned draw's joint palette: three row arrays of `mbi.skin_settings.joint_limit` rows (skin.odin)
+}
+
 // Zero is the built-in. What it points to differs per target (shader_windows.odin)
 Shader :: struct {
 	data: rawptr,

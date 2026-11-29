@@ -5,12 +5,11 @@ package level
 	------------------
 	A level on disk is JSON (`marshal_level`, `unmarshal_level`). Loading one
 	for use also loads its models and works out where everything is; saving
-	one writes the file safely.
+	one writes the file safely, on PC only (load_windows.odin).
 */
 
 import "core:encoding/json"
 import "core:log"
-import "core:os"
 import "core:strings"
 
 import mb ".."
@@ -20,7 +19,14 @@ import mb ".."
 Level_Error :: union #shared_nil {
 	json.Unmarshal_Error,
 	json.Marshal_Error,
-	os.Error,
+	Level_File_Error,
+}
+
+// A file that could not be read or written. Not `core:os`'s error, which the handhelds do not have; save_level logs that one
+Level_File_Error :: enum {
+	NONE,
+	NOT_READ,
+	NOT_WRITTEN,
 }
 
 /*
@@ -32,14 +38,22 @@ Level_Error :: union #shared_nil {
 	level loads, with the loss written down. The editor, which wants to show
 	those, calls `unmarshal_level` and `load_level_models` itself.
 
-	The file is read from disk (PC only for now). A model path is looked for in Matchbox's
-	`models/` asset folder; a leading `assets/models/` in the saved path (the editor writes
-	paths from the project root) is dropped first.
+	The file is read through Matchbox, so the same call works on every target. A path from
+	the project root, `assets/levels/x.json`, is read from the folder the build packed it into
+	on a handheld (`romfs:/levels/`, `app0:/assets/levels/`) and as it is on PC; any other path
+	is read as it is. A model path is looked for in Matchbox's `models/` asset folder; a
+	leading `assets/models/` in the saved path (the editor writes paths from the project root)
+	is dropped first.
 
 	`destroy_level` when finished; it releases the models too.
 */
 load_level :: proc(path: string, allocator := context.allocator) -> (level: Level, err: Level_Error) {
-	data := os.read_entire_file(path, allocator) or_return
+	file_path := build_level_file_path(path, context.temp_allocator)
+	data, read_ok := mb.read_file_bytes(file_path, allocator)
+	if read_ok == false {
+		log.warnf("could not read the level file %q", file_path)
+		return {}, .NOT_READ
+	}
 	defer delete(data, allocator)
 
 	problems: [dynamic]string
@@ -99,28 +113,6 @@ load_level_models :: proc(level: ^Level) -> (missing: int) {
 	return missing
 }
 
-/*
-	Writes the level to `path`, by writing a temporary file beside it and
-	renaming that over the old one, so a crash or a full disk halfway through
-	leaves the previous file whole rather than half a level. The rename
-	replaces an existing file on Windows as well as elsewhere.
-
-	Through `core:os` rather than Matchbox, which reads files but has no reason
-	to write into a game's own folder: saving a level is for the editor, on a
-	desktop. Matchbox has no per-user save folder yet, so a game saving its players' progress picks its own.
-*/
-save_level :: proc(level: Level, path: string, instancing := true, allocator := context.allocator) -> Level_Error {
-	data := marshal_level(level, instancing, allocator) or_return
-	defer delete(data, allocator)
-
-	temporary := strings.concatenate({path, ".tmp"}, allocator)
-	defer delete(temporary, allocator)
-
-	os.write_entire_file(temporary, data) or_return
-	os.rename(temporary, path) or_return
-	return nil
-}
-
 // A model path as a model: a generated primitive, or a file.
 @(private)
 build_model :: proc(path: string) -> (model: mb.Model, ok: bool) {
@@ -138,3 +130,17 @@ build_model :: proc(path: string) -> (model: mb.Model, ok: bool) {
 // What the editor writes in front of every model path, which Matchbox's model lookup supplies itself
 @(private)
 MODEL_PATH_PREFIX :: "assets/models/"
+
+// Where a level path is on this target. The handhelds' builds pack assets/levels into their own folder, the way get_asset finds a model's packed copy
+@(private)
+build_level_file_path :: proc(path: string, allocator := context.allocator) -> string {
+	LEVEL_PATH_PREFIX :: "assets/levels/"
+	when ODIN_OS == .Windows {
+		// PC reads the project's own folders, and init may not have run (a tool, a test), which would leave mbi.asset_path empty
+		return path
+	} else {
+		if !strings.has_prefix(path, LEVEL_PATH_PREFIX) do return path
+		joined, _ := strings.concatenate({mb.mbi.asset_path, "levels/", path[len(LEVEL_PATH_PREFIX):]}, allocator)
+		return joined
+	}
+}

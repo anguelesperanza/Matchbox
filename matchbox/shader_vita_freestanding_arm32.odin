@@ -141,7 +141,7 @@ when VITA {
 			if report_missing do print("Shader file name too long:", name)
 			return nil
 		}
-		bytes := read_file_bytes(path)
+		bytes, _ := read_file_bytes(string(path))
 		if bytes == nil && report_missing do print("No such shader file:", string(path), "(build it with the project's build_shaders.bat)")
 		return bytes
 	}

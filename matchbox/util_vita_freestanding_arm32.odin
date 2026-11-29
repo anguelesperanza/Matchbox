@@ -19,6 +19,7 @@ when VITA {
 		IMAGE,
 		AUDIO,
 		MODEL,
+		SHADER, // as on PC, so get_asset_names(.SHADER) builds
 	}
 
 	/*
@@ -82,14 +83,22 @@ when VITA {
 		case .MODEL:
 			// The build turned models/<name>.gltf or .glb into models/<name>.mbm (tools/modelpack.odin)
 			return build_path(buffer, mbi.asset_path, "models/", strip_extension(filename), ".mbm")
+		case .SHADER:
+			return build_path(buffer, mbi.asset_path, "shaders/", filename)
 		}
 		return nil, false
 	}
 
-	/*Reads a whole file into memory the caller deletes. nil when the file cannot be read. The 3DS's has the same name and shape*/
-	read_file_bytes :: proc(path:cstring) -> []u8 {
-		bytes, ok := vito.read_entire_file(path)
-		if ok == false do return nil
-		return bytes
+	/*True if the file is there, as the 3DS's file_exists; find_asset asks it*/
+	@(private)
+	file_exists :: proc(path:cstring) -> bool {
+		stat:sce.IoStat
+		return sce.sceIoGetstat(path, &stat) >= 0
+	}
+
+	/*read_file_bytes' read, once the path is null-terminated: sceIo wants a C string*/
+	@(private)
+	read_terminated_file :: proc(path:cstring, allocator := context.allocator) -> (bytes:[]u8, ok:bool) {
+		return vito.read_entire_file(path, allocator)
 	}
 }

@@ -31,14 +31,25 @@ when !VITA {
 		Subfolders are kept, as on PC: assets/images/enemies/bat.png is gfx/enemies/bat.t3x
 	*/
 	load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture) {
+		ok:bool
+		texture, ok = load_texture_checked(filename, filter)
+		if ok == false do panic("Failed to load image")
+		return
+	}
+
+	/*The same as load_texture, but a missing file, one that is not a one-image .t3x or one that does not divide into its columns and rows is `ok` = false (with the reason printed) and not a stop*/
+	load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture, ok:bool) {
 		path_buffer:[256]u8
 		path, path_ok := get_asset(path_buffer[:], filename, .IMAGE)
-		ensure(path_ok, "Image path is too long")
+		if path_ok == false {
+			print("Image path is too long:", filename)
+			return {}, false
+		}
 
 		file := ctru.fopen(path, "rb")
 		if file == nil {
 			print("No such image:", path)
-			panic("Failed to load image")
+			return {}, false
 		}
 
 		texture.texture = new(c3d.C3D_Tex)
@@ -46,12 +57,18 @@ when !VITA {
 		ctru.fclose(file)
 		if t3x == nil {
 			print("Not a .t3x texture:", path)
-			panic("Failed to load image")
+			free(texture.texture)
+			return {}, false
 		}
 
 		// One image per file, as the build makes them. An atlas (several subtextures, from a
 		// .t3s) is the old citro2d path, and its rectangles would need a meaning of their own
-		ensure(c3d.Tex3DS_GetNumSubTextures(t3x) == 1, "A .t3x for load_texture holds one image")
+		if c3d.Tex3DS_GetNumSubTextures(t3x) != 1 {
+			print("A .t3x for load_texture holds one image:", path)
+			c3d.Tex3DS_TextureFree(t3x)
+			destroy_texture(texture)
+			return {}, false
+		}
 		image := c3d.Tex3DS_GetSubTexture(t3x, 0)
 		texture.width = i32(image.width)
 		texture.height = i32(image.height)
@@ -65,6 +82,11 @@ when !VITA {
 		texture.columns = meta.columns
 		texture.rows = meta.rows
 		texture.frame_count = meta.frame_count
+		if texture.width % texture.columns != 0 || texture.height % texture.rows != 0 {
+			print("Texture size must divide evenly into its columns and rows:", path)
+			destroy_texture(texture)
+			return {}, false
+		}
 		if meta_found == false {
 			// The guess reads alpha in plain rows, so the tiled pixels are put back in order
 			// first. Only for images with no .meta, and only once, at load
@@ -72,9 +94,7 @@ when !VITA {
 			texture.guessed_meta = calculate_guessed_texture_meta(pixels, texture.width, texture.height)
 			delete(pixels)
 		}
-
-		ensure(texture.width % texture.columns == 0 && texture.height % texture.rows == 0, "Texture size must divide evenly into its columns and rows")
-		return
+		return texture, true
 	}
 
 	/*
@@ -223,8 +243,8 @@ when !VITA {
 		path, path_ok := build_path(path_buffer[:], mbi.asset_path, "gfx/", strip_extension(filename), ".meta")
 		ensure(path_ok, "Image path is too long")
 
-		bytes := read_file_bytes(path)
-		if bytes == nil do return default_texture_meta(), false
+		bytes, read_ok := read_file_bytes(string(path))
+		if read_ok == false || bytes == nil do return default_texture_meta(), false
 		defer delete(bytes)
 
 		error:string

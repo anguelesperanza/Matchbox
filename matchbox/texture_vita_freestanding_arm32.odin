@@ -30,30 +30,46 @@ when VITA {
 		are kept, as on PC
 	*/
 	load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture) {
+		ok:bool
+		texture, ok = load_texture_checked(filename, filter)
+		if ok == false do panic("Failed to load image")
+		return
+	}
+
+	/*The same as load_texture, but a missing file, one libpng cannot read, one over 4096 pixels a side or one that does not divide into its columns and rows is `ok` = false (with the reason printed) and not a stop*/
+	load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture, ok:bool) {
 		path_buffer:[256]u8
 		path, path_ok := get_asset(path_buffer[:], filename, .IMAGE)
-		ensure(path_ok, "Image path is too long")
+		if path_ok == false {
+			print("Image path is too long:", filename)
+			return {}, false
+		}
 
 		bytes, read_ok := vito.read_entire_file(path)
 		if read_ok == false {
 			print("No such image:", path)
-			panic("Failed to load image")
+			return {}, false
 		}
 		defer delete(bytes)
 
 		// The gfx.Texture lives on the heap: Texture is copied by value into every sprite and
 		// queued draw, and they must all name the one GPU texture, as on the 3DS
 		texture.texture = new(gfx.Texture)
-		ok:bool
-		texture.texture^, ok = gfx.load_png(bytes, calculate_gxm_filter(filter), .CLAMP)
-		if ok == false {
+		png_ok:bool
+		texture.texture^, png_ok = gfx.load_png(bytes, calculate_gxm_filter(filter), .CLAMP)
+		if png_ok == false {
 			print("Not a PNG libpng can read:", path, "--", string(cstring(&gfx.last_png_error[0])))
-			panic("Failed to load image")
+			free(texture.texture)
+			return {}, false
 		}
 		texture.width = i32(texture.texture.width)
 		texture.height = i32(texture.texture.height)
 		texture.filter = filter
-		ensure(texture.width <= 4096 && texture.height <= 4096, "The Vita takes textures up to 4096 pixels a side")
+		if texture.width > 4096 || texture.height > 4096 {
+			print("The Vita takes textures up to 4096 pixels a side:", path)
+			destroy_texture(texture)
+			return {}, false
+		}
 
 		meta, meta_found := load_texture_meta(filename)
 		texture.pixels_per_unit = meta.pixels_per_unit
@@ -61,6 +77,11 @@ when VITA {
 		texture.columns = meta.columns
 		texture.rows = meta.rows
 		texture.frame_count = meta.frame_count
+		if texture.width % texture.columns != 0 || texture.height % texture.rows != 0 {
+			print("Texture size must divide evenly into its columns and rows:", path)
+			destroy_texture(texture)
+			return {}, false
+		}
 		if meta_found == false {
 			// The guess reads plain rows, so the padding at the end of each is left out.
 			// Only for images with no .meta, and only once, at load
@@ -68,9 +89,7 @@ when VITA {
 			texture.guessed_meta = calculate_guessed_texture_meta(pixels, texture.width, texture.height)
 			delete(pixels)
 		}
-
-		ensure(texture.width % texture.columns == 0 && texture.height % texture.rows == 0, "Texture size must divide evenly into its columns and rows")
-		return
+		return texture, true
 	}
 
 	/*

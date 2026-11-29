@@ -73,6 +73,12 @@ get_asset_folder_name :: proc(asset_type:Asset_Type) -> string {
 	return "images/"
 }
 
+/*Reads the whole file at `path` as given, not looked up in the asset folders, into memory the caller deletes; the same name and shape on every target, so `level` needs no core:os*/
+read_file_bytes :: proc(path:string, allocator := context.allocator) -> (bytes:[]u8, ok:bool) {
+	data, err := os.read_entire_file(path, allocator)
+	return data, err == nil
+}
+
 /*The same lookup as get_asset, but a file that is not there is `found` = false and not a stop*/
 find_asset :: proc(filename:string, asset_type:Asset_Type) -> (path:string, found:bool) {
 

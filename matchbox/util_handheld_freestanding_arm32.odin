@@ -30,3 +30,11 @@ strip_extension :: proc(name: string) -> string {
 	}
 	return name
 }
+
+/*Reads the whole file at `path` as given (romfs:/..., app0:/...) into memory the caller deletes; a string rather than a cstring so the signature is PC's*/
+read_file_bytes :: proc(path:string, allocator := context.allocator) -> (bytes:[]u8, ok:bool) {
+	buffer:[512]u8
+	terminated, fits := build_path(buffer[:], path)
+	if fits == false do return nil, false
+	return read_terminated_file(terminated, allocator)
+}

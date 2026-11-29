@@ -114,7 +114,7 @@ when !VITA {
 
 		tev_path, tev_ok := build_path(path_buffer[:], mbi.asset_path, "shaders/", name, ".3ds.tev")
 		tev_bytes: []u8
-		if tev_ok do tev_bytes = read_file_bytes(tev_path)
+		if tev_ok do tev_bytes, _ = read_file_bytes(string(tev_path))
 		if len(tev_bytes) == 0 {
 			print("No TexEnv plan for shader (build it with mbsc --emit-pica):", name)
 			delete(shader_words)
@@ -124,7 +124,7 @@ when !VITA {
 
 		reflection_path, reflection_ok := build_path(path_buffer[:], mbi.asset_path, "shaders/", name, ".3ds.refl")
 		reflection_bytes: []u8
-		if reflection_ok do reflection_bytes = read_file_bytes(reflection_path)
+		if reflection_ok do reflection_bytes, _ = read_file_bytes(string(reflection_path))
 		if len(reflection_bytes) == 0 {
 			print("No reflection file for shader (build it with mbsc --emit-reflection):", name)
 			delete(shader_words)

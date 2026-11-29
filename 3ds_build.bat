@@ -81,6 +81,17 @@ if not "%SRC%"=="." (
     if errorlevel 1 goto :fail
 )
 
+:: Matchbox: the levels, as romfs:/levels/<name>.json, in the same order as the models, so the
+:: 3DS's own copy wins. Emptied first for the same reason as romfs\models
+if exist %ROMFS%\levels rd /s /q %ROMFS%\levels
+echo Copying levels...
+call :copy_levels assets\levels %ROMFS%\levels
+call :copy_levels assets\3ds\levels %ROMFS%\levels
+if not "%SRC%"=="." (
+    call :copy_levels %SRC%\assets\levels %ROMFS%\levels
+    call :copy_levels %SRC%\assets\3ds\levels %ROMFS%\levels
+)
+
 set IMAGES=%STAGE%\images
 :: The full path, to cut off the front of each image's path and keep the subfolders after it
 set IMAGES_FULL=%CD%\%IMAGES%\
@@ -324,6 +335,14 @@ for %%m in ("%~1\*.gltf" "%~1\*.glb") do (
     "%MODELPACK%" "%%~m" "%MODELOUT%" "%STAGE%\images" 22
     if errorlevel 1 exit /b 1
 )
+exit /b 0
+:: ---------------------------------------------------------------
+:: Matchbox: copies one levels folder's level files into %~2, subfolders kept, over what is
+:: there. .level as well as .json: Stargate still opens levels saved before the change to .json
+:: ---------------------------------------------------------------
+:copy_levels
+if not exist "%~1" exit /b 0
+for %%e in (json level) do xcopy /S /Y "%~1\*.%%e" "%~2\" >nul 2>nul
 exit /b 0
 :fail
 echo.

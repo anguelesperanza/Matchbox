@@ -46,6 +46,7 @@ when VITA {
 		camera_view_projection:matrix[4, 4]f32,
 		camera_lights:Lights_Block,
 		print_log:Print_Log, // the file print writes to (util_vita_freestanding_arm32.odin)
+		warned_gaps:bit_set[Target_Gap], // which gaps have logged their one warning (gaps_handheld_freestanding_arm32.odin)
 		// GXM scenes cannot interleave, so the screen's scene opens at the first thing drawn to the screen, after
 		// every render target (render_vita_freestanding_arm32.odin: ensure_screen_scene)
 		screen_scene_open:bool,

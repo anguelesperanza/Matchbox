@@ -20,25 +20,36 @@ package matchbox
 	why. `filter` is how its textures are sampled, as on PC
 */
 load_model :: proc(filename:string, filter:Filter_Mode = .POINT) -> (model:Model) {
+	ok:bool
+	model, ok = load_model_checked(filename, filter)
+	if ok == false do panic("Failed to load model")
+	return
+}
+
+/*The same as load_model, but a missing or unreadable file is `ok` = false (with the reason printed) and not a stop; a texture that will not load leaves its part in its colour alone, as on PC*/
+load_model_checked :: proc(filename:string, filter:Filter_Mode = .POINT) -> (model:Model, ok:bool) {
 	path_buffer:[256]u8
 	path, path_ok := get_asset(path_buffer[:], filename, .MODEL)
-	ensure(path_ok, "Model path is too long")
+	if path_ok == false {
+		print("Model path is too long:", filename)
+		return {}, false
+	}
 
-	bytes := read_file_bytes(path)
-	if bytes == nil {
+	bytes, read_ok := read_file_bytes(string(path))
+	if read_ok == false || bytes == nil {
 		print("No such model:", path, "(the build makes it from assets/models; was the model there?)")
-		panic("Failed to load model")
+		return {}, false
 	}
 	defer delete(bytes)
 
-	data, ok, problem := read_model_file(bytes)
+	data, data_ok, problem := read_model_file(bytes)
 	defer destroy_model_data_leftovers(data)
-	if ok == false {
+	if data_ok == false {
 		print("Could not read", path, "--", problem)
-		panic("Failed to load model")
+		return {}, false
 	}
 
 	textures := make([]Texture, len(data.image_names))
-	for name, index in data.image_names do textures[index] = load_texture(name, filter)
-	return create_model_from_data(data, textures)
+	for name, index in data.image_names do textures[index], _ = load_texture_checked(name, filter)
+	return create_model_from_data(data, textures), true
 }

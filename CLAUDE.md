@@ -299,11 +299,13 @@ PC:    odin check matchbox -no-entry-point          (clean; -vet: the 3 old issu
        odin test tools/mbsc                         (120 pass)
        odin build examples/shia-test ; odin check demo.odin -file
 3DS:   3ds_check.bat                                (the demo at the root)
+       odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local
        3ds_check.bat examples\handheld-boot
        3ds_build.bat examples\handheld-boot         -> app.3dsx; four boot: lines in Azahar
        3ds_build.bat examples\render-check          -> app.3dsx; "check: 21 probes, 2 bottom, 11 facts, text, failures 0" on Azahar's bottom screen
        3ds_build.bat examples\shia-test             -> app.3dsx; idles at 60 FPS in Azahar, SELECT quits
 Vita:  vita_check.bat
+       odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local -define:MATCHBOX_VITA=true
        vita_check.bat examples\handheld-boot
        vita_build.bat examples\handheld-boot        -> MyGame.vpk; four boot: lines in Vita3K
 ```

@@ -83,7 +83,7 @@ load_level_sky :: proc(level: ^Level) -> bool {
 	// Already the one asked for: loaded, or already known not to load. Either
 	// way there is nothing to do this frame.
 	if rt.loaded && rt.kind == sky.kind && rt.path == sky.path {
-		return !rt.failed && rt.skybox.texture != nil
+		return is_level_sky_ready(rt^)
 	}
 
 	unload_level_sky(level)
@@ -154,7 +154,7 @@ set_level_sky :: proc(level: ^Level, kind: Sky_Kind, path: string) {
 // calls, and what `load_level_sky` calls before loading another.
 unload_level_sky :: proc(level: ^Level) {
 	rt := &level.runtime.sky
-	if rt.skybox.texture != nil do mb.destroy_skybox(rt.skybox)
+	if is_level_sky_ready(rt^) do mb.destroy_skybox(rt.skybox)
 	delete(rt.path, level_allocator(level))
 	rt^ = {}
 }
@@ -176,7 +176,7 @@ unload_level_sky :: proc(level: ^Level) {
 */
 render_level_sky :: proc(level: ^Level) {
 	rt := &level.runtime.sky
-	if rt.skybox.texture == nil do return
+	if !is_level_sky_ready(rt^) do return
 
 	drawn := rt.skybox
 	drawn.tint = sky_tint(level.settings.sky)
@@ -200,3 +200,9 @@ sky_failed :: proc(level: ^Level) -> bool {
 // What the editor writes in front of every sky path, which Matchbox's image lookup supplies itself
 @(private)
 SKY_PATH_PREFIX :: "assets/images/"
+
+// Whether `skybox` holds a sky: asked for, and the loader's ok recorded as not `failed`. Not Skybox.texture, which only PC has
+@(private)
+is_level_sky_ready :: proc(rt: Sky_Runtime) -> bool {
+	return rt.loaded && !rt.failed && rt.kind != .NONE && rt.path != ""
+}

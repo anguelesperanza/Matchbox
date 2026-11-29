@@ -66,6 +66,7 @@ when !VITA {
 		lighting_unit:Lighting_Unit, // the fragment lighting unit's state, for lit_pipeline
 
 		print_log:Print_Log, // what `print` wrote, drawn on the bottom screen (bottom_screen_3ds_freestanding_arm32.odin)
+		warned_gaps:bit_set[Target_Gap], // which gaps have logged their one warning (gaps_handheld_freestanding_arm32.odin)
 
 		// Fixed values the 3DS backend works with
 		display_settings:Display_Settings,

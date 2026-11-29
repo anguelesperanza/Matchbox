@@ -20,6 +20,7 @@ when !VITA {
 		IMAGE,
 		AUDIO,
 		MODEL,
+		SHADER, // as on PC, so get_asset_names(.SHADER) builds
 	}
 
 	/*
@@ -59,23 +60,25 @@ when !VITA {
 		return words
 	}
 
-	/*Reads a whole file into memory the caller deletes. nil when the file cannot be read*/
-	read_file_bytes :: proc(path:cstring) -> []u8 {
+	/*read_file_bytes' read, once the path is null-terminated: ctru's stdio wants a C string*/
+	@(private)
+	read_terminated_file :: proc(path:cstring, allocator := context.allocator) -> (bytes:[]u8, ok:bool) {
 		file := ctru.fopen(path, "rb")
-		if file == nil do return nil
+		if file == nil do return nil, false
 		defer ctru.fclose(file)
 
 		ctru.fseek(file, 0, 2) // SEEK_END
 		size := int(ctru.ftell(file))
 		ctru.fseek(file, 0, 0) // SEEK_SET
-		if size <= 0 do return nil
+		if size < 0 do return nil, false
+		if size == 0 do return nil, true
 
-		bytes := make([]u8, size)
+		bytes = make([]u8, size, allocator)
 		if int(ctru.fread(raw_data(bytes), 1, uint(size), file)) != size {
-			delete(bytes)
-			return nil
+			delete(bytes, allocator)
+			return nil, false
 		}
-		return bytes
+		return bytes, true
 	}
 
 	/*3DS equivalent of os.is_file: true if the file can be opened*/
@@ -100,6 +103,8 @@ when !VITA {
 		case .MODEL:
 			// The build turned models/<name>.gltf or .glb into romfs:/models/<name>.mbm (tools/modelpack.odin)
 			return build_path(buffer, mbi.asset_path, "models/", strip_extension(filename), ".mbm")
+		case .SHADER:
+			return build_path(buffer, mbi.asset_path, "shaders/", filename)
 		}
 		return nil, false
 	}

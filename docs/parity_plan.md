@@ -7,7 +7,27 @@ ticked.
 The goal, in the user's words: *feature parity between all three targets first.* This plan says what that means, where
 the code is short of it today, and the order in which to close the gaps.
 
-## 0. Where things stand
+## Paused 2026-11-29: one target at a time
+
+The user paused this plan after P5, with a new order: **PC first, ironed out, then the 3DS, then the Vita last.** The steps
+here were done for both handhelds at once. From now on, each target is finished before the next one starts.
+
+Where it was left:
+- **Done and committed:** P0 (`7196dee`), P1 (`7d4ca0d`), P2 (`40326ba`), P3 (`d1e0851`), sprite and text batching on
+  the handhelds (`380d9a2`), P4 (`9365ff7`, `ad3c5dd`), and P5 (`75f8141` for the Vita, `8953407` for the 3DS). All of it
+  is verified in emulators only.
+- **Hardware test not run:** builds HW1 to HW9 were uploaded to both consoles (3DS `sdmc:/3ds`, Vita
+  `ux0:downloads/`). The test order and the pass/fail checklist are in `build/hardware/hardware_test_order.md`, and the
+  scratch build scripts that made them were in the session's scratchpad. There are no results yet. When the 3DS turn
+  comes, rebuild them rather than trust the copies on the console.
+- **Waiting on the user:**
+  - the PC lit scene is about 38% darker after P4, and nothing was retuned;
+  - the Vita's finish decodes with a 2.2 power, not the exact sRGB curve (the error is stated under P5);
+  - the Vita's tonemap cost (177 to 313 fragment instructions) needs measuring on hardware;
+  - an `intensity` on `mb.Light` would remove the sRGB curve copied into `level/draw.odin`.
+- **Not started:** P6 to P11.
+
+## 0. Where things stood at the audit
 
 - **What works on all three:**
   - sprites, animation, text, shapes, render targets and the internal resolution;

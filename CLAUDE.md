@@ -2,11 +2,11 @@
 > grouping data in structs, no callbacks, constants and globals, comments that explain why, and verifying by measuring
 > apply here unchanged. Parts of the text describe `main`'s setup and do not describe `full-rewrite`: SDL3 and `stb` as
 > dependencies, the four packages (`matchbox`), `build_shaders.bat` with committed `.spv` / `.dxil`,
-> and `refactor.md` and the generated `cheatsheet.md`. This branch targets PC (Windows, D3D11), the New 3DS LL and the PS Vita;
-> its build and check commands are in `docs/next_session_handoff.md`. The body below is left as it was on `main`, except
+> and `refactor.md`. This branch targets PC (Windows, D3D11), the New 3DS LL and the PS Vita;
+> its build and check commands are at the end of "Practical notes", under "Building and checking `full-rewrite`". The body below is left as it was on `main`, except
 > for the rules changed here on 2026-11-21: procedure names read action then thing, one verb per action (`render_`),
 > full words rather than shorthand, the wider `get_` and the new `calculate_` prefix, settings structs in `mbi`, and
-> how tests share `mbi`.
+> how tests share `mbi`; and on 2026-11-29 that build section was added and the `main`-only cheatsheet note dropped.
 
 # Working in Matchbox
 
@@ -282,9 +282,88 @@ is a useful sentence.
   `bottom_screen_windows_test.odin` is the pattern. `init` never runs in a
   test, so only the values written in `mbi`'s declaration are there; anything
   `init` sets is still zero
-- **`cheatsheet.md` is generated**, by `python tools/gen_cheatsheet.py` from the
-  repository root. Regenerate it after adding or changing a public procedure
-  rather than editing it. Each entry's description is the first sentence of that
-  procedure's doc comment, so a bad line there is a bad comment at the source.
-  **It covers `matchbox/*.odin` only** -- not `level`, `tether` or `eko`, whose
-  own doc comments and `.md` files are where their surface is written down
+
+### Building and checking `full-rewrite`
+
+The notes above describe `main`'s packages and shader build. These are this
+branch's, for PC, the 3DS and the Vita. They lived in the session handoff and in
+the G2 brief until 2026-11-29; they are kept here because the handoff is now
+rewritten for each session and would lose them.
+
+**Check everything.** Run these after any change, on all three targets. The
+counts are from 2026-11-22.
+
+```
+PC:    odin check matchbox -no-entry-point          (clean; -vet: the 3 old issues)
+       odin test matchbox                           (69 pass)
+       odin test tools/mbsc                         (120 pass)
+       odin build examples/shia-test ; odin check demo.odin -file
+3DS:   3ds_check.bat                                (the demo at the root)
+       3ds_check.bat examples\handheld-boot
+       3ds_build.bat examples\handheld-boot         -> app.3dsx; four boot: lines in Azahar
+       3ds_build.bat examples\render-check          -> app.3dsx; "check: 21 probes, 2 bottom, 11 facts, text, failures 0" on Azahar's bottom screen
+       3ds_build.bat examples\shia-test             -> app.3dsx; idles at 60 FPS in Azahar, SELECT quits
+Vita:  vita_check.bat
+       vita_check.bat examples\handheld-boot
+       vita_build.bat examples\handheld-boot        -> MyGame.vpk; four boot: lines in Vita3K
+```
+
+The `.bat` files run from PowerShell only, as `cmd /c ".\3ds_check.bat
+examples\model-check"`, from the repository root:
+
+```
+odin check matchbox -no-entry-point
+odin test matchbox
+odin test tools/mbsc
+odin build tools/mbsc -out:tools/mbsc/mbsc.exe
+cmd /c ".\3ds_check.bat examples\model-check"      (also examples\handheld-boot, and no argument)
+cmd /c ".\vita_check.bat examples\model-check"     (also examples\vita-check, examples\handheld-boot, none)
+```
+
+**Generating a shader** after editing an `.mbs` (or mbsc), for `<name>` in
+`mesh`, `mesh_lit`, `mesh_vertex_lit`. A test fails when committed generated
+files are stale, so regenerate rather than hand-edit:
+
+```
+mbsc matchbox/shaders/<name>.mbs -target:pc --emit-hlsl -o:matchbox/shaders/<name>.pc.hlsl
+mbsc matchbox/shaders/<name>.mbs -target:pc --emit-reflection -o:matchbox/shaders/<name>.pc.refl
+mbsc matchbox/shaders/<name>.mbs -target:vita --emit-cg -o:matchbox/shaders/<name>
+mbsc matchbox/shaders/<name>.mbs -target:vita --emit-reflection -o:matchbox/shaders/<name>.vita.refl
+mbsc matchbox/shaders/<name>.mbs -target:3ds --emit-pica -o:matchbox/shaders/<name>.3ds
+../vito/tools/psp2cgc.exe -profile sce_vp_psp2 -W4 -nocolor -o matchbox/shaders/<name>_v.gxp matchbox/shaders/<name>_v.cg
+../vito/tools/psp2cgc.exe -profile sce_fp_psp2 -W4 -nocolor -o matchbox/shaders/<name>_f.gxp matchbox/shaders/<name>_f.cg
+```
+
+psp2cgc doesn't reproduce a `.gxp` byte for byte: rebuild one only when its
+Cg's program changed.
+
+**Building:** `cmd /c ".\3ds_build.bat examples\<x>"` writes `app.3dsx`;
+`cmd /c ".\vita_build.bat examples\<x>"` writes `<TARGET>.vpk`. The 3DS build
+needs the untracked `tools/*.exe` (tritex, mp3towav, modelpack) and
+`assets/models/test_crate.glb` (git-ignored; `python tools/make_test_model.py`
+writes it). In a fresh worktree, copy both in, and convert the `.bat` files to
+CRLF (the worktree checks them out LF, which cmd can't run). The other tools
+(`sheetpack`, `console_deploy` and the rest) are built as `tools/howto.md` says.
+
+**Emulators:**
+- Azahar: `Start-Process "C:\Program Files\Azahar\azahar.exe" -ArgumentList "<path>.3dsx"`.
+  The 3DS's A is the `A` key, B is `S`; hold ~0.3 s. Prints show on the bottom screen.
+- Vita3K: install with `Vita3K.exe -i "<path>.vpk"` (stop it after ~15 s), run
+  with `Vita3K.exe -r <TITLE_ID>`. Dismiss its "update available" notice with OK.
+  Cross is `X`.
+- PC: `powershell -NoProfile -File tools/capture_window.ps1 -exe build/<x>.exe -out shot.png [-keys l]`,
+  then read pixels with Python/PIL. **The PC framebuffer is sRGB**; the handhelds are linear.
+
+**Reading the prints:**
+- **Vita3K** logs `sceClibPrintf` as it is.
+- **Citra's command-line build** (`citra.exe`) logs to stderr, but it drops
+  `svcOutputDebugString`, which is where `mb.print` goes, unless
+  `%APPDATA%\Citra\config\sdl2-config.ini` has
+  `log_filter = *:Info Debug.Emulated:Debug`. Set it for the run, then put the
+  file back.
+- **Azahar's log** loses the game's output when the emulator is killed.
+  render-check avoids the log: it prints on the bottom screen and keeps drawing,
+  so a screenshot of the Azahar window shows both the scene and the results.
+- **Citra is not to be trusted for drawing**: the 2024 nightly hangs on
+  `C3D_DrawElements` and ignores vertex uniforms. Its logging notes above still
+  hold for print-only checks.

@@ -365,7 +365,7 @@ both ways on each target.
       frame switches between all three programs: cube front and right (61, 93, 154) in both emulators, as per
       pixel; the board's white squares 156 and 157; the per-pixel sphere's peak red 228 in Azahar and 230 in
       Vita3K, its L4-6 values, so the switching leaves each program's registers right.
-  - W6 and W8 (a workstream of `docs/g2_remaining_work.md`, not an L-step). mbsc's PICA register allocator frees by last use.
+  - W6 and W8 (G2 workstreams, not L-steps). mbsc's PICA register allocator frees by last use.
     **DONE 2026-11-25 (tests and Azahar; not on hardware).** `pica_block` works out, for each variable a block
     declares, the statement that touches it last (a statement that holds a loop or an `if` counts whole), and lets go
     of its registers after that statement, instead of at the block's end; a statement that returns is left to the
@@ -409,7 +409,7 @@ both ways on each target.
       Check Both, MBOX00047). To check on hardware: both modes look alike on the faces, the sphere differs, Y/Square
       cycles, B/Cross still switches lighting off.
 - **Paused 2026-11-25 after L5-3.** What is left of G2 (L5-4, L6, L7, point and spot lights, the open questions) is
-  laid out for the next session's agents in `docs/g2_remaining_work.md`, with the decisions the user makes first.
+  laid out for the next session's agents in a brief (removed 2026-11-29, once G2 was done), with the decisions the user made first.
 - **W7. o3dx's `C3D_FVec` fixed (decision D7).**
   **DONE 2026-11-25 in Azahar; hardware check pending.** o3dx declared `C3D_FVec` as `{x, y, z, w}` over citro3d's
   `{w, z, y, x}`, so `.x` wrote citro3d's w. Fixed in O3DX on its own branch (`fix-c3d-fvec-field-order`, PR
@@ -434,7 +434,7 @@ L5-2; what was left:
 
 **L7. Hardware passes.** The 3DS check and the Vita check grow a lighting step each; the user runs them.
 
-**L8. Point and spot lights (W4 of `docs/g2_remaining_work.md`).** Written 2026-11-25 before any code, after merging W6 (the
+**L8. Point and spot lights (G2 workstream W4).** Written 2026-11-25 before any code, after merging W6 (the
 liveness register allocator) and W7 (the `C3D_FVec` fix) into this branch. Follows `main`'s behaviour
 (`git show main:matchbox/shaders/lighting_core.hlsli`, `sample_light`): a point or spot light fades with distance as
 `1 / (1 + 0.09 d + 0.032 d^2)`, d in world units, fixed, no per-light range; a spot adds `smoothstep(cos(outer),
@@ -570,7 +570,7 @@ part are coarser). A game picks per part with `Material.lighting`; whether per v
 user's call. For a game on the Vita: give large flat parts (a floor) `specular_strength = 0`, which skips the highlight for every
 pixel of them, and a part with no cut-out takes the shader without `discard`.
 
-**L9. Back faces on two-sided parts, 3DS (W5 of `docs/g2_remaining_work.md`, decision D5).** Written 2026-11-25 before any
+**L9. Back faces on two-sided parts, 3DS (G2 workstream W5, decision D5).** Written 2026-11-25 before any
 runtime code. **What PC and the Vita do today, measured:** neither flips the normal for a back face. `light_diffuse` and
 `light_specular` take the interpolated normal as it is (nothing in mbsc reads a facing), so a part seen from behind is lit as
 if the normal were still the front's: diffuse `max(L.N, 0)`, highlight only where `L.N > 0` and `N.H > 0`. The brief's "PC

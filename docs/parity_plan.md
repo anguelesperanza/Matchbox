@@ -229,14 +229,13 @@ Hardware builds follow the existing rules: a unique file name and title for each
   - fix the camera example (`walk_first_person_camera`, `yaw`, `delta_time`);
   - remove the `cheatsheet.md` / `gen_cheatsheet.py` instructions, or bring the generator over from `main`;
   - write down P-D1 and P-D2 as house rules.
-- **`docs/next_session_handoff.md`:**
-  - the Vita line ("draws nothing but the clear colour");
+- **`CLAUDE.md`, "Building and checking `full-rewrite`"** (the check list moved there from `docs/next_session_handoff.md`
+  on 2026-11-29, as it was):
   - the test counts;
-  - `-vet` (clean now);
-  - the closed items (the font in `destroy`, the `load_*` rename);
-  - the commit rule (it conflicts with the agent-era rule).
-- **`docs/g2_remaining_work.md`:** "Nothing of L5 has run on hardware yet" disagrees with the handoff's "each checked on
-  the real New 3DS LL and the real Vita". The user knows which is true.
+  - `-vet` (clean now).
+  The handoff's other items here (the Vita line, the closed items, the commit rule) went with it: it is now written
+  fresh for each session. `docs/g2_remaining_work.md` was removed the same day, G2 being done, so its "Nothing of L5
+  has run on hardware yet" no longer disagrees with anything.
 - **`README.md`:**
   - the Vita is a target;
   - the shader language exists;

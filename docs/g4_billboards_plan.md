@@ -139,7 +139,7 @@ All three read `mbi.view`, so no `Camera` has to be threaded through `render_bil
 ## Answers (2026-11-25) and deferred
 
 1. Names kept: `UPRIGHT / CAMERA_POSITION / CAMERA_PLANE`. 2. `screen_size` kept. 3. Unlit only; **lit billboards are deferred** (a lit quad with a
-camera-facing normal, per target; also recorded in `docs/g2_remaining_work.md`). 4. Separate `examples/billboard-check`.
+camera-facing normal, per target). 4. Separate `examples/billboard-check`.
 
 ## What was done and how it was checked (2026-11-25)
 

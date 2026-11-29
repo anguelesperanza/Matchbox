@@ -14,13 +14,13 @@ Updated 2026-11-18: D1 to D3, E1 to E7 (PC), F1 to F4 are done on PC. The handhe
 halves of D4, E7 and F1 wait for the handheld phases (A0/A0b, C, V).
 Updated 2026-11-21: Phase S steps S0 to S7 are done. S4 (Vita Cg), S5 (3DS vertex) and S6 (3DS TexEnv plan) were checked on
 emulators only (Vita3K, Azahar) and still need real hardware; no runtime reads the `.tev` plan yet. S8 is split into S8a
-(`.shbin`) and S8b (`.gxp`). A reference for the next session is `docs/next_session_handoff.md`.
+(`.shbin`) and S8b (`.gxp`).
 Updated 2026-11-21 (later): A0b is rewritten. Its `#config` catch was tested and works, it adds a backend contract so shared files are
 written once, and its steps are T0 to T4. Claude writes the handheld backends, and the user reviews and approves every file before it changes. Audio is stubbed on all three targets.
 Updated 2026-11-21 (end of day): **A0b T0-T4 done.**
 - `examples/handheld-boot` boots in Citra and Vita3K.
 - The demo builds unchanged on all three targets.
-- The checks to run are in `docs/next_session_handoff.md`, "Check everything".
+- The checks to run are in `CLAUDE.md`, "Building and checking `full-rewrite`".
 - Phases C and V start from here.
 Updated 2026-11-22: **Phase C, C0 to C4 done, checked in Azahar only.**
 - The 3DS draws the shared render queue with the mbsc-generated shader and `.tev` plan.
@@ -499,7 +499,7 @@ named the package it came from, so a game in any other package failed with "Diff
   - both 3DS scripts
   - both Vita scripts
 - One example builds for all three unchanged, drawing nothing yet on the handhelds.
-- Done when: all of that passes, and the list is written into `docs/next_session_handoff.md` as "check everything".
+- Done when: all of that passes, and the list is written down as "check everything" (now in `CLAUDE.md`, "Building and checking `full-rewrite`").
 - **Done 2026-11-21.** The example is the demo, which builds on all three.
   - The HUD (`screen.odin`) is shared.
   - The bottom screen is in two files: `bottom_screen_one_surface.odin` for the PC and the Vita, and
@@ -1141,8 +1141,8 @@ the 3DS and the Vita under letterbox, and shia-test plays on PC.
 ## Phase S: Matchbox shader language (added 2026-11-17)
 
 **Phase S: status (2026-11-23).** S0 to S7 are done; S8 is a later item. `mesh.mbs` is the one engine shader,
-and `mbsc` (`tools/mbsc/`) builds it for all three targets. Details are in `docs/next_session_handoff.md`
-("Phase S in detail") and `docs/shader_*.md`.
+and `mbsc` (`tools/mbsc/`) builds it for all three targets. Details are in `docs/shader_*.md`; the
+commands that regenerate the shaders are in `CLAUDE.md`, "Building and checking `full-rewrite`".
 - S0-S3: the language, the front end, HLSL and reflection. The PC loads `mesh.pc.hlsl` and `mesh.pc.refl`;
   pixel tests run on the D3D software device.
 - S4 Vita Cg: `mesh_v.cg` / `mesh_f.cg`, compiled by `psp2cgc` to the committed `.gxp`. The Vita runtime
@@ -1577,7 +1577,7 @@ reuse E1.
 
 **Phase G: status (2026-11-26).** G1 to G6 are done, merged into `full-rewrite` and checked on the real New 3DS LL and the real Vita
 (the user ran each hardware build; where a hardware run found a bug the emulators missed, the fix is noted).
-- **G1 models** (`examples/model-check`) and **G2 lighting** (`docs/3ds_fragment_lighting_plan.md`, `docs/g2_remaining_work.md`):
+- **G1 models** (`examples/model-check`) and **G2 lighting** (`docs/3ds_fragment_lighting_plan.md`):
   directional, point and spot lights, per vertex and per pixel on all three targets. Vita per-pixel runs at about 30 fps
   after the user's own optimisation pass (accepted for now).
 - **G3 cameras** (`docs/g3_cameras_plan.md`, `examples/camera-check`): first-person, third-person (also the orbit camera), the

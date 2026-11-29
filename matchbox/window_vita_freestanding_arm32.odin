@@ -94,6 +94,8 @@ when VITA {
 		destroy_mesh(mbi.triangle_mesh)
 		destroy_mesh(mbi.circle_mesh)
 		destroy_mesh(mbi.sprite_mesh)
+		for uid, index in mbi.line_batch.memory.uids do if mbi.line_batch.memory.blocks[index] != nil do gfx.free(uid)
+		delete(mbi.line_batch.segments)
 		destroy_render_pipeline()
 		gfx.shutdown()
 		vito.input_shutdown()

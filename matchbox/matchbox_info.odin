@@ -31,9 +31,11 @@ Matchbox_Info :: struct {
 	view:matrix[4,4]f32,
 	camera_fov_y:f32, // degrees, of the camera being drawn through; 0 for an orthographic one
 	camera_window_height:f32, // pixels tall, of the target that camera draws to (the 3DS bottom screen is not the top one's)
+	camera_view_height:f32, // units tall, of that camera after zoom: an orthographic one's pixel size, which the handhelds' 3D lines are one of
 	opaque_items:[dynamic]Render_Item,
 	transparent_items:[dynamic]Render_Item,
 	queued_items:int, // how many draws this pass has queued: the order a screen pass paints equal depths in (render.odin)
+	draw_count:int, // draws handed to the GPU since init, counted in render_item: what a check measures batching by, not for games
 	clip:Clip_State, // clip_start's rectangles and what the screen pass is drawn through (clip.odin)
 	pixel_scale:f32,
 	screen_height:f32,
@@ -44,7 +46,7 @@ Matchbox_Info :: struct {
 	sprite_mesh:Mesh,
 	triangle_mesh:Mesh,
 	circle_mesh:Mesh,
-	line_mesh:Mesh, // the PC's 3D lines (lines_windows.odin); the handhelds draw none, so theirs stays empty
+	line_mesh:Mesh, // the PC's 3D lines (lines_windows.odin); the handhelds batch quads instead (mbi.line_batch), so theirs stays empty
 
 	shader_state:Shader_State, // set_shader: the game shader everything queued next is drawn with (shader.odin)
 	lighting:Lighting_State, // set_lights and set_lighting; off and empty until a game calls them (light.odin)

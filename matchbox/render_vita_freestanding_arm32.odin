@@ -182,9 +182,42 @@ when VITA {
 		finish waits for everything, which is slow, but destroying a mesh is rare
 	*/
 	destroy_mesh :: proc(mesh:Mesh) {
+		delete(mesh.line_ends)
 		if mesh.vertices == nil do return
 		gfx.finish()
 		gfx.free(mesh.uid)
+	}
+
+	/*GPU memory for this frame's 3D lines: a block per display buffer, as a scene may still be drawing until gfx.swap has queued two more after it*/
+	Line_Memory :: struct {
+		blocks:[gfx.DISPLAY_BUFFER_COUNT]rawptr, // made on the first frame that draws a line, freed by cleanup
+		uids:[gfx.DISPLAY_BUFFER_COUNT]sce.UID,
+		size:int,
+		frame:int, // which block this frame hands out, moved on by render_start
+		used:int, // bytes of it handed out this frame
+	}
+
+	/*Copies faced lines into this frame's line memory as a Mesh that owns nothing (reused three frames on); not ok past line_settings.frame_quad_limit*/
+	@(private)
+	upload_line_geometry :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh, ok:bool) {
+		memory := &mbi.line_batch.memory
+		if memory.blocks[memory.frame] == nil {
+			memory.size = mbi.line_settings.frame_quad_limit * (4 * size_of(Vertex) + 6 * size_of(u16))
+			memory.blocks[memory.frame], memory.uids[memory.frame] = gfx.alloc(uint(memory.size))
+			ensure(memory.blocks[memory.frame] != nil, "Out of GPU memory for 3D lines")
+		}
+		vertex_size := len(vertices) * size_of(Vertex)
+		index_size := len(indices) * size_of(u16)
+		start := (memory.used + 15) &~ 15
+		if start + vertex_size + index_size > memory.size do return {}, false
+		memory.used = start + vertex_size + index_size
+
+		mesh.vertices = rawptr(uintptr(memory.blocks[memory.frame]) + uintptr(start))
+		mesh.indices = rawptr(uintptr(mesh.vertices) + uintptr(vertex_size))
+		mesh.index_count = u32(len(indices))
+		mem.copy(mesh.vertices, raw_data(vertices), vertex_size) // uncached, as create_mesh's: no flush
+		mem.copy(mesh.indices, raw_data(indices), index_size)
+		return mesh, true
 	}
 
 	/*What render.odin's sort groups opaque items by: texture, then mesh*/
@@ -580,7 +613,8 @@ when VITA {
 	*/
 	@(private)
 	render_item :: proc(item:Render_Item, blend:Blend_Mode) {
-		if item.mesh.index_count == 0 do return // an empty mesh (create_line_mesh until P3) has no index buffer to hand the GPU
+		if item.mesh.index_count == 0 do return // an empty Mesh{} has no index buffer to hand the GPU (a line mesh never gets here: queue_line_batches took it)
+		mbi.draw_count += 1 // both paths below end in one sceGxmDraw
 		// A game shader replaces the built-in for the meshes it has a pipeline for (shader_vita_freestanding_arm32.odin)
 		if data, pipeline := choose_game_shader(item); pipeline != nil {
 			render_game_item(item, blend, data, pipeline)
@@ -704,6 +738,8 @@ when VITA {
 
 	render_start :: proc() {
 		mbi.screen_scene_open = false
+		mbi.line_batch.memory.frame = (mbi.line_batch.memory.frame + 1) % gfx.DISPLAY_BUFFER_COUNT
+		mbi.line_batch.memory.used = 0
 		mbi.pending_clear = nil
 		begin_internal_frame() // a game with set_internal_resolution on draws into its target from here
 	}
@@ -755,6 +791,7 @@ when VITA {
 		mbi.screen_pass = camera.screen
 		mbi.camera_fov_y = used.fov_y if used.projection == .PERSPECTIVE else 0 // billboards read these two (billboard.odin)
 		mbi.camera_window_height = window.y
+		mbi.camera_view_height = calculate_camera_view_height(used)
 		// While the bottom screen fills the screen, the world and HUD are not shown. As on PC
 		mbi.discard_pass = is_top_screen_hidden()
 
@@ -770,6 +807,7 @@ when VITA {
 			clear(&mbi.opaque_items)
 			clear(&mbi.transparent_items)
 			clear(&mbi.skin_state.rows)
+			clear(&mbi.line_batch.segments)
 			mbi.camera_active = false
 			mbi.screen_pass = false
 			mbi.discard_pass = false
@@ -788,6 +826,7 @@ when VITA {
 			depth_transparent = .DISABLED
 		}
 
+		queue_line_batches()
 		sort_render_queue()
 		// The lights' directions are in this camera's eye space, so they are worked out once a camera
 		if mbi.lighting.settings.enabled {

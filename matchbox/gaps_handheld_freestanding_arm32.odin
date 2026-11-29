@@ -10,7 +10,6 @@ import "core:strings"
 Target_Gap :: enum {
 	SKYBOX,      // P6 draws one; until then the checked loaders answer not-ok
 	ASSET_NAMES, // P7 lists romfs and app0:; until then the list is empty
-	LINE_MESH,   // P3 draws lines as quads; until then the mesh is empty and draws nothing
 	GLTF,        // never: the build packs glTF into .mbm, and the consoles read only that
 }
 
@@ -25,12 +24,6 @@ warn_target_gap :: proc(gap:Target_Gap, message:string) {
 /*Empty, and warns once: P7 lists romfs on the 3DS and app0: on the Vita. The same signature as PC's*/
 get_asset_names :: proc(asset_type:Asset_Type, extensions:[]string = {}, allocator := context.temp_allocator) -> []string {
 	warn_target_gap(.ASSET_NAMES, "get_asset_names lists nothing on this target yet (parity_plan.md P7)")
-	return {}
-}
-
-/*An empty mesh, which draws nothing, and warns once: drawn as a list of indices for triangles, a line list would be stray triangles (P3)*/
-create_line_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
-	warn_target_gap(.LINE_MESH, "create_line_mesh draws nothing on this target yet (parity_plan.md P3)")
 	return {}
 }
 

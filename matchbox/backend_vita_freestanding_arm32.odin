@@ -47,18 +47,21 @@ when VITA {
 		camera_lights:Lights_Block,
 		print_log:Print_Log, // the file print writes to (util_vita_freestanding_arm32.odin)
 		warned_gaps:bit_set[Target_Gap], // which gaps have logged their one warning (gaps_handheld_freestanding_arm32.odin)
+		line_batch:Line_Batch, // this pass's 3D lines and this frame's memory for them (lines_handheld_freestanding_arm32.odin)
 		// GXM scenes cannot interleave, so the screen's scene opens at the first thing drawn to the screen, after
 		// every render target (render_vita_freestanding_arm32.odin: ensure_screen_scene)
 		screen_scene_open:bool,
 		pending_clear:Maybe([4]f32), // a clear_background asked for before the screen's scene opened
 		clip_stencil_reference:u32, // the stencil value the current clip's pixels were last marked with; a new clip takes the next (render_vita_freestanding_arm32.odin: set_scissor)
 		skin_settings:Skin_Settings,
+		line_settings:Line_Settings,
 	}
 
 	/*The backend's fixed values, which matchbox_info.odin puts in `mbi` where it is declared*/
 	BACKEND_DEFAULTS :: Backend_State {
 		// A float4 array in the vertex uniform buffer, 3 a joint. **Revisit later:** a target's number, not the engine's
 		skin_settings = {joint_limit = 64, layer_limit = 2},
+		line_settings = {width_pixels = 1, frame_quad_limit = 4096}, // 640 KiB a display buffer, once a game draws a line; a 40 by 40 grid is 82
 		print_log = {path = "ux0:data/matchbox.log"},
 	}
 
@@ -83,6 +86,7 @@ when VITA {
 		uid:sce.UID, // the block, for gfx.free
 		lit:bool, // made by create_lit_mesh: Lit_Vertex, 48 bytes a vertex, with normals
 		skinned:bool, // made by create_skinned_mesh: Skinned_Vertex, 56 bytes a vertex (also lit)
+		line_ends:[]Vertex, // made by create_line_mesh: each line's two ends, on the CPU, faced into quads at each draw (lines_handheld_freestanding_arm32.odin)
 	}
 
 	/*

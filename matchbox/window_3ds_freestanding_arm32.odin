@@ -138,6 +138,8 @@ when !VITA {
 		destroy_mesh(mbi.triangle_mesh)
 		destroy_mesh(mbi.circle_mesh)
 		destroy_mesh(mbi.sprite_mesh)
+		if mbi.line_batch.memory.block != nil do ctru.linearFree(mbi.line_batch.memory.block)
+		delete(mbi.line_batch.segments)
 		destroy_render_pipeline()
 		c3d.RenderTargetDelete(mbi.bottom_screen)
 		c3d.RenderTargetDelete(mbi.top_screen)

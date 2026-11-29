@@ -46,6 +46,14 @@ when !VITA {
 		index_count:u32,
 		lit:bool, // made by create_lit_mesh: Lit_Vertex, 48 bytes a vertex, with normals
 		skinned:bool, // made by create_skinned_mesh: Skinned_Vertex, 56 bytes a vertex (also lit)
+		line_ends:[]Vertex, // made by create_line_mesh: each line's two ends, on the CPU, faced into quads at each draw (lines_handheld_freestanding_arm32.odin)
+	}
+
+	/*Linear memory this frame's 3D lines are drawn from. One block is enough: C3D_FrameBegin waits for the GPU to finish the last frame before render_start hands it out again*/
+	Line_Memory :: struct {
+		block:rawptr, // made on the first frame that draws a line, freed by cleanup
+		size:int,
+		used:int, // bytes handed out this frame
 	}
 
 	/*Everything one shader needs to draw. The built-ins live in Backend_State (`mbi.pipeline`, `mbi.lit_pipeline`, ...); a game's is made by create_game_render_pipeline*/
@@ -204,10 +212,35 @@ when !VITA {
 	}
 
 	destroy_mesh :: proc(mesh:Mesh) {
+		delete(mesh.line_ends)
 		// The GPU may still be reading these buffers for the last frame
 		c3d.FrameSync()
 		if mesh.indices != nil do ctru.linearFree(mesh.indices)
 		if mesh.vertices != nil do ctru.linearFree(mesh.vertices)
+	}
+
+	/*Copies faced lines into this frame's line memory as a Mesh that owns nothing (render_start takes it back); not ok past line_settings.frame_quad_limit*/
+	@(private)
+	upload_line_geometry :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh, ok:bool) {
+		memory := &mbi.line_batch.memory
+		if memory.block == nil {
+			memory.size = mbi.line_settings.frame_quad_limit * (4 * size_of(Vertex) + 6 * size_of(u16))
+			memory.block = ctru.linearAlloc(uint(memory.size))
+			ensure(memory.block != nil, "Out of linear memory for 3D lines")
+		}
+		vertex_size := len(vertices) * size_of(Vertex)
+		index_size := len(indices) * size_of(u16)
+		start := (memory.used + 15) &~ 15 // BufInfo_Add and the index buffer both take an aligned address
+		if start + vertex_size + index_size > memory.size do return {}, false
+		memory.used = start + vertex_size + index_size
+
+		mesh.vertices = rawptr(uintptr(memory.block) + uintptr(start))
+		mesh.indices = rawptr(uintptr(mesh.vertices) + uintptr(vertex_size)) // four vertices are 144 bytes, so the indices stay 16-byte aligned too
+		mesh.index_count = u32(len(indices))
+		mem.copy(mesh.vertices, raw_data(vertices), vertex_size)
+		mem.copy(mesh.indices, raw_data(indices), index_size)
+		ctru.GSPGPU_FlushDataCache(mesh.vertices, u32(vertex_size + index_size)) // as create_mesh: the GPU reads memory, not the CPU's cache
+		return mesh, true
 	}
 
 	/*What render.odin's sort groups opaque items by: the texture, then the mesh*/
@@ -836,7 +869,7 @@ when !VITA {
 	/*Issues the draw call for one queued item. The pipeline is bound and the render state set*/
 	@(private)
 	render_item :: proc(pipeline:^Render_Pipeline, item:Render_Item) {
-		if item.mesh.index_count == 0 do return // an empty mesh (create_line_mesh until P3) has no index buffer to hand the GPU
+		if item.mesh.index_count == 0 do return // an empty Mesh{} has no index buffer to hand the GPU (a line mesh never gets here: queue_line_batches took it)
 		if pipeline.lighting == .PER_PIXEL do set_lighting_unit_material(item.material)
 		// The material the per-vertex shader (or a game shader that lights in its own code) reads; -1, and skipped, in
 		// the others. A single float is written to every lane: the program reads it as a scalar from any one
@@ -876,6 +909,7 @@ when !VITA {
 		}
 
 		c3d.C3D_DrawElements(.TRIANGLES, i32(item.mesh.index_count), 1, item.mesh.indices) // 1: 16-bit indices
+		mbi.draw_count += 1
 	}
 
 	/*
@@ -897,6 +931,7 @@ when !VITA {
 		c3d.C3D_FrameDrawOn(mbi.top_screen)
 		mbi.bound_pipeline = nil
 		use_render_pipeline(&mbi.pipeline)
+		mbi.line_batch.memory.used = 0 // the frame begun above waited for the GPU, so last frame's lines are read
 		begin_internal_frame() // a game with set_internal_resolution on draws into its target from here
 	}
 
@@ -936,6 +971,7 @@ when !VITA {
 		mbi.screen_pass = camera.screen
 		mbi.camera_fov_y = used.fov_y if used.projection == .PERSPECTIVE else 0 // billboards read these two (billboard.odin)
 		mbi.camera_window_height = window.y
+		mbi.camera_view_height = calculate_camera_view_height(used)
 
 		// A render target is a texture, not a panel on its side: no tilt
 		panel := TILT_TO_PANEL if mbi.render_target_state.is_active == false else linalg.MATRIX4F32_IDENTITY
@@ -951,6 +987,7 @@ when !VITA {
 			clear(&mbi.opaque_items)
 			clear(&mbi.transparent_items)
 			clear(&mbi.skin_state.rows)
+			clear(&mbi.line_batch.segments)
 			mbi.camera_active = false
 			mbi.screen_pass = false
 			mbi.discard_pass = false
@@ -968,6 +1005,7 @@ when !VITA {
 			depth_transparent = .DISABLED
 		}
 
+		queue_line_batches()
 		sort_render_queue()
 		if mbi.lighting.settings.enabled {
 			set_lighting_unit_lights()

@@ -67,11 +67,13 @@ when !VITA {
 
 		print_log:Print_Log, // what `print` wrote, drawn on the bottom screen (bottom_screen_3ds_freestanding_arm32.odin)
 		warned_gaps:bit_set[Target_Gap], // which gaps have logged their one warning (gaps_handheld_freestanding_arm32.odin)
+		line_batch:Line_Batch, // this pass's 3D lines and this frame's memory for them (lines_handheld_freestanding_arm32.odin)
 
 		// Fixed values the 3DS backend works with
 		display_settings:Display_Settings,
 		print_log_settings:Print_Log_Settings,
 		skin_settings:Skin_Settings,
+		line_settings:Line_Settings,
 	}
 
 	/*
@@ -82,6 +84,7 @@ when !VITA {
 		// 96 vertex float registers hold the palette (3 a joint) beside the matrices, the lights' and the constants:
 		// 22 joints leave 86 of 96 used (mesh_skinned_lit). **Revisit later:** a target's number, not the engine's
 		skin_settings = {joint_limit = 22, layer_limit = 2},
+		line_settings = {width_pixels = 1, frame_quad_limit = 4096}, // 640 KiB of linear memory, once a game draws a line; a 40 by 40 grid is 82
 		display_settings = {transfer_flags = 0x1000},
 		print_log_settings = {
 			pixel_size = 12,

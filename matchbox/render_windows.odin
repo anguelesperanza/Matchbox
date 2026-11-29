@@ -227,6 +227,7 @@ render_item :: proc(item:Render_Item) {
 	}
 
 	mbi.device_context->DrawIndexed(item.mesh.index_count, 0, 0)
+	mbi.draw_count += 1
 }
 
 /*Creates every depth, blend, rasterizer and sampler state once. set_render_state picks between them*/
@@ -730,6 +731,7 @@ camera_start :: proc(camera:Camera) {
 	mbi.screen_pass = camera.screen
 	mbi.camera_fov_y = used.fov_y if used.projection == .PERSPECTIVE else 0 // billboards read these two (billboard.odin)
 	mbi.camera_window_height = window.y
+	mbi.camera_view_height = calculate_camera_view_height(used)
 	// While the bottom screen fills the window, the world and HUD are not shown. bottom_screen_start
 	// sets this again for its own pass (bottom_screen_one_surface.odin)
 	mbi.discard_pass = is_top_screen_hidden()

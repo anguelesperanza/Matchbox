@@ -421,6 +421,37 @@ a_texture_fills_the_rectangle_the_right_way_up :: proc(t: ^testing.T) {
 	testing.expect_value(t, pixel_at(pixels, SIZE, 12, 8), [4]u8{0, 0, 0, 255}) // x 4 is too
 }
 
+// A picture's colour is sRGB. It is decoded to linear light when sampled and encoded again by the screen, so what is drawn
+// is the colour the artist made, not a lighter one (a texture read as linear came out as 188 for a stored 128)
+@(test)
+a_texture_is_drawn_as_the_colour_it_was_made :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+
+	image := [?]u8{128, 128, 128, 255, 40, 90, 200, 255, 128, 128, 128, 255, 40, 90, 200, 255}
+	texture := create_texture_from_pixels(raw_data(image[:]), 2, 2, .POINT)
+	defer destroy_texture(texture)
+
+	target := create_render_target({width = SIZE, height = SIZE, no_depth = true})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_screen_camera(SIZE))
+	render_texture_rectangle(texture, {-4, -4}, {4, 4})
+	camera_end()
+	render_target_end()
+
+	pixels := read_render_target_pixels(target, context.temp_allocator)
+	left := pixel_at(pixels, SIZE, 5, 8)
+	right := pixel_at(pixels, SIZE, 10, 8)
+	blue := [3]u8{40, 90, 200}
+	for channel in 0 ..< 3 {
+		testing.expectf(t, abs(int(left[channel]) - 128) <= 1, "the grey came out as %v", left)
+		testing.expectf(t, abs(int(right[channel]) - int(blue[channel])) <= 1, "the blue came out as %v", right)
+	}
+}
+
 @(test)
 a_font_with_no_texture_measures_like_one_with :: proc(t: ^testing.T) {
 	// No device here: this is the point. The advances are summed by hand from the baked glyphs, which are stb's own numbers

@@ -47,8 +47,8 @@ Skybox_Constants :: struct {
 	A cube map from six faces of `face_size` x `face_size` RGBA pixels (8 bits a channel), in the order +X, -X, +Y, -Y,
 	+Z, -Z, labelled as a cube map is (see skybox.odin on handedness). The caller owns the pixels and can free them afterwards.
 
-	The colour is stored plain, not as sRGB, like every picture load_texture reads: a sky and the same image drawn as a
-	sprite show the same colour
+	The colour is stored as sRGB, like every picture load_texture reads, and decoded to linear light when sampled: a sky and the
+	same image drawn as a sprite show the same colour
 */
 create_skybox_cubemap :: proc(faces:[6]rawptr, face_size:i32) -> (skybox:Skybox) {
 	ensure(face_size > 0, "A skybox face needs a size")
@@ -59,7 +59,7 @@ create_skybox_cubemap :: proc(faces:[6]rawptr, face_size:i32) -> (skybox:Skybox)
 		Height = u32(face_size),
 		MipLevels = 1,
 		ArraySize = 6,
-		Format = .R8G8B8A8_UNORM,
+		Format = .R8G8B8A8_UNORM_SRGB,
 		Usage = .IMMUTABLE,
 		BindFlags = {.SHADER_RESOURCE},
 		MiscFlags = {.TEXTURECUBE},
@@ -92,7 +92,7 @@ create_skybox_panorama :: proc(pixels:rawptr, width, height:i32) -> (skybox:Skyb
 		Height = u32(height),
 		MipLevels = 1,
 		ArraySize = 1,
-		Format = .R8G8B8A8_UNORM,
+		Format = .R8G8B8A8_UNORM_SRGB,
 		Usage = .IMMUTABLE,
 		BindFlags = {.SHADER_RESOURCE},
 		SampleDesc = {Count = 1},

@@ -83,7 +83,7 @@ create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filt
 		Height = cast(u32)height,
 		MipLevels = 1,
 		ArraySize = 1,
-		Format = .R8G8B8A8_UNORM,
+		Format = .R8G8B8A8_UNORM_SRGB, // the picture is sRGB, the GPU decodes it to linear light when it is sampled
 		Usage = .IMMUTABLE,
 		BindFlags = {.SHADER_RESOURCE},
 		SampleDesc = {Count = 1},

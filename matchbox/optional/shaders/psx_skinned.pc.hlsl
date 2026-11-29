@@ -134,6 +134,7 @@ float mbs_light_shadow(int i, float3 position, float3 n) {
 
 float mbs_light_sample(int i, float3 position, out float3 l) {
     float kind = lights_position[i].w;
+    float arrives;
     if (kind > 2.5) {
         float3 normal = lights_direction[i].xyz;
         float3 right = lights_cone[i].xyz;
@@ -148,19 +149,21 @@ float mbs_light_sample(int i, float3 position, out float3 l) {
         float inverse = rsqrt(squared);
         float d = squared * inverse;
         l = to * inverse;
-        return (dot(away, normal) > 0.0 ? 1.0 : 0.0) / (1.0 + d * (0.09 + 0.032 * d));
+        arrives = (dot(away, normal) > 0.0 ? 1.0 : 0.0) / (1.0 + d * (0.09 + 0.032 * d));
+    } else {
+        float is_point = step(0.5, kind);
+        float is_spot = step(1.5, kind);
+        float3 axis = lights_direction[i].xyz;
+        float3 to = lights_position[i].xyz - position;
+        float squared = max(dot(to, to), 1e-12);
+        float inverse = rsqrt(squared);
+        float d = squared * inverse;
+        l = lerp(axis, to * inverse, is_point);
+        float fade = lerp(1.0, 1.0 / (1.0 + d * (0.09 + 0.032 * d)), is_point);
+        float t = saturate(dot(l, axis) * lights_cone[i].z + lights_cone[i].w);
+        arrives = fade * lerp(1.0, t * t * (3.0 - 2.0 * t), is_spot);
     }
-    float is_point = step(0.5, kind);
-    float is_spot = step(1.5, kind);
-    float3 axis = lights_direction[i].xyz;
-    float3 to = lights_position[i].xyz - position;
-    float squared = max(dot(to, to), 1e-12);
-    float inverse = rsqrt(squared);
-    float d = squared * inverse;
-    l = lerp(axis, to * inverse, is_point);
-    float fade = lerp(1.0, 1.0 / (1.0 + d * (0.09 + 0.032 * d)), is_point);
-    float t = saturate(dot(l, axis) * lights_cone[i].z + lights_cone[i].w);
-    return fade * lerp(1.0, t * t * (3.0 - 2.0 * t), is_spot);
+    return arrives;
 }
 
 float4 mbs_light_diffuse(float4 q, float3 view) {

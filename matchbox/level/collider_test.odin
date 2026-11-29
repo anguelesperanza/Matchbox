@@ -42,10 +42,27 @@ collided :: proc(
 	}
 }
 
+/*
+	Appends an entity whose name and model path are copied into the level's
+	allocator, so the level owns them. `destroy_level` frees both, and a literal
+	written straight into the entity is the executable's own memory: the
+	tracking allocator under `odin test` reports it as a bad free. Cloning in
+	the test rather than skipping the free in `destroy_level` keeps the rule a
+	loaded level already follows -- every string in it is the level's.
+*/
+@(private)
+append_owned_entity :: proc(level: ^Level, entity: Entity) {
+	allocator := level_allocator(level)
+	owned := entity
+	owned.name = strings.clone(entity.name, allocator)
+	if model, ok := &owned.model.?; ok do model.path = strings.clone(model.path, allocator)
+	append(&level.entities, owned)
+}
+
 @(private = "file")
 level_with_colliders :: proc(entities: ..Entity) -> Level {
 	level := create_level()
-	for entity in entities do append(&level.entities, entity)
+	for entity in entities do append_owned_entity(&level, entity)
 	update_level(&level)
 	return level
 }
@@ -94,7 +111,7 @@ test_a_box_collider_describes_the_body_to_make :: proc(t: ^testing.T) {
 	// An entity with no collider is not a failure, it is simply not one.
 	empty := create_level()
 	defer destroy_level(&empty)
-	append(&empty.entities, Entity{id = 1, name = "marker", transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}}})
+	append_owned_entity(&empty, Entity{id = 1, name = "marker", transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}}})
 	update_level(&empty)
 
 	_, has := collider_desc(&empty, Entity_Handle{index = 0, id = 1})
@@ -180,11 +197,11 @@ test_a_collider_under_a_parent_is_placed_in_the_world :: proc(t: ^testing.T) {
 	level := create_level()
 	defer destroy_level(&level)
 
-	append(&level.entities, Entity{
+	append_owned_entity(&level, Entity{
 		id = 1, name = "table",
 		transform = {position = {10, 0, 0}, rotation = {q.x, q.y, q.z, q.w}, scale = {1, 1, 1}},
 	})
-	append(&level.entities, collided(2, "crate", {2, 1, 0}, Collider_Component{
+	append_owned_entity(&level, collided(2, "crate", {2, 1, 0}, Collider_Component{
 		kind = .BOX, size = {0.5, 0.5, 0.5}, density = 1, friction = 0.6, body = .DYNAMIC,
 	}))
 	level.entities[1].parent = 1
@@ -270,7 +287,7 @@ test_a_collider_is_fitted_to_its_model :: proc(t: ^testing.T) {
 	level := create_level()
 	defer destroy_level(&level)
 
-	append(&level.entities, Entity{
+	append_owned_entity(&level, Entity{
 		id = 1, name = "pillar",
 		transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}},
 		model     = Model_Component{path = "primitive:cube", tint = {1, 1, 1, 1}, model = &model},
@@ -305,6 +322,7 @@ test_a_collider_is_fitted_to_its_model :: proc(t: ^testing.T) {
 	if m, is_there := &level.entities[0].model.?; is_there do m.model = nil
 	testing.expect(t, !fit_collider_to_model(&level, handle), "a model that did not load cannot be fitted to")
 
+	if m, is_there := level.entities[0].model.?; is_there do delete(m.path, level_allocator(&level))
 	level.entities[0].model = nil
 	testing.expect(t, !fit_collider_to_model(&level, handle), "nor can no model at all")
 }
@@ -327,7 +345,7 @@ test_a_flat_model_is_fitted_to_a_collider_with_an_inside :: proc(t: ^testing.T) 
 	level := create_level()
 	defer destroy_level(&level)
 
-	append(&level.entities, Entity{
+	append_owned_entity(&level, Entity{
 		id = 1, name = "ground",
 		transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}},
 		model     = Model_Component{path = "primitive:plane", tint = {1, 1, 1, 1}, model = &plane},
@@ -433,10 +451,10 @@ test_a_collider_written_by_hand_gets_its_defaults :: proc(t: ^testing.T) {
 @(test)
 test_a_collider_survives_the_file_and_an_older_level_still_loads :: proc(t: ^testing.T) {
 	built := create_level()
-	append(&built.entities, collided(1, "floor", {0, -0.5, 0}, Collider_Component{
+	append_owned_entity(&built, collided(1, "floor", {0, -0.5, 0}, Collider_Component{
 		kind = .BOX, body = .STATIC, size = {20, 0.5, 20}, density = 1, friction = 0.6,
 	}))
-	append(&built.entities, collided(2, "barrel", {0, 3, 0}, Collider_Component{
+	append_owned_entity(&built, collided(2, "barrel", {0, 3, 0}, Collider_Component{
 		kind = .CAPSULE, body = .DYNAMIC, size = {0.4, 0.3, 0}, offset = {0, 0.7, 0}, density = 2, friction = 0.4,
 	}))
 
@@ -487,7 +505,7 @@ test_a_collider_survives_the_file_and_an_older_level_still_loads :: proc(t: ^tes
 test_the_collider_enums_are_written_by_name :: proc(t: ^testing.T) {
 	level := create_level()
 	defer destroy_level(&level)
-	append(&level.entities, collided(1, "wall", {0, 0, 0}, Collider_Component{
+	append_owned_entity(&level, collided(1, "wall", {0, 0, 0}, Collider_Component{
 		kind = .CAPSULE, body = .KINEMATIC, size = {1, 1, 1}, density = 1, friction = 0.6,
 	}))
 
@@ -503,7 +521,7 @@ test_the_collider_enums_are_written_by_name :: proc(t: ^testing.T) {
 	// written as a block of zeros.
 	plain := create_level()
 	defer destroy_level(&plain)
-	append(&plain.entities, Entity{id = 1, name = "empty", transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}}})
+	append_owned_entity(&plain, Entity{id = 1, name = "empty", transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}}})
 
 	plain_data, _ := marshal_level(plain)
 	defer delete(plain_data)

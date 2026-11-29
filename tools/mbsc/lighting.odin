@@ -118,6 +118,9 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	// both sides anyway. A sun gets a harmless `to` (its position row is zero) that the lerp throws away
 	fmt.sbprintln(builder, "\nfloat mbs_light_sample(int i, float3 position, out float3 l) {")
 	fmt.sbprintln(builder, "    float kind = lights_position[i].w;")
+	// One return at the end, with both branches assigning `arrives` and `l`: a `return` inside the `if` made fxc warn
+	// (X4000) that `l` and the result might be unassigned, as it folds an early exit into a flag it cannot follow
+	fmt.sbprintln(builder, "    float arrives;")
 	// PC only, kinds 3 (rectangle) and 4 (disk): the light is the point of the shape nearest the pixel, which then shines as a point
 	// light does, from its front face only. `lights_direction` is the way it faces (not reversed, unlike a sun's) with its half height in w,
 	// `lights_cone` the unit right vector with the half width (a disk's radius) in w. A cheap stand-in for integrating over the shape, and
@@ -136,20 +139,22 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	fmt.sbprintln(builder, "        float inverse = rsqrt(squared);")
 	fmt.sbprintln(builder, "        float d = squared * inverse;")
 	fmt.sbprintln(builder, "        l = to * inverse;")
-	fmt.sbprintln(builder, "        return (dot(away, normal) > 0.0 ? 1.0 : 0.0) / (1.0 + d * (0.09 + 0.032 * d));")
-	fmt.sbprintln(builder, "    }")
-	fmt.sbprintln(builder, "    float is_point = step(0.5, kind);")
-	fmt.sbprintln(builder, "    float is_spot = step(1.5, kind);")
-	fmt.sbprintln(builder, "    float3 axis = lights_direction[i].xyz;")
-	fmt.sbprintln(builder, "    float3 to = lights_position[i].xyz - position;")
-	fmt.sbprintln(builder, "    float squared = max(dot(to, to), 1e-12);")
-	fmt.sbprintln(builder, "    float inverse = rsqrt(squared);")
-	fmt.sbprintln(builder, "    float d = squared * inverse;")
-	fmt.sbprintln(builder, "    l = lerp(axis, to * inverse, is_point);")
-	fmt.sbprintln(builder, "    float fade = lerp(1.0, 1.0 / (1.0 + d * (0.09 + 0.032 * d)), is_point);")
+	fmt.sbprintln(builder, "        arrives = (dot(away, normal) > 0.0 ? 1.0 : 0.0) / (1.0 + d * (0.09 + 0.032 * d));")
+	fmt.sbprintln(builder, "    } else {")
+	fmt.sbprintln(builder, "        float is_point = step(0.5, kind);")
+	fmt.sbprintln(builder, "        float is_spot = step(1.5, kind);")
+	fmt.sbprintln(builder, "        float3 axis = lights_direction[i].xyz;")
+	fmt.sbprintln(builder, "        float3 to = lights_position[i].xyz - position;")
+	fmt.sbprintln(builder, "        float squared = max(dot(to, to), 1e-12);")
+	fmt.sbprintln(builder, "        float inverse = rsqrt(squared);")
+	fmt.sbprintln(builder, "        float d = squared * inverse;")
+	fmt.sbprintln(builder, "        l = lerp(axis, to * inverse, is_point);")
+	fmt.sbprintln(builder, "        float fade = lerp(1.0, 1.0 / (1.0 + d * (0.09 + 0.032 * d)), is_point);")
 	// smoothstep(cos outer, cos inner, cos angle), written out: HLSL's is undefined for equal edges
-	fmt.sbprintln(builder, "    float t = saturate(dot(l, axis) * lights_cone[i].z + lights_cone[i].w);")
-	fmt.sbprintln(builder, "    return fade * lerp(1.0, t * t * (3.0 - 2.0 * t), is_spot);")
+	fmt.sbprintln(builder, "        float t = saturate(dot(l, axis) * lights_cone[i].z + lights_cone[i].w);")
+	fmt.sbprintln(builder, "        arrives = fade * lerp(1.0, t * t * (3.0 - 2.0 * t), is_spot);")
+	fmt.sbprintln(builder, "    }")
+	fmt.sbprintln(builder, "    return arrives;")
 	fmt.sbprintln(builder, "}")
 
 	fmt.sbprintln(builder, "\nfloat4 mbs_light_diffuse(float4 q, float3 view) {")

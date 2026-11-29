@@ -15,7 +15,7 @@ import "core:testing"
 @(private = "file")
 level_with :: proc(entities: ..Entity) -> Level {
 	level := create_level()
-	for entity in entities do append(&level.entities, entity)
+	for entity in entities do append_owned_entity(&level, entity)
 	update_level(&level)
 	return level
 }

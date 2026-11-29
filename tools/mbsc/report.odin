@@ -27,6 +27,14 @@ Target_Result :: struct {
 	note:     string, // what a passing target says about its backend
 }
 
+// destroy_target_result frees the messages a check_for_target result owns; the caller holds that result, not mbsc.
+destroy_target_result :: proc(result: ^Target_Result) {
+	for message in result.messages {
+		delete(message)
+	}
+	delete(result.messages)
+}
+
 // check_for_target runs every pass over the shader for one target, as `mbsc -target:<name>` does. The PC backend
 // is run too (HLSL generation), so a shader the backend can't write is reported here.
 check_for_target :: proc(file, source: string, target: Target) -> Target_Result {
@@ -79,7 +87,8 @@ check_for_target :: proc(file, source: string, target: Target) -> Target_Result 
 	return result
 }
 
-// check_report writes the report of a check of every target, and says whether every target passed.
+// check_report writes the report of a check of every target, and says whether every target passed. The report is
+// the caller's to delete.
 check_report :: proc(file, source: string) -> (report: string, passed: bool) {
 	results: [len(ALL_TARGETS)]Target_Result
 	for target, index in ALL_TARGETS {
@@ -136,11 +145,8 @@ check_report :: proc(file, source: string) -> (report: string, passed: bool) {
 			fmt.sbprintfln(&builder, "  %-5s %d problems", target_name(result.target), len(result.messages))
 		}
 	}
-	for result in results {
-		for message in result.messages {
-			delete(message)
-		}
-		delete(result.messages)
+	for &result in results {
+		destroy_target_result(&result)
 	}
 	return strings.to_string(builder), passed
 }

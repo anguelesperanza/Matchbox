@@ -16,6 +16,7 @@ no_carriage_returns :: proc(text: string) -> string {
 @(private = "file")
 messages_for :: proc(source: string, target: Target) -> string {
 	result := check_for_target("test.mbs", source, target)
+	defer destroy_target_result(&result)
 	return strings.join(result.messages[:], "\n", context.temp_allocator)
 }
 
@@ -105,8 +106,10 @@ the_report_says_what_compiles_where :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(report, "pc    ok: compiles to HLSL"), report)
 	testing.expect(t, strings.contains(report, "vita  ok"), report)
 	testing.expect(t, strings.contains(report, "3ds   ok"), report)
+	delete(report)
 
 	report, passed = check_report("e01.mbs", no_carriage_returns(BASE))
+	defer delete(report)
 	testing.expect(t, passed == false)
 	testing.expect(t, strings.contains(report, "3ds:\n"), report)
 	testing.expect(t, strings.contains(report, "pc    ok"), report)
@@ -119,6 +122,7 @@ a_mistake_in_every_target_is_listed_once :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 
 	report, passed := check_report("e13.mbs", no_carriage_returns(#load("testdata/errors/e13_type_mismatch.mbs", string)))
+	defer delete(report)
 	testing.expect(t, passed == false)
 	testing.expect_value(t, strings.count(report, "error[MBS-E13]"), 1)
 	testing.expect(t, strings.contains(report, "all targets:"), report)

@@ -344,6 +344,13 @@ pica_arithmetic :: proc(h: ^Pica, e: ^IR_Expr, node: IR_Binary) -> Pica_Value {
 	}
 
 	lanes := component_count(e.type)
+	// 1 / x is the reciprocal alone: the mul by 1 after it is exact, so it only spends one of the 512 instructions
+	_, right_is_literal := node.right.variant.(IR_Float)
+	if node.op == .DIV && !right_is_literal && component_count(node.right.type) == lanes {
+		if literal, is_literal := node.left.variant.(IR_Float); is_literal && literal.value == 1 {
+			return pica_one(pica_scalar_op(h, "rcp", pica_eval(h, node.right)[0], lanes))
+		}
+	}
 	a := pica_eval(h, node.left)[0]
 
 	if node.op == .DIV {

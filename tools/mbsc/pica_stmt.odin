@@ -356,12 +356,16 @@ pica_if :: proc(h: ^Pica, node: IR_If) {
 		return
 	}
 	pica_emit_line(h, line, 0, 1)
+	h.count += 1 // the `ifc` or `ifu` itself
 	pica_scoped_block(h, node.then)
 	if len(node.otherwise) > 0 {
 		pica_emit_line(h, ".else", -1, 1)
 		pica_scoped_block(h, node.otherwise)
 	}
+	// Two blocks may not end on the same instruction, so picasso puts a nop between (measured: nested ends cost one word)
+	if h.count == h.last_end do h.count += 1
 	pica_emit_line(h, ".end", -1, 0)
+	h.last_end = h.count
 }
 
 PICA_MAX_UNROLL :: 64

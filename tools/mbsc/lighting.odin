@@ -77,7 +77,7 @@ LIGHT_UNIFORM_NAMES := [?]string{"lights_ambient", "lights_direction", "lights_d
 
 /*
 	LIGHT_SCENE_NAMES are the rows PC's block carries after `lights_count`, for what belongs to the scene rather than
-	to a light (Lighting_Settings in light.odin). The Vita has the first four as uniforms, the 3DS none:
+	to a light (Lighting_Settings in light.odin). The Vita has the first four as uniforms, the 3DS ground and up, filled its own way (set_vertex_lit_hemisphere):
 	  - lights_ground: rgb the ground's ambient colour, for a hemisphere
 	  - lights_up: xyz the world's up in eye space, w 1 when the ambient is a hemisphere (the sky is `lights_ambient`)
 	  - lights_fog_color: rgb, w 1 when fog is on

@@ -101,7 +101,7 @@ Lighting_Mode :: enum {
 /*
 	The curve that brings a lit colour, which may be brighter than a screen can show, back into range (PC and the Vita; after
 	the exposure). NONE just clamps, which is how the scene looked before tonemaps existed. AGX is the one with the gentlest
-	highlights. The 3DS's lighting is already clamped by its hardware and ignores this (parity_plan.md P5)
+	highlights. The 3DS has no curve in its TexEnv stages: it clamps, as NONE, and warns once
 */
 Tonemap :: enum {
 	NONE,
@@ -111,7 +111,7 @@ Tonemap :: enum {
 }
 
 /*
-	Distance fog, on lit models (PC and the Vita; the 3DS in P5): nothing nearer than `start` world units from the camera, everything `color` by `end`,
+	Distance fog, on lit models (on the 3DS by depth along the view, through its fog unit, and warns once): nothing nearer than `start` world units from the camera, everything `color` by `end`,
 	a straight blend between. It is applied after the tonemap, so `color` reaches the screen as written. The zero value is off
 */
 Fog_Settings :: struct {
@@ -149,7 +149,7 @@ Lighting_Settings :: struct {
 	enabled:bool,
 	ambient:[4]f32, // the light every surface gets, whichever way it faces; with `hemisphere`, the colour of the sky
 	/*
-		PC and the Vita (the 3DS in P5), and the zero value of each means "as before": a flat ambient, no fog, an exposure of 1 and no tonemap, so a scene
+		All three targets (the 3DS: a hemisphere per vertex only, and no tonemap), and the zero value of each means "as before": a flat ambient, no fog, an exposure of 1 and no tonemap, so a scene
 		that never heard of them draws as it always did. They are applied by the lit shaders (light_finish in mbsc), so an unlit model, a
 		sprite, text and the skybox are left alone
 	*/
@@ -194,7 +194,7 @@ Lights_Block :: struct {
 	point_count:i32, // the Vita's only: how many of the next are bulbs; the rest are spots
 	_padding:i32,
 	// The four scene rows (mbsc's LIGHT_SCENE_NAMES): the ground's ambient, the world's up in eye space (w: hemisphere on), the fog colour (w: fog on), and
-	// the fog's start and 1 / length, the exposure and the tonemap. PC and the Vita; nothing on the 3DS, whose block does not have them yet
+	// the fog's start and 1 / length, the exposure and the tonemap. PC and the Vita; the 3DS's per-vertex program reads ground and up filled its own way (calculate_pica_hemisphere_rows)
 	ground:Scene_Row,
 	up:Scene_Row,
 	fog_color:Scene_Row,
@@ -397,7 +397,7 @@ calculate_finish_color :: proc(color:[4]f32) -> [4]f32 {
 	}
 }
 
-// calculate_finish_exposure is the exposure as the shader multiplies by it: as given on PC, and its 1 / 2.2 power on the Vita, whose sums are encoded, so scaling them scales the light they decode to by the exposure
+// calculate_finish_exposure is the exposure as the shader multiplies by it: as given on PC, and its 1 / 2.2 power on the handhelds, whose sums are encoded, so scaling them scales the light they decode to by the exposure
 @(private)
 calculate_finish_exposure :: proc(exposure:f32) -> f32 {
 	when ODIN_OS == .Windows {
@@ -405,6 +405,58 @@ calculate_finish_exposure :: proc(exposure:f32) -> f32 {
 	} else {
 		return math.pow(exposure, 1 / 2.2)
 	}
+}
+
+// The 3DS's finish is worked out here rather than in its backend so PC's tests can measure it; like the Vita's it blends decoded by a 2.2 power
+
+// calculate_pica_hemisphere_rows is the ambient the 3DS's per-vertex program sums: the decoded sky and ground's middle and half their difference, and up in eye space; for a flat ambient, the ambient and up zero, so one sum serves both with no branch
+@(private)
+calculate_pica_hemisphere_rows :: proc(settings:Lighting_Settings, view:matrix[4,4]f32) -> (middle, half, up:[4]f32) {
+	decode :: proc(color:[4]f32) -> [4]f32 {
+		return {math.pow(max(color.r, 0), 2.2), math.pow(max(color.g, 0), 2.2), math.pow(max(color.b, 0), 2.2), 0}
+	}
+	sky := decode(settings.ambient)
+	ground := decode(settings.ambient_ground) if settings.hemisphere else sky
+	middle = (sky + ground) / 2
+	half = (sky - ground) / 2
+	if settings.hemisphere {
+		turned := view * [4]f32{0, 1, 0, 0}
+		up = {turned.x, turned.y, turned.z, 0}
+	}
+	return
+}
+
+// calculate_pica_unit_ambient is the one ambient the 3DS's lighting unit takes: for a hemisphere its middle, the mean over every facing, encoded again since the unit sums colours as written
+@(private)
+calculate_pica_unit_ambient :: proc(settings:Lighting_Settings) -> [4]f32 {
+	if !settings.hemisphere do return settings.ambient
+	middle, _, _ := calculate_pica_hemisphere_rows(settings, linalg.MATRIX4F32_IDENTITY)
+	return {math.pow(middle.r, 1 / 2.2), math.pow(middle.g, 1 / 2.2), math.pow(middle.b, 1 / 2.2), settings.ambient.a}
+}
+
+// calculate_fog_table is the 3DS fog unit's table for FogLut_FromArray: colour kept (1 - PC's fog) at 128 depths even in distance (set_depth_map), rounded to 11 bits here as FogLut_FromArray truncates, then the steps between
+@(private)
+calculate_fog_table :: proc(fog:Fog_Settings, near, far:f32) -> (table:[256]f32) {
+	kept :: proc(fog:Fog_Settings, near, far:f32, index:int) -> f32 {
+		distance := far - f32(index) / 128 * (far - near)
+		amount := clamp((distance - fog.start) / max(fog.end - fog.start, 1e-6), 0, 1)
+		return min(math.round((1 - amount) * 2048), 2047) // 0x7FF is the most an entry holds
+	}
+	for index in 0 ..< 128 {
+		here := kept(fog, near, far, index)
+		table[index] = here / 2048
+		table[128 + index] = (kept(fog, near, far, index + 1) - here) / 2048
+	}
+	return
+}
+
+// calculate_exposure_stage is the 3DS's exposure as a TexEnv stage: a byte constant and the stage's scale of 1, 2 or 4, whose product is nearest `exposure`; past 4 it holds at 4
+@(private)
+calculate_exposure_stage :: proc(exposure:f32) -> (constant:f32, scale:int) {
+	scale = 1
+	for scale < 4 && exposure > f32(scale) do scale *= 2
+	constant = clamp(math.round(exposure / f32(scale) * 255), 0, 255) / 255
+	return
 }
 
 /*

@@ -20,8 +20,7 @@
 	mov r2.xyzw, mbs_k0.xxxx
 	mov r3.xyzw, v4.xyzw
 	mov r4.xyzw, v5.xyzw
-	mul r5.xyzw, mbs_k1.xxxx, v5.xyzw
-	mov r4.xyzw, r5.xyzw
+	mul r4.xyzw, mbs_k1.xxxx, v5.xyzw
 	mov r5.xyzw, mbs_k0.xyzw
 	mov r6.xyzw, mbs_k0.xyzw
 	mov r7.xyzw, mbs_k0.xyzw
@@ -29,66 +28,54 @@
 	mova a0.x, r3.xxxx
 	mov r9.xyzw, skin_row0[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r5.xyzw, r10.xyzw
-	mov r5.xyzw, r9.xyzw
+	add r5.xyzw, r5.xyzw, r10.xyzw
 	mova a0.x, r3.xxxx
 	mov r9.xyzw, skin_row1[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r6.xyzw, r10.xyzw
-	mov r6.xyzw, r9.xyzw
+	add r6.xyzw, r6.xyzw, r10.xyzw
 	mova a0.x, r3.xxxx
 	mov r9.xyzw, skin_row2[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r7.xyzw, r10.xyzw
-	mov r7.xyzw, r9.xyzw
+	add r7.xyzw, r7.xyzw, r10.xyzw
 	mov r8.x, r4.yyyy
 	mova a0.x, r3.yyyy
 	mov r9.xyzw, skin_row0[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r5.xyzw, r10.xyzw
-	mov r5.xyzw, r9.xyzw
+	add r5.xyzw, r5.xyzw, r10.xyzw
 	mova a0.x, r3.yyyy
 	mov r9.xyzw, skin_row1[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r6.xyzw, r10.xyzw
-	mov r6.xyzw, r9.xyzw
+	add r6.xyzw, r6.xyzw, r10.xyzw
 	mova a0.x, r3.yyyy
 	mov r9.xyzw, skin_row2[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r7.xyzw, r10.xyzw
-	mov r7.xyzw, r9.xyzw
+	add r7.xyzw, r7.xyzw, r10.xyzw
 	mov r8.x, r4.zzzz
 	mova a0.x, r3.zzzz
 	mov r9.xyzw, skin_row0[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r5.xyzw, r10.xyzw
-	mov r5.xyzw, r9.xyzw
+	add r5.xyzw, r5.xyzw, r10.xyzw
 	mova a0.x, r3.zzzz
 	mov r9.xyzw, skin_row1[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r6.xyzw, r10.xyzw
-	mov r6.xyzw, r9.xyzw
+	add r6.xyzw, r6.xyzw, r10.xyzw
 	mova a0.x, r3.zzzz
 	mov r9.xyzw, skin_row2[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r7.xyzw, r10.xyzw
-	mov r7.xyzw, r9.xyzw
+	add r7.xyzw, r7.xyzw, r10.xyzw
 	mov r8.x, r4.wwww
 	mova a0.x, r3.wwww
 	mov r9.xyzw, skin_row0[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r5.xyzw, r10.xyzw
-	mov r5.xyzw, r9.xyzw
+	add r5.xyzw, r5.xyzw, r10.xyzw
 	mova a0.x, r3.wwww
 	mov r9.xyzw, skin_row1[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r6.xyzw, r10.xyzw
-	mov r6.xyzw, r9.xyzw
+	add r6.xyzw, r6.xyzw, r10.xyzw
 	mova a0.x, r3.wwww
 	mov r9.xyzw, skin_row2[a0.x].xyzw
 	mul r10.xyzw, r9.xyzw, r8.xxxx
-	add r9.xyzw, r7.xyzw, r10.xyzw
-	mov r7.xyzw, r9.xyzw
+	add r7.xyzw, r7.xyzw, r10.xyzw
 	mov r3.xyz, v0.xyzw
 	mov r3.w, mbs_k2.xyzx
 	dp4 r4.x, r5.xyzw, r3.xyzw
@@ -107,13 +94,11 @@
 	dp4 r4.z, frame_view_projection[2].xyzw, r3.xyzw
 	dp4 r4.w, frame_view_projection[3].xyzw, r3.xyzw
 	mov r0.xyzw, r4.xyzw
-	mul r3.xyzw, render_tint.xyzw, v2.xyzw
-	mov r2.xyzw, r3.xyzw
+	mul r2.xyzw, render_tint.xyzw, v2.xyzw
 	mov r3.xy, -render_uv_rectangle.xyyy
 	add r4.xy, render_uv_rectangle.zwww, r3.xyzw
 	mul r3.xy, r4.xyzw, v1.xyzw
-	add r4.xy, render_uv_rectangle.xyyy, r3.xyzw
-	mov r1.xy, r4.xyzw
+	add r1.xy, render_uv_rectangle.xyyy, r3.xyzw
 	mov mbs_out_position.xyzw, r0.xyzw
 	mov r3.xyzw, mbs_k4.xyzw
 	mov r3.xy, r1.xyzw

@@ -1,6 +1,7 @@
 package mbsc
 
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 
 // The instruction layer of the PICA backend: temporaries, operands, and one procedure for each shape of instruction.
@@ -201,6 +202,14 @@ pica_first_lanes :: proc(count: int) -> []int {
 
 // emit writes one instruction.
 pica_emit :: proc(h: ^Pica, op: string, base: string, lanes: []int, sources: ..Pica_Operand) {
+	h.last = {
+		valid   = true,
+		start   = strings.builder_len(h.body),
+		op      = op,
+		base    = base,
+		lanes   = slice.clone(lanes),
+		sources = slice.clone(sources),
+	}
 	for _ in 0 ..< h.indent {
 		strings.write_byte(&h.body, '\t')
 	}
@@ -217,6 +226,7 @@ pica_emit :: proc(h: ^Pica, op: string, base: string, lanes: []int, sources: ..P
 }
 
 pica_emit_line :: proc(h: ^Pica, text: string, delta_before := 0, delta_after := 0) {
+	h.last.valid = false
 	h.indent += delta_before
 	for _ in 0 ..< h.indent {
 		strings.write_byte(&h.body, '\t')
@@ -459,6 +469,22 @@ pica_store :: proc(h: ^Pica, dest: Pica_Value, lanes_per_register: []int, only: 
 		}
 		moved := o
 		moved.swz = swz
+		if pica_retarget_last(h, o, target.base, lanes) do continue
 		pica_emit(h, "mov", target.base, lanes, moved)
 	}
+}
+
+// pica_retarget_last saves a store's `mov` by writing the last instruction into `base`, when it alone made every stored lane of an expression's own temporary
+pica_retarget_last :: proc(h: ^Pica, source: Pica_Operand, base: string, lanes: []int) -> bool {
+	last := h.last
+	if !last.valid || source.kind != .TEMP || !source.owned || source.neg || h.state[source.temp] != 1 do return false
+	if last.base != source.base || len(base) == 0 || base[0] != 'r' do return false
+	for lane, j in lanes {
+		if int(source.swz[j]) != lane || !slice.contains(last.lanes, lane) do return false
+	}
+	resize(&h.body.buf, last.start)
+	h.count -= 1
+	pica_emit(h, last.op, base, lanes, ..last.sources)
+	pica_release(h, source)
+	return true
 }

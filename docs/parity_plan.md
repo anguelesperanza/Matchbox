@@ -219,6 +219,10 @@ Hardware builds follow the existing rules: a unique file name and title for each
   What the 3DS cannot do logs once, per P-D2.
 - Done when: the same fogged scene drawn on all three gives fog values at known depths within a stated tolerance,
   checked against an f64 model the way per-vertex lighting was.
+- **3DS, measured 2026-11-29 (Azahar):**
+  - fog through the fog unit on a w-buffered depth even in distance; exposure a TexEnv stage; the hemisphere per vertex in the PICA program, its middle per pixel;
+  - fog-check's 22 probes are within 2/255 of the 3DS's f64 model; against PC they differ where the 3DS cannot follow (fog by depth and blended as written, up to ~11/255; the per-pixel hemisphere);
+  - tonemaps clamp, and fog and the per-pixel hemisphere warn once (P-D2).
 
 ### P6. Skybox on the handhelds
 - **Cube map** on both: the 3DS through `C3D_TexCube`, the Vita through `sceGxmTextureInitCube`. A panorama is turned

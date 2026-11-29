@@ -31,19 +31,16 @@
 	dp4 r5.z, frame_view_projection[2].xyzw, r6.xyzw
 	dp4 r5.w, frame_view_projection[3].xyzw, r6.xyzw
 	mov r0.xyzw, r5.xyzw
-	mul r5.xyzw, render_tint.xyzw, v2.xyzw
-	mov r2.xyzw, r5.xyzw
+	mul r2.xyzw, render_tint.xyzw, v2.xyzw
 	mov r5.xy, -render_uv_rectangle.xyyy
 	add r7.xy, render_uv_rectangle.zwww, r5.xyzw
 	mul r5.xy, r7.xyzw, v1.xyzw
-	add r7.xy, render_uv_rectangle.xyyy, r5.xyzw
-	mov r1.xy, r7.xyzw
+	add r1.xy, render_uv_rectangle.xyyy, r5.xyzw
 	dp4 r5.x, frame_view[0].xyzw, r6.xyzw
 	dp4 r5.y, frame_view[1].xyzw, r6.xyzw
 	dp4 r5.z, frame_view[2].xyzw, r6.xyzw
 	dp4 r5.w, frame_view[3].xyzw, r6.xyzw
-	mov r6.xyz, -r5.xyzw
-	mov r4.xyz, r6.xyzw
+	mov r4.xyz, -r5.xyzw
 	mov r5.xyz, v3.xyzw
 	mov r5.w, mbs_k0.xyzx
 	dp4 r6.x, render_model[0].xyzw, r5.xyzw
@@ -65,8 +62,7 @@
 	max r6.w, mbs_k3.xxxx, r6.wwww
 	dp4 r8.x, r6.xyzw, r6.xyzw
 	rsq r9.x, r8.xxxx
-	mul r8.xyzw, r6.xyzw, r9.xxxx
-	mov r3.xyzw, r8.xyzw
+	mul r3.xyzw, r6.xyzw, r9.xxxx
 	mov mbs_out_position.xyzw, r0.xyzw
 	mov r5.xyzw, mbs_k4.xyzw
 	mov r5.xy, r1.xyzw

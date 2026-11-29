@@ -78,6 +78,7 @@ when !VITA {
 		reads_normal:bool,
 		skinned:bool, // reads a Skinned_Vertex: six attributes, and a joint palette in registers
 		is_game:bool, // made from a game's files: its engine uniforms are optional, and it may have game uniforms
+		finish:bool, // a built-in lit shader, which gets the scene's exposure and fog as PC's light_finish gives them; a game's light_finish has no PICA form
 
 		// Register of each engine uniform, found by name; -1 where the program has none, and nothing is set there. The
 		// built-ins must have the ones they use (load_render_pipeline stops otherwise); a game shader declares only
@@ -94,6 +95,8 @@ when !VITA {
 		lights_specular_uniform:i32,
 		lights_position_uniform:i32,
 		lights_cone_uniform:i32,
+		lights_ground_uniform:i32, // the built-in per-vertex program's hemisphere rows, filled its own way (calculate_pica_hemisphere_rows)
+		lights_up_uniform:i32,
 		shininess_uniform:i32,
 		specular_strength_uniform:i32,
 		tint_uniform:i32,
@@ -143,12 +146,28 @@ when !VITA {
 		spot_tables:map[[2]f32]^c3d.C3D_LightLut,
 		material:Material, // what the environment has now, so a draw sets it only when it changes
 		has_material:bool,
+		finish:Pica_Finish,
+	}
+
+	/*The scene's finish as the 3DS does it, set at each camera_end: the exposure a TexEnv stage after the plan's, fog the fog unit, the hemisphere the per-vertex program's ambient rows*/
+	Pica_Finish :: struct {
+		exposure_on:bool, // only when the exposure is not 1, so a scene without one draws exactly as before
+		exposure_constant:[4]f32,
+		exposure_scale:c3d.GPU_TEVSCALE,
+		fog_on:bool,
+		fog_table:c3d.C3D_FogLut, // citro3d keeps the pointer and uploads from it later, so it cannot live on the stack
+		fog_table_key:[4]f32, // the start, end, near and far it was built for: rebuilt only when one changes
+		has_fog_table:bool,
+		depth_range:[2]f32, // this camera's near and far, which its depth map and the fog table share
+		vertex_ambient:[4]f32, // calculate_pica_hemisphere_rows, for the per-vertex program
+		vertex_ground:[4]f32,
+		vertex_up:[4]f32,
 	}
 
 	/*
 		linalg builds OpenGL clip space, depth -1 (near) to 1 (far). The PICA keeps -1 (near) to
-		0 (far): citro3d's default depth map writes -z, so near is 1 in the depth buffer and the
-		test is GREATER. z_new = 0.5 * z - 0.5 * w
+		0 (far), and camera_start's depth map (set_depth_map) turns that around, so near is 1 in
+		the depth buffer and the test is GREATER. z_new = 0.5 * z - 0.5 * w
 	*/
 	GL_TO_PICA_DEPTH :: matrix[4, 4]f32 {
 		1, 0, 0,    0,
@@ -372,6 +391,7 @@ when !VITA {
 		pipeline.is_game = is_game
 		pipeline.lighting = lighting
 		pipeline.reads_normal = lighting != nil
+		pipeline.finish = lighting != nil && !is_game
 
 		pipeline.shader_binary = ctru.DVLB_ParseFile(raw_data(shader_bytes), u32(len(shader_bytes) * size_of(u32)))
 		if pipeline.shader_binary == nil {
@@ -424,6 +444,8 @@ when !VITA {
 		pipeline.lights_specular_uniform = find(pipeline, "lights_specular", wants_lights, required, &missing)
 		pipeline.lights_position_uniform = find(pipeline, "lights_position", wants_lights, required, &missing)
 		pipeline.lights_cone_uniform = find(pipeline, "lights_cone", wants_lights, required, &missing)
+		pipeline.lights_ground_uniform = find(pipeline, "lights_ground", per_vertex && !is_game, required, &missing)
+		pipeline.lights_up_uniform = find(pipeline, "lights_up", per_vertex && !is_game, required, &missing)
 		pipeline.shininess_uniform = find(pipeline, "render_shininess", wants_lights, required, &missing)
 		pipeline.specular_strength_uniform = find(pipeline, "render_specular_strength", wants_lights, required, &missing)
 		pipeline.skin_row0_uniform = find(pipeline, "skin_row0", wants_skin, required, &missing)
@@ -574,7 +596,9 @@ when !VITA {
 	set_lighting_unit_lights :: proc() {
 		unit := &mbi.lighting_unit
 		block := calculate_lights_block(mbi.lighting, mbi.view)
-		c3d.C3D_LightEnvAmbient(&unit.environment, block.ambient.r, block.ambient.g, block.ambient.b)
+		ambient := calculate_pica_unit_ambient(mbi.lighting.settings)
+		c3d.C3D_LightEnvAmbient(&unit.environment, ambient.r, ambient.g, ambient.b)
+		enabled := 0
 		for &light, slot in unit.lights {
 			direction := block.direction[slot].xyz
 			kind := Light_Kind(int(block.position[slot].w))
@@ -582,6 +606,7 @@ when !VITA {
 			on := slot < int(block.count) && (kind != .DIRECTIONAL || has_direction)
 			c3d.C3D_LightEnable(&light, on)
 			if !on do continue
+			enabled += 1
 			switch kind {
 			case .DIRECTIONAL:
 				position := c3d.C3D_FVec{x = direction.x, y = direction.y, z = direction.z, w = 0}
@@ -604,6 +629,17 @@ when !VITA {
 			}
 			c3d.C3D_LightDiffuse(&light, block.diffuse[slot].r, block.diffuse[slot].g, block.diffuse[slot].b)
 			c3d.C3D_LightSpecular0(&light, block.specular[slot].r, block.specular[slot].g, block.specular[slot].b)
+		}
+		// The unit always lights with at least one: with none enabled it keeps one at citro3d's white default (measured in Azahar, fog-check), so a scene of no lights gets a black one
+		if enabled == 0 {
+			light := &unit.lights[0]
+			c3d.C3D_LightEnable(light, true)
+			position := c3d.C3D_FVec{z = 1}
+			c3d.C3D_LightPosition(light, &position)
+			c3d.C3D_LightDistAttnEnable(light, false)
+			c3d.C3D_LightSpotEnable(light, false)
+			c3d.C3D_LightDiffuse(light, 0, 0, 0)
+			c3d.C3D_LightSpecular0(light, 0, 0, 0)
 		}
 	}
 
@@ -727,6 +763,8 @@ when !VITA {
 		// Unbinding is what turns lighting off for the draws after it: sprites, shapes and text
 		// drew correctly after it on hardware (L0)
 		c3d.C3D_LightEnvBind(&mbi.lighting_unit.environment if pipeline.lighting == .PER_PIXEL else nil)
+		if pipeline.lighting == .PER_PIXEL && mbi.lighting.settings.hemisphere do warn_target_gap(.HEMISPHERE, "A hemisphere ambient lit per pixel is its middle colour on the 3DS, whose lighting unit has one ambient; per-vertex lighting has the hemisphere")
+		apply_pica_finish(pipeline)
 
 		set_camera_uniforms(pipeline)
 		if pipeline.is_game do upload_game_uniforms(pipeline)
@@ -751,7 +789,11 @@ when !VITA {
 		// Wherever the program declares the lights, which for the built-ins is the per-vertex shader alone. An array's
 		// location is its first register, so each is checked on its own: -1 + slot would be a real register
 		lights := &mbi.camera_lights
-		set_vector_uniform(pipeline.lights_ambient_uniform, lights.ambient)
+		finish := &mbi.lighting_unit.finish
+		// The built-in per-vertex program reads its ambient as the hemisphere's decoded middle (calculate_pica_hemisphere_rows); a game shader's is the block's
+		set_vector_uniform(pipeline.lights_ambient_uniform, finish.vertex_ambient if pipeline.lights_ground_uniform >= 0 else lights.ambient)
+		set_vector_uniform(pipeline.lights_ground_uniform, finish.vertex_ground)
+		set_vector_uniform(pipeline.lights_up_uniform, finish.vertex_up)
 		for slot in 0 ..< LIGHT_SLOT_COUNT {
 			if pipeline.lights_direction_uniform >= 0 do set_vector_uniform(pipeline.lights_direction_uniform + i32(slot), lights.direction[slot])
 			if pipeline.lights_diffuse_uniform >= 0 do set_vector_uniform(pipeline.lights_diffuse_uniform + i32(slot), lights.diffuse[slot])
@@ -1007,6 +1049,7 @@ when !VITA {
 		// A render target is a texture, not a panel on its side: no tilt
 		panel := TILT_TO_PANEL if mbi.render_target_state.is_active == false else linalg.MATRIX4F32_IDENTITY
 		mbi.camera_view_projection = panel * GL_TO_PICA_DEPTH * calculate_camera_projection_gl(used, window.x / window.y) * mbi.view
+		set_depth_map(used)
 		// nil after destroy_shader freed the pipeline that was bound: the first draw binds one and sets these then
 		if mbi.bound_pipeline != nil do set_camera_uniforms(mbi.bound_pipeline)
 	}
@@ -1045,7 +1088,11 @@ when !VITA {
 			// The per-vertex program reads them from registers. Bound already, it gets them now; if not, at
 			// its switch (set_camera_uniforms)
 			mbi.camera_lights = calculate_lights_block(mbi.lighting, mbi.view)
-			if mbi.bound_pipeline != nil do set_camera_uniforms(mbi.bound_pipeline)
+			update_pica_finish()
+			if mbi.bound_pipeline != nil {
+				apply_pica_finish(mbi.bound_pipeline)
+				set_camera_uniforms(mbi.bound_pipeline)
+			}
 		}
 
 		if mbi.screen_pass do ensure(mbi.clip.depth == 0, "clip_start without a clip_end before screen_end")
@@ -1077,6 +1124,68 @@ when !VITA {
 			set_render_state(pipeline, depth_transparent, .ALPHA, item.cull, item.alpha_cutoff)
 			render_item(pipeline, item)
 		}
+	}
+
+	/*Depth (far - d) / (far - near) on both projections, a w-buffer scaled by -1 / near for perspective: the fog unit reads it, and a z-buffer's would crowd fog past a few units into a few of its 128 entries*/
+	@(private = "file")
+	set_depth_map :: proc(camera:Camera) {
+		near := camera.near
+		if camera.projection == .PERSPECTIVE {
+			near = max(near, 1e-6)
+			c3d.C3D_DepthMap(false, -1 / near, 0)
+		} else {
+			c3d.C3D_DepthMap(true, -1, 0)
+		}
+		mbi.lighting_unit.finish.depth_range = {near, camera.far}
+	}
+
+	/*Works out this camera's finish from Lighting_Settings: the exposure stage, the fog table when its settings or the camera's depth range change, and the per-vertex hemisphere rows*/
+	@(private = "file")
+	update_pica_finish :: proc() {
+		settings := mbi.lighting.settings
+		finish := &mbi.lighting_unit.finish
+		if settings.tonemap != .NONE do warn_target_gap(.TONEMAP, "Tonemaps are clamped on the 3DS, as NONE: its TexEnv stages have no curve")
+
+		exposure := calculate_finish_exposure(settings.exposure if settings.exposure > 0 else 1)
+		finish.exposure_on = abs(exposure - 1) > 1e-6
+		constant, scale := calculate_exposure_stage(exposure)
+		finish.exposure_constant = {constant, constant, constant, 1}
+		finish.exposure_scale = .SCALE_1 if scale == 1 else .SCALE_2 if scale == 2 else .SCALE_4
+
+		finish.fog_on = settings.fog.enabled
+		if finish.fog_on {
+			warn_target_gap(.FOG, "Fog on the 3DS goes by depth along the view rather than distance from the eye, so the screen's edges fog less than on PC, and it blends colours as written")
+			key := [4]f32{settings.fog.start, settings.fog.end, finish.depth_range.x, finish.depth_range.y}
+			if !finish.has_fog_table || finish.fog_table_key != key {
+				data := calculate_fog_table(settings.fog, key.z, key.w)
+				c3d.FogLut_FromArray(&finish.fog_table, &data[0])
+				finish.fog_table_key = key
+				finish.has_fog_table = true
+				c3d.C3D_FogLutBind(&finish.fog_table) // binding is what marks it for upload, so a rebuilt table is bound again
+			}
+			// 0xBBGGRR, the colour as written, since the 3DS blends as written
+			color := calculate_color_u32(settings.fog.color)
+			c3d.C3D_FogColor((color >> 24) | ((color >> 8) & 0xFF00) | ((color << 8) & 0xFF0000))
+		}
+		finish.vertex_ambient, finish.vertex_ground, finish.vertex_up = calculate_pica_hemisphere_rows(settings, mbi.view)
+	}
+
+	/*Sets the finish for the pipeline being bound: the stage after its plan's multiplies by the exposure or passes the colour on, and the fog unit is on for the built-in lit shaders alone, as PC fogs only those*/
+	@(private = "file")
+	apply_pica_finish :: proc(pipeline:^Render_Pipeline) {
+		finish := &mbi.lighting_unit.finish
+		on := pipeline.finish && mbi.lighting.settings.enabled
+		if pipeline.tev.stage_count < TEV_STAGE_COUNT {
+			environment := c3d.C3D_GetTexEnv(i32(pipeline.tev.stage_count))
+			c3d.C3D_TexEnvInit(environment) // passes the previous stage's colour and alpha on
+			if on && finish.exposure_on {
+				c3d.C3D_TexEnvSrc(environment, c3d.C3D_RGB, .PREVIOUS, .CONSTANT, .PREVIOUS)
+				c3d.C3D_TexEnvFunc(environment, c3d.C3D_RGB, .MODULATE)
+				c3d.C3D_TexEnvColor(environment, calculate_abgr_u32(finish.exposure_constant))
+				c3d.C3D_TexEnvScale(environment, c3d.C3D_RGB, finish.exposure_scale)
+			}
+		}
+		c3d.C3D_FogGasMode(.FOG if on && finish.fog_on else .NO_FOG, .PLAIN_DENSITY, false)
 	}
 
 	/*Scissors to an item's clip, in framebuffer pixels: a screen's are turned as TILT_TO_PANEL turns them, a target's rows count down from its canvas's height (bind_render_target)*/

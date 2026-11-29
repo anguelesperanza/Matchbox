@@ -43,6 +43,7 @@ Pica_Output :: struct {
 	vertex:    string, // the `.v.pica` file
 	uniforms:  []Pica_Uniform, // in the order of declaration
 	registers: int, // float registers used by uniforms and constants
+	instructions: int, // words of code as picasso lays them out, the `end` included
 }
 
 Pica_Kind :: enum {
@@ -65,6 +66,16 @@ Pica_Operand :: struct {
 
 Pica_Value :: []Pica_Operand
 
+// Pica_Instruction is where the last instruction sits in the text, kept so a store can turn its result into the variable's register
+Pica_Instruction :: struct {
+	valid:   bool, // false after a flow-control line, across which nothing is moved
+	start:   int, // its first byte in the body
+	op:      string,
+	base:    string,
+	lanes:   []int,
+	sources: []Pica_Operand,
+}
+
 Pica_Entry :: struct {
 	index:  int,
 	pinned: bool,
@@ -77,7 +88,9 @@ Pica :: struct {
 	body:         strings.Builder,
 	outputs_text: strings.Builder, // the `.out` lines
 	indent:       int,
-	count:        int, // instructions written
+	count:        int, // instructions written, as picasso will lay them out: the `ifc` lines and the nops it adds count too
+	last_end:     int, // `count` at the last `.end`: picasso puts a nop between two blocks that end together
+	last:         Pica_Instruction, // the last instruction written, which an assignment may write straight into its variable
 	state:        [PICA_TEMPORARIES]int, // 0 free, 1 in use, 2 pinned
 	stack:        [dynamic]Pica_Entry,
 	highest:      int, // the highest temporary used, plus one
@@ -114,8 +127,9 @@ generate_pica :: proc(ir: ^IR_Module, allocator := context.allocator) -> (output
 	if registers > PICA_FLOAT_REGISTERS {
 		pica_problem(&h, fmt.aprintf("the shader needs %d float registers for uniforms and constants; the 3DS has %d", registers, PICA_FLOAT_REGISTERS))
 	}
-	if h.count > PICA_INSTRUCTIONS {
-		pica_problem(&h, fmt.aprintf("the shader is %d instructions long; the vertex unit takes %d", h.count, PICA_INSTRUCTIONS))
+	// and one for the `end` that closes the program
+	if h.count + 1 > PICA_INSTRUCTIONS {
+		pica_problem(&h, fmt.aprintf("the shader is %d instructions long; the vertex unit takes %d", h.count + 1, PICA_INSTRUCTIONS))
 	}
 	if h.highest > PICA_TEMPORARIES {
 		pica_problem(&h, fmt.aprintf("the shader needs more than %d temporary registers", PICA_TEMPORARIES))
@@ -130,7 +144,7 @@ generate_pica :: proc(ir: ^IR_Module, allocator := context.allocator) -> (output
 		kept_uniforms[index] = uniform
 		kept_uniforms[index].name = strings.clone(uniform.name, allocator)
 	}
-	return Pica_Output{vertex = strings.clone(text, allocator), uniforms = kept_uniforms, registers = registers}, kept_problems
+	return Pica_Output{vertex = strings.clone(text, allocator), uniforms = kept_uniforms, registers = registers, instructions = h.count + 1}, kept_problems
 }
 
 pica_problem :: proc(h: ^Pica, text: string) {

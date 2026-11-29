@@ -4,6 +4,8 @@
 .fvec frame_view_projection[4]
 .fvec frame_view[4]
 .fvec lights_ambient
+.fvec lights_ground
+.fvec lights_up
 .fvec lights_direction[8]
 .fvec lights_position[8]
 .fvec lights_cone[8]
@@ -16,13 +18,16 @@
 .constf mbs_k1(1.000000000e+00, 1.000000000e+00, 1.000000000e+00, 1.000000000e+00)
 .constf mbs_k2(5.000000000e-01, 5.000000000e-01, 5.000000000e-01, 5.000000000e-01)
 .constf mbs_k3(9.999999960e-13, 9.999999960e-13, 9.999999960e-13, 9.999999960e-13)
-.constf mbs_k4(9.000000358e-02, 9.000000358e-02, 9.000000358e-02, 9.000000358e-02)
-.constf mbs_k5(3.200000152e-02, 3.200000152e-02, 3.200000152e-02, 3.200000152e-02)
-.constf mbs_k6(1.500000000e+00, 1.500000000e+00, 1.500000000e+00, 1.500000000e+00)
-.constf mbs_k7(3.000000000e+00, 3.000000000e+00, 3.000000000e+00, 3.000000000e+00)
-.constf mbs_k8(2.000000000e+00, 2.000000000e+00, 2.000000000e+00, 2.000000000e+00)
-.constf mbs_k9(9.999999939e-09, 9.999999939e-09, 9.999999939e-09, 9.999999939e-09)
-.constf mbs_k10(0.000000000e+00, 0.000000000e+00, 0.000000000e+00, 1.000000000e+00)
+.constf mbs_k4(9.999999960e-13, 9.999999960e-13, 9.999999960e-13, 0.000000000e+00)
+.constf mbs_k5(4.545454383e-01, 4.545454383e-01, 4.545454383e-01, 4.545454383e-01)
+.constf mbs_k6(4.545454383e-01, 4.545454383e-01, 4.545454383e-01, 0.000000000e+00)
+.constf mbs_k7(9.000000358e-02, 9.000000358e-02, 9.000000358e-02, 9.000000358e-02)
+.constf mbs_k8(3.200000152e-02, 3.200000152e-02, 3.200000152e-02, 3.200000152e-02)
+.constf mbs_k9(1.500000000e+00, 1.500000000e+00, 1.500000000e+00, 1.500000000e+00)
+.constf mbs_k10(3.000000000e+00, 3.000000000e+00, 3.000000000e+00, 3.000000000e+00)
+.constf mbs_k11(2.000000000e+00, 2.000000000e+00, 2.000000000e+00, 2.000000000e+00)
+.constf mbs_k12(9.999999939e-09, 9.999999939e-09, 9.999999939e-09, 9.999999939e-09)
+.constf mbs_k13(0.000000000e+00, 0.000000000e+00, 0.000000000e+00, 1.000000000e+00)
 .out mbs_out_position position
 .out mbs_out_texcoord0 texcoord0
 .out mbs_out_color color
@@ -33,8 +38,7 @@
 	mov r3.xy, -render_uv_rectangle.xyyy
 	add r4.xy, render_uv_rectangle.zwww, r3.xyzw
 	mul r3.xy, r4.xyzw, v1.xyzw
-	add r4.xy, render_uv_rectangle.xyyy, r3.xyzw
-	mov r1.xy, r4.xyzw
+	add r1.xy, render_uv_rectangle.xyyy, r3.xyzw
 	mov r3.xyz, v0.xyzw
 	mov r3.w, mbs_k1.xyzx
 	dp4 r4.x, render_model[0].xyzw, r3.xyzw
@@ -68,6 +72,18 @@
 	rsq r7.x, r6.xxxx
 	mul r6.xyz, r4.xyzz, r7.xxxx
 	mov r4.xyz, lights_ambient.xyzz
+	dp3 r7.x, lights_up.xyzz, r6.xyzw
+	mul r8.xyz, lights_ground.xyzz, r7.xxxx
+	add r7.xyz, lights_ambient.xyzz, r8.xyzw
+	max r8.xyz, mbs_k4.xyzw, r7.xyzw
+	lg2 r7.x, r8.xxxx
+	lg2 r7.y, r8.yyyy
+	lg2 r7.z, r8.zzzz
+	mul r8.xyz, mbs_k6.xyzw, r7.xyzw
+	ex2 r7.x, r8.xxxx
+	ex2 r7.y, r8.yyyy
+	ex2 r7.z, r8.zzzz
+	mov r4.xyz, r7.xyzw
 	mov r7.xyz, mbs_k0.xyzw
 	mov r8.xyz, lights_direction[0].xyzz
 	mov r9.xyz, r8.xyzw
@@ -80,16 +96,13 @@
 		max r13.x, mbs_k3.xxxx, r12.xxxx
 		rsq r12.x, r13.xxxx
 		mul r14.x, r13.xxxx, r12.xxxx
-		mul r13.xyz, r11.xyzw, r12.xxxx
-		mov r9.xyz, r13.xyzw
-		mul r11.x, mbs_k5.xxxx, r14.xxxx
-		add r12.x, mbs_k4.xxxx, r11.xxxx
+		mul r9.xyz, r11.xyzw, r12.xxxx
+		mul r11.x, mbs_k8.xxxx, r14.xxxx
+		add r12.x, mbs_k7.xxxx, r11.xxxx
 		mul r11.x, r14.xxxx, r12.xxxx
 		add r12.x, mbs_k1.xxxx, r11.xxxx
-		rcp r11.x, r12.xxxx
-		mul r12.x, mbs_k1.xxxx, r11.xxxx
-		mov r10.x, r12.xyzw
-		mov r11.x, mbs_k6.xxxx
+		rcp r10.x, r12.xxxx
+		mov r11.x, mbs_k9.xxxx
 		cmp lights_position[0].wwww, gt, gt, r11.xxxx
 		ifc cmp.x
 			dp3 r11.x, r9.xyzw, r8.xyzw
@@ -99,24 +112,22 @@
 			min r11.x, mbs_k1.xxxx, r12.xxxx
 			mul r12.x, r10.xxxx, r11.xxxx
 			mul r13.x, r12.xxxx, r11.xxxx
-			mul r12.x, mbs_k8.xxxx, r11.xxxx
-			add r14.x, mbs_k7.xxxx, -r12.xxxx
-			mul r12.x, r13.xxxx, r14.xxxx
-			mov r10.x, r12.xyzw
+			mul r12.x, mbs_k11.xxxx, r11.xxxx
+			add r14.x, mbs_k10.xxxx, -r12.xxxx
+			mul r10.x, r13.xxxx, r14.xxxx
 		.end
 	.end
 	dp3 r8.x, r9.xyzw, r6.xyzw
 	max r11.x, mbs_k0.xxxx, r8.xxxx
 	mul r12.x, r11.xxxx, r10.xxxx
 	mul r11.xyz, lights_diffuse[0].xyzz, r12.xxxx
-	add r12.xyz, r4.xyzw, r11.xyzw
-	mov r4.xyz, r12.xyzw
+	add r4.xyz, r4.xyzw, r11.xyzw
 	add r11.xyz, r9.xyzw, r5.xyzw
 	dp3 r12.x, r11.xyzw, r11.xyzw
 	rsq r13.x, r12.xxxx
 	mul r12.xyz, r11.xyzw, r13.xxxx
 	dp3 r11.x, r6.xyzw, r12.xyzw
-	max r12.x, mbs_k9.xxxx, r11.xxxx
+	max r12.x, mbs_k12.xxxx, r11.xxxx
 	lg2 r11.x, r12.xxxx
 	mul r12.x, render_shininess.xxxx, r11.xxxx
 	ex2 r11.x, r12.xxxx
@@ -124,8 +135,7 @@
 	mul r12.x, r9.xxxx, r11.xxxx
 	mul r9.x, r12.xxxx, r10.xxxx
 	mul r12.xyz, lights_specular[0].xyzz, r9.xxxx
-	add r9.xyz, r7.xyzw, r12.xyzw
-	mov r7.xyz, r9.xyzw
+	add r7.xyz, r7.xyzw, r12.xyzw
 	mov r8.xyz, lights_direction[1].xyzz
 	mov r9.xyz, r8.xyzw
 	mov r10.x, mbs_k1.xxxx
@@ -137,16 +147,13 @@
 		max r13.x, mbs_k3.xxxx, r12.xxxx
 		rsq r12.x, r13.xxxx
 		mul r14.x, r13.xxxx, r12.xxxx
-		mul r13.xyz, r11.xyzw, r12.xxxx
-		mov r9.xyz, r13.xyzw
-		mul r11.x, mbs_k5.xxxx, r14.xxxx
-		add r12.x, mbs_k4.xxxx, r11.xxxx
+		mul r9.xyz, r11.xyzw, r12.xxxx
+		mul r11.x, mbs_k8.xxxx, r14.xxxx
+		add r12.x, mbs_k7.xxxx, r11.xxxx
 		mul r11.x, r14.xxxx, r12.xxxx
 		add r12.x, mbs_k1.xxxx, r11.xxxx
-		rcp r11.x, r12.xxxx
-		mul r12.x, mbs_k1.xxxx, r11.xxxx
-		mov r10.x, r12.xyzw
-		mov r11.x, mbs_k6.xxxx
+		rcp r10.x, r12.xxxx
+		mov r11.x, mbs_k9.xxxx
 		cmp lights_position[1].wwww, gt, gt, r11.xxxx
 		ifc cmp.x
 			dp3 r11.x, r9.xyzw, r8.xyzw
@@ -156,24 +163,22 @@
 			min r11.x, mbs_k1.xxxx, r12.xxxx
 			mul r12.x, r10.xxxx, r11.xxxx
 			mul r13.x, r12.xxxx, r11.xxxx
-			mul r12.x, mbs_k8.xxxx, r11.xxxx
-			add r14.x, mbs_k7.xxxx, -r12.xxxx
-			mul r12.x, r13.xxxx, r14.xxxx
-			mov r10.x, r12.xyzw
+			mul r12.x, mbs_k11.xxxx, r11.xxxx
+			add r14.x, mbs_k10.xxxx, -r12.xxxx
+			mul r10.x, r13.xxxx, r14.xxxx
 		.end
 	.end
 	dp3 r8.x, r9.xyzw, r6.xyzw
 	max r11.x, mbs_k0.xxxx, r8.xxxx
 	mul r12.x, r11.xxxx, r10.xxxx
 	mul r11.xyz, lights_diffuse[1].xyzz, r12.xxxx
-	add r12.xyz, r4.xyzw, r11.xyzw
-	mov r4.xyz, r12.xyzw
+	add r4.xyz, r4.xyzw, r11.xyzw
 	add r11.xyz, r9.xyzw, r5.xyzw
 	dp3 r12.x, r11.xyzw, r11.xyzw
 	rsq r13.x, r12.xxxx
 	mul r12.xyz, r11.xyzw, r13.xxxx
 	dp3 r11.x, r6.xyzw, r12.xyzw
-	max r12.x, mbs_k9.xxxx, r11.xxxx
+	max r12.x, mbs_k12.xxxx, r11.xxxx
 	lg2 r11.x, r12.xxxx
 	mul r12.x, render_shininess.xxxx, r11.xxxx
 	ex2 r11.x, r12.xxxx
@@ -181,8 +186,7 @@
 	mul r12.x, r9.xxxx, r11.xxxx
 	mul r9.x, r12.xxxx, r10.xxxx
 	mul r12.xyz, lights_specular[1].xyzz, r9.xxxx
-	add r9.xyz, r7.xyzw, r12.xyzw
-	mov r7.xyz, r9.xyzw
+	add r7.xyz, r7.xyzw, r12.xyzw
 	mov r8.xyz, lights_direction[2].xyzz
 	mov r9.xyz, r8.xyzw
 	mov r10.x, mbs_k1.xxxx
@@ -194,16 +198,13 @@
 		max r13.x, mbs_k3.xxxx, r12.xxxx
 		rsq r12.x, r13.xxxx
 		mul r14.x, r13.xxxx, r12.xxxx
-		mul r13.xyz, r11.xyzw, r12.xxxx
-		mov r9.xyz, r13.xyzw
-		mul r11.x, mbs_k5.xxxx, r14.xxxx
-		add r12.x, mbs_k4.xxxx, r11.xxxx
+		mul r9.xyz, r11.xyzw, r12.xxxx
+		mul r11.x, mbs_k8.xxxx, r14.xxxx
+		add r12.x, mbs_k7.xxxx, r11.xxxx
 		mul r11.x, r14.xxxx, r12.xxxx
 		add r12.x, mbs_k1.xxxx, r11.xxxx
-		rcp r11.x, r12.xxxx
-		mul r12.x, mbs_k1.xxxx, r11.xxxx
-		mov r10.x, r12.xyzw
-		mov r11.x, mbs_k6.xxxx
+		rcp r10.x, r12.xxxx
+		mov r11.x, mbs_k9.xxxx
 		cmp lights_position[2].wwww, gt, gt, r11.xxxx
 		ifc cmp.x
 			dp3 r11.x, r9.xyzw, r8.xyzw
@@ -213,24 +214,22 @@
 			min r11.x, mbs_k1.xxxx, r12.xxxx
 			mul r12.x, r10.xxxx, r11.xxxx
 			mul r13.x, r12.xxxx, r11.xxxx
-			mul r12.x, mbs_k8.xxxx, r11.xxxx
-			add r14.x, mbs_k7.xxxx, -r12.xxxx
-			mul r12.x, r13.xxxx, r14.xxxx
-			mov r10.x, r12.xyzw
+			mul r12.x, mbs_k11.xxxx, r11.xxxx
+			add r14.x, mbs_k10.xxxx, -r12.xxxx
+			mul r10.x, r13.xxxx, r14.xxxx
 		.end
 	.end
 	dp3 r8.x, r9.xyzw, r6.xyzw
 	max r11.x, mbs_k0.xxxx, r8.xxxx
 	mul r12.x, r11.xxxx, r10.xxxx
 	mul r11.xyz, lights_diffuse[2].xyzz, r12.xxxx
-	add r12.xyz, r4.xyzw, r11.xyzw
-	mov r4.xyz, r12.xyzw
+	add r4.xyz, r4.xyzw, r11.xyzw
 	add r11.xyz, r9.xyzw, r5.xyzw
 	dp3 r12.x, r11.xyzw, r11.xyzw
 	rsq r13.x, r12.xxxx
 	mul r12.xyz, r11.xyzw, r13.xxxx
 	dp3 r11.x, r6.xyzw, r12.xyzw
-	max r12.x, mbs_k9.xxxx, r11.xxxx
+	max r12.x, mbs_k12.xxxx, r11.xxxx
 	lg2 r11.x, r12.xxxx
 	mul r12.x, render_shininess.xxxx, r11.xxxx
 	ex2 r11.x, r12.xxxx
@@ -238,8 +237,7 @@
 	mul r12.x, r9.xxxx, r11.xxxx
 	mul r9.x, r12.xxxx, r10.xxxx
 	mul r12.xyz, lights_specular[2].xyzz, r9.xxxx
-	add r9.xyz, r7.xyzw, r12.xyzw
-	mov r7.xyz, r9.xyzw
+	add r7.xyz, r7.xyzw, r12.xyzw
 	mov r8.xyz, lights_direction[3].xyzz
 	mov r9.xyz, r8.xyzw
 	mov r10.x, mbs_k1.xxxx
@@ -251,16 +249,13 @@
 		max r13.x, mbs_k3.xxxx, r12.xxxx
 		rsq r12.x, r13.xxxx
 		mul r14.x, r13.xxxx, r12.xxxx
-		mul r13.xyz, r11.xyzw, r12.xxxx
-		mov r9.xyz, r13.xyzw
-		mul r11.x, mbs_k5.xxxx, r14.xxxx
-		add r12.x, mbs_k4.xxxx, r11.xxxx
+		mul r9.xyz, r11.xyzw, r12.xxxx
+		mul r11.x, mbs_k8.xxxx, r14.xxxx
+		add r12.x, mbs_k7.xxxx, r11.xxxx
 		mul r11.x, r14.xxxx, r12.xxxx
 		add r12.x, mbs_k1.xxxx, r11.xxxx
-		rcp r11.x, r12.xxxx
-		mul r12.x, mbs_k1.xxxx, r11.xxxx
-		mov r10.x, r12.xyzw
-		mov r11.x, mbs_k6.xxxx
+		rcp r10.x, r12.xxxx
+		mov r11.x, mbs_k9.xxxx
 		cmp lights_position[3].wwww, gt, gt, r11.xxxx
 		ifc cmp.x
 			dp3 r11.x, r9.xyzw, r8.xyzw
@@ -270,24 +265,22 @@
 			min r11.x, mbs_k1.xxxx, r12.xxxx
 			mul r12.x, r10.xxxx, r11.xxxx
 			mul r13.x, r12.xxxx, r11.xxxx
-			mul r12.x, mbs_k8.xxxx, r11.xxxx
-			add r14.x, mbs_k7.xxxx, -r12.xxxx
-			mul r12.x, r13.xxxx, r14.xxxx
-			mov r10.x, r12.xyzw
+			mul r12.x, mbs_k11.xxxx, r11.xxxx
+			add r14.x, mbs_k10.xxxx, -r12.xxxx
+			mul r10.x, r13.xxxx, r14.xxxx
 		.end
 	.end
 	dp3 r8.x, r9.xyzw, r6.xyzw
 	max r11.x, mbs_k0.xxxx, r8.xxxx
 	mul r12.x, r11.xxxx, r10.xxxx
 	mul r11.xyz, lights_diffuse[3].xyzz, r12.xxxx
-	add r12.xyz, r4.xyzw, r11.xyzw
-	mov r4.xyz, r12.xyzw
+	add r4.xyz, r4.xyzw, r11.xyzw
 	add r11.xyz, r9.xyzw, r5.xyzw
 	dp3 r12.x, r11.xyzw, r11.xyzw
 	rsq r13.x, r12.xxxx
 	mul r12.xyz, r11.xyzw, r13.xxxx
 	dp3 r11.x, r6.xyzw, r12.xyzw
-	max r12.x, mbs_k9.xxxx, r11.xxxx
+	max r12.x, mbs_k12.xxxx, r11.xxxx
 	lg2 r11.x, r12.xxxx
 	mul r12.x, render_shininess.xxxx, r11.xxxx
 	ex2 r11.x, r12.xxxx
@@ -295,8 +288,7 @@
 	mul r12.x, r9.xxxx, r11.xxxx
 	mul r9.x, r12.xxxx, r10.xxxx
 	mul r12.xyz, lights_specular[3].xyzz, r9.xxxx
-	add r9.xyz, r7.xyzw, r12.xyzw
-	mov r7.xyz, r9.xyzw
+	add r7.xyz, r7.xyzw, r12.xyzw
 	mov r8.xyz, lights_direction[4].xyzz
 	mov r9.xyz, r8.xyzw
 	mov r10.x, mbs_k1.xxxx
@@ -308,16 +300,13 @@
 		max r13.x, mbs_k3.xxxx, r12.xxxx
 		rsq r12.x, r13.xxxx
 		mul r14.x, r13.xxxx, r12.xxxx
-		mul r13.xyz, r11.xyzw, r12.xxxx
-		mov r9.xyz, r13.xyzw
-		mul r11.x, mbs_k5.xxxx, r14.xxxx
-		add r12.x, mbs_k4.xxxx, r11.xxxx
+		mul r9.xyz, r11.xyzw, r12.xxxx
+		mul r11.x, mbs_k8.xxxx, r14.xxxx
+		add r12.x, mbs_k7.xxxx, r11.xxxx
 		mul r11.x, r14.xxxx, r12.xxxx
 		add r12.x, mbs_k1.xxxx, r11.xxxx
-		rcp r11.x, r12.xxxx
-		mul r12.x, mbs_k1.xxxx, r11.xxxx
-		mov r10.x, r12.xyzw
-		mov r11.x, mbs_k6.xxxx
+		rcp r10.x, r12.xxxx
+		mov r11.x, mbs_k9.xxxx
 		cmp lights_position[4].wwww, gt, gt, r11.xxxx
 		ifc cmp.x
 			dp3 r11.x, r9.xyzw, r8.xyzw
@@ -327,24 +316,22 @@
 			min r11.x, mbs_k1.xxxx, r12.xxxx
 			mul r12.x, r10.xxxx, r11.xxxx
 			mul r13.x, r12.xxxx, r11.xxxx
-			mul r12.x, mbs_k8.xxxx, r11.xxxx
-			add r14.x, mbs_k7.xxxx, -r12.xxxx
-			mul r12.x, r13.xxxx, r14.xxxx
-			mov r10.x, r12.xyzw
+			mul r12.x, mbs_k11.xxxx, r11.xxxx
+			add r14.x, mbs_k10.xxxx, -r12.xxxx
+			mul r10.x, r13.xxxx, r14.xxxx
 		.end
 	.end
 	dp3 r8.x, r9.xyzw, r6.xyzw
 	max r11.x, mbs_k0.xxxx, r8.xxxx
 	mul r12.x, r11.xxxx, r10.xxxx
 	mul r11.xyz, lights_diffuse[4].xyzz, r12.xxxx
-	add r12.xyz, r4.xyzw, r11.xyzw
-	mov r4.xyz, r12.xyzw
+	add r4.xyz, r4.xyzw, r11.xyzw
 	add r11.xyz, r9.xyzw, r5.xyzw
 	dp3 r12.x, r11.xyzw, r11.xyzw
 	rsq r13.x, r12.xxxx
 	mul r12.xyz, r11.xyzw, r13.xxxx
 	dp3 r11.x, r6.xyzw, r12.xyzw
-	max r12.x, mbs_k9.xxxx, r11.xxxx
+	max r12.x, mbs_k12.xxxx, r11.xxxx
 	lg2 r11.x, r12.xxxx
 	mul r12.x, render_shininess.xxxx, r11.xxxx
 	ex2 r11.x, r12.xxxx
@@ -352,8 +339,7 @@
 	mul r12.x, r9.xxxx, r11.xxxx
 	mul r9.x, r12.xxxx, r10.xxxx
 	mul r12.xyz, lights_specular[4].xyzz, r9.xxxx
-	add r9.xyz, r7.xyzw, r12.xyzw
-	mov r7.xyz, r9.xyzw
+	add r7.xyz, r7.xyzw, r12.xyzw
 	mov r8.xyz, lights_direction[5].xyzz
 	mov r9.xyz, r8.xyzw
 	mov r10.x, mbs_k1.xxxx
@@ -365,16 +351,13 @@
 		max r13.x, mbs_k3.xxxx, r12.xxxx
 		rsq r12.x, r13.xxxx
 		mul r14.x, r13.xxxx, r12.xxxx
-		mul r13.xyz, r11.xyzw, r12.xxxx
-		mov r9.xyz, r13.xyzw
-		mul r11.x, mbs_k5.xxxx, r14.xxxx
-		add r12.x, mbs_k4.xxxx, r11.xxxx
+		mul r9.xyz, r11.xyzw, r12.xxxx
+		mul r11.x, mbs_k8.xxxx, r14.xxxx
+		add r12.x, mbs_k7.xxxx, r11.xxxx
 		mul r11.x, r14.xxxx, r12.xxxx
 		add r12.x, mbs_k1.xxxx, r11.xxxx
-		rcp r11.x, r12.xxxx
-		mul r12.x, mbs_k1.xxxx, r11.xxxx
-		mov r10.x, r12.xyzw
-		mov r11.x, mbs_k6.xxxx
+		rcp r10.x, r12.xxxx
+		mov r11.x, mbs_k9.xxxx
 		cmp lights_position[5].wwww, gt, gt, r11.xxxx
 		ifc cmp.x
 			dp3 r11.x, r9.xyzw, r8.xyzw
@@ -384,24 +367,22 @@
 			min r11.x, mbs_k1.xxxx, r12.xxxx
 			mul r12.x, r10.xxxx, r11.xxxx
 			mul r13.x, r12.xxxx, r11.xxxx
-			mul r12.x, mbs_k8.xxxx, r11.xxxx
-			add r14.x, mbs_k7.xxxx, -r12.xxxx
-			mul r12.x, r13.xxxx, r14.xxxx
-			mov r10.x, r12.xyzw
+			mul r12.x, mbs_k11.xxxx, r11.xxxx
+			add r14.x, mbs_k10.xxxx, -r12.xxxx
+			mul r10.x, r13.xxxx, r14.xxxx
 		.end
 	.end
 	dp3 r8.x, r9.xyzw, r6.xyzw
 	max r11.x, mbs_k0.xxxx, r8.xxxx
 	mul r12.x, r11.xxxx, r10.xxxx
 	mul r11.xyz, lights_diffuse[5].xyzz, r12.xxxx
-	add r12.xyz, r4.xyzw, r11.xyzw
-	mov r4.xyz, r12.xyzw
+	add r4.xyz, r4.xyzw, r11.xyzw
 	add r11.xyz, r9.xyzw, r5.xyzw
 	dp3 r12.x, r11.xyzw, r11.xyzw
 	rsq r13.x, r12.xxxx
 	mul r12.xyz, r11.xyzw, r13.xxxx
 	dp3 r11.x, r6.xyzw, r12.xyzw
-	max r12.x, mbs_k9.xxxx, r11.xxxx
+	max r12.x, mbs_k12.xxxx, r11.xxxx
 	lg2 r11.x, r12.xxxx
 	mul r12.x, render_shininess.xxxx, r11.xxxx
 	ex2 r11.x, r12.xxxx
@@ -409,8 +390,7 @@
 	mul r12.x, r9.xxxx, r11.xxxx
 	mul r9.x, r12.xxxx, r10.xxxx
 	mul r12.xyz, lights_specular[5].xyzz, r9.xxxx
-	add r9.xyz, r7.xyzw, r12.xyzw
-	mov r7.xyz, r9.xyzw
+	add r7.xyz, r7.xyzw, r12.xyzw
 	mov r8.xyz, lights_direction[6].xyzz
 	mov r9.xyz, r8.xyzw
 	mov r10.x, mbs_k1.xxxx
@@ -422,16 +402,13 @@
 		max r13.x, mbs_k3.xxxx, r12.xxxx
 		rsq r12.x, r13.xxxx
 		mul r14.x, r13.xxxx, r12.xxxx
-		mul r13.xyz, r11.xyzw, r12.xxxx
-		mov r9.xyz, r13.xyzw
-		mul r11.x, mbs_k5.xxxx, r14.xxxx
-		add r12.x, mbs_k4.xxxx, r11.xxxx
+		mul r9.xyz, r11.xyzw, r12.xxxx
+		mul r11.x, mbs_k8.xxxx, r14.xxxx
+		add r12.x, mbs_k7.xxxx, r11.xxxx
 		mul r11.x, r14.xxxx, r12.xxxx
 		add r12.x, mbs_k1.xxxx, r11.xxxx
-		rcp r11.x, r12.xxxx
-		mul r12.x, mbs_k1.xxxx, r11.xxxx
-		mov r10.x, r12.xyzw
-		mov r11.x, mbs_k6.xxxx
+		rcp r10.x, r12.xxxx
+		mov r11.x, mbs_k9.xxxx
 		cmp lights_position[6].wwww, gt, gt, r11.xxxx
 		ifc cmp.x
 			dp3 r11.x, r9.xyzw, r8.xyzw
@@ -441,24 +418,22 @@
 			min r11.x, mbs_k1.xxxx, r12.xxxx
 			mul r12.x, r10.xxxx, r11.xxxx
 			mul r13.x, r12.xxxx, r11.xxxx
-			mul r12.x, mbs_k8.xxxx, r11.xxxx
-			add r14.x, mbs_k7.xxxx, -r12.xxxx
-			mul r12.x, r13.xxxx, r14.xxxx
-			mov r10.x, r12.xyzw
+			mul r12.x, mbs_k11.xxxx, r11.xxxx
+			add r14.x, mbs_k10.xxxx, -r12.xxxx
+			mul r10.x, r13.xxxx, r14.xxxx
 		.end
 	.end
 	dp3 r8.x, r9.xyzw, r6.xyzw
 	max r11.x, mbs_k0.xxxx, r8.xxxx
 	mul r12.x, r11.xxxx, r10.xxxx
 	mul r11.xyz, lights_diffuse[6].xyzz, r12.xxxx
-	add r12.xyz, r4.xyzw, r11.xyzw
-	mov r4.xyz, r12.xyzw
+	add r4.xyz, r4.xyzw, r11.xyzw
 	add r11.xyz, r9.xyzw, r5.xyzw
 	dp3 r12.x, r11.xyzw, r11.xyzw
 	rsq r13.x, r12.xxxx
 	mul r12.xyz, r11.xyzw, r13.xxxx
 	dp3 r11.x, r6.xyzw, r12.xyzw
-	max r12.x, mbs_k9.xxxx, r11.xxxx
+	max r12.x, mbs_k12.xxxx, r11.xxxx
 	lg2 r11.x, r12.xxxx
 	mul r12.x, render_shininess.xxxx, r11.xxxx
 	ex2 r11.x, r12.xxxx
@@ -466,8 +441,7 @@
 	mul r12.x, r9.xxxx, r11.xxxx
 	mul r9.x, r12.xxxx, r10.xxxx
 	mul r12.xyz, lights_specular[6].xyzz, r9.xxxx
-	add r9.xyz, r7.xyzw, r12.xyzw
-	mov r7.xyz, r9.xyzw
+	add r7.xyz, r7.xyzw, r12.xyzw
 	mov r8.xyz, lights_direction[7].xyzz
 	mov r9.xyz, r8.xyzw
 	mov r10.x, mbs_k1.xxxx
@@ -479,16 +453,13 @@
 		max r13.x, mbs_k3.xxxx, r12.xxxx
 		rsq r12.x, r13.xxxx
 		mul r14.x, r13.xxxx, r12.xxxx
-		mul r13.xyz, r11.xyzw, r12.xxxx
-		mov r9.xyz, r13.xyzw
-		mul r11.x, mbs_k5.xxxx, r14.xxxx
-		add r12.x, mbs_k4.xxxx, r11.xxxx
+		mul r9.xyz, r11.xyzw, r12.xxxx
+		mul r11.x, mbs_k8.xxxx, r14.xxxx
+		add r12.x, mbs_k7.xxxx, r11.xxxx
 		mul r11.x, r14.xxxx, r12.xxxx
 		add r12.x, mbs_k1.xxxx, r11.xxxx
-		rcp r11.x, r12.xxxx
-		mul r12.x, mbs_k1.xxxx, r11.xxxx
-		mov r10.x, r12.xyzw
-		mov r11.x, mbs_k6.xxxx
+		rcp r10.x, r12.xxxx
+		mov r11.x, mbs_k9.xxxx
 		cmp lights_position[7].wwww, gt, gt, r11.xxxx
 		ifc cmp.x
 			dp3 r11.x, r9.xyzw, r8.xyzw
@@ -498,24 +469,22 @@
 			min r11.x, mbs_k1.xxxx, r12.xxxx
 			mul r12.x, r10.xxxx, r11.xxxx
 			mul r13.x, r12.xxxx, r11.xxxx
-			mul r12.x, mbs_k8.xxxx, r11.xxxx
-			add r14.x, mbs_k7.xxxx, -r12.xxxx
-			mul r12.x, r13.xxxx, r14.xxxx
-			mov r10.x, r12.xyzw
+			mul r12.x, mbs_k11.xxxx, r11.xxxx
+			add r14.x, mbs_k10.xxxx, -r12.xxxx
+			mul r10.x, r13.xxxx, r14.xxxx
 		.end
 	.end
 	dp3 r8.x, r9.xyzw, r6.xyzw
 	max r11.x, mbs_k0.xxxx, r8.xxxx
 	mul r12.x, r11.xxxx, r10.xxxx
 	mul r11.xyz, lights_diffuse[7].xyzz, r12.xxxx
-	add r12.xyz, r4.xyzw, r11.xyzw
-	mov r4.xyz, r12.xyzw
+	add r4.xyz, r4.xyzw, r11.xyzw
 	add r11.xyz, r9.xyzw, r5.xyzw
 	dp3 r12.x, r11.xyzw, r11.xyzw
 	rsq r13.x, r12.xxxx
 	mul r12.xyz, r11.xyzw, r13.xxxx
 	dp3 r11.x, r6.xyzw, r12.xyzw
-	max r12.x, mbs_k9.xxxx, r11.xxxx
+	max r12.x, mbs_k12.xxxx, r11.xxxx
 	lg2 r11.x, r12.xxxx
 	mul r12.x, render_shininess.xxxx, r11.xxxx
 	ex2 r11.x, r12.xxxx
@@ -523,8 +492,7 @@
 	mul r12.x, r9.xxxx, r11.xxxx
 	mul r9.x, r12.xxxx, r10.xxxx
 	mul r12.xyz, lights_specular[7].xyzz, r9.xxxx
-	add r9.xyz, r7.xyzw, r12.xyzw
-	mov r7.xyz, r9.xyzw
+	add r7.xyz, r7.xyzw, r12.xyzw
 	mul r3.xyzw, render_tint.xyzw, v2.xyzw
 	max r5.xyz, mbs_k0.xxxx, r4.xyzw
 	min r6.xyz, mbs_k1.xxxx, r5.xyzw
@@ -539,7 +507,7 @@
 	mov r4.w, r3.xyzw
 	mov r2.xyzw, r4.xyzw
 	mov mbs_out_position.xyzw, r0.xyzw
-	mov r3.xyzw, mbs_k10.xyzw
+	mov r3.xyzw, mbs_k13.xyzw
 	mov r3.xy, r1.xyzw
 	mov mbs_out_texcoord0.xyzw, r3.xyzw
 	mov mbs_out_color.xyzw, r2.xyzw

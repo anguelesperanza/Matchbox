@@ -540,10 +540,10 @@ set_window_samples :: proc(samples:i32) -> i32 {
 
 /*Fills the whole window with `color`*/
 clear_background :: proc(color:[4]f32) {
-	color := calculate_linear_color(color) // the sRGB view encodes a clear as it does a draw, so it too wants linear
+	linear := calculate_linear_color(color) // the sRGB view encodes a clear as it does a draw, so it too wants linear
 	view := mbi.framebuffer_view
 	if mbi.render_target_state.is_active do view = mbi.render_target_state.active.color_view
-	mbi.device_context->ClearRenderTargetView(view, &color)
+	mbi.device_context->ClearRenderTargetView(view, &linear)
 }
 
 /*Fills the screen itself, whatever target is being drawn to*/

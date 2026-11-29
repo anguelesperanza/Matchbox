@@ -72,13 +72,14 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 	ensure(mbi.camera_active == true, "Drawing must happen between camera_start and camera_end")
 
 	// Decoded apart and then multiplied, since decoding a product of two sRGB colours is not the product of their decodes
+	combined_tint:[4]f32
 	when ODIN_OS == .Windows {
-		tint := calculate_linear_color(tint) * calculate_linear_color(part_color)
+		combined_tint = calculate_linear_color(tint) * calculate_linear_color(part_color)
 	} else {
-		tint := tint * part_color
+		combined_tint = tint * part_color
 	}
 
-	item := Render_Item{mesh = mesh, model = model, tint = tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
+	item := Render_Item{mesh = mesh, model = model, tint = combined_tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
 	item.blend = blend
 	item.sequence = mbi.queued_items
 	mbi.queued_items += 1

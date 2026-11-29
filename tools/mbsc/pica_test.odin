@@ -33,38 +33,49 @@ find_picasso :: proc() -> (path: string, found: bool) {
 @(private = "file")
 assemble_counter: int
 
-// assemble_pica returns "" when picasso accepts the program, and otherwise its own message.
-assemble_pica :: proc(source: string) -> (message: string, ran: bool) {
+// assemble_pica returns "" when picasso accepts the program, and otherwise its own message, and how many words of code picasso laid out.
+assemble_pica :: proc(source: string) -> (message: string, ran: bool, words: int = -1) {
 	assembler, found := find_picasso()
 	if found == false {
-		return "", false
+		return "", false, -1
 	}
 	directory, directory_error := os.temp_directory(context.temp_allocator)
 	if directory_error != nil {
-		return fmt.aprintf("no temporary folder: %v", directory_error, allocator = context.temp_allocator), true
+		return fmt.aprintf("no temporary folder: %v", directory_error, allocator = context.temp_allocator), true, -1
 	}
 	number := sync.atomic_add(&assemble_counter, 1)
 	input := fmt.aprintf("%s/mbsc_pica_test_%d.v.pica", directory, number, allocator = context.temp_allocator)
 	output := fmt.aprintf("%s/mbsc_pica_test_%d.shbin", directory, number, allocator = context.temp_allocator)
 	if write_error := os.write_entire_file(input, source); write_error != nil {
-		return fmt.aprintf("can't write %s: %v", input, write_error, allocator = context.temp_allocator), true
+		return fmt.aprintf("can't write %s: %v", input, write_error, allocator = context.temp_allocator), true, -1
 	}
 	defer os.remove(input)
 	defer os.remove(output)
 
 	state, stdout, stderr, run_error := os.process_exec(os.Process_Desc{command = {assembler, "-o", output, input}}, context.temp_allocator)
 	if run_error != nil {
-		return fmt.aprintf("can't run %s: %v", assembler, run_error, allocator = context.temp_allocator), true
+		return fmt.aprintf("can't run %s: %v", assembler, run_error, allocator = context.temp_allocator), true, -1
 	}
 	if state.exit_code != 0 {
-		return strings.concatenate({string(stdout), string(stderr)}, context.temp_allocator), true
+		return strings.concatenate({string(stdout), string(stderr)}, context.temp_allocator), true, -1
 	}
-	return "", true
+	// The DVLP header's word count, after the DVLB's: picasso accepted 513 words once, which the vertex unit truncates (P5)
+	shbin, read_error := os.read_entire_file_from_path(output, context.temp_allocator)
+	if read_error != nil || len(shbin) < 8 do return "", true, -1
+	programs := int(u32(shbin[4]) | u32(shbin[5]) << 8 | u32(shbin[6]) << 16 | u32(shbin[7]) << 24)
+	at := 8 + 4 * programs + 12
+	if len(shbin) < at + 4 do return "", true, -1
+	words = int(u32(shbin[at]) | u32(shbin[at + 1]) << 8 | u32(shbin[at + 2]) << 16 | u32(shbin[at + 3]) << 24)
+	if words > PICA_INSTRUCTIONS do return fmt.aprintf("picasso laid out %d words of code; the vertex unit holds %d", words, PICA_INSTRUCTIONS, allocator = context.temp_allocator), true, words
+	return "", true, words
 }
 
 // expect_assembles fails the test when picasso rejects the program.
-expect_assembles :: proc(t: ^testing.T, source: string, what: string) {
-	message, ran := assemble_pica(source)
+expect_assembles :: proc(t: ^testing.T, source: string, what: string, instructions := -1) {
+	message, ran, words := assemble_pica(source)
+	if ran && message == "" && instructions >= 0 {
+		testing.expectf(t, words == instructions, "%s: mbsc counts %d words, picasso laid out %d", what, instructions, words)
+	}
 	if ran && message != "" {
 		fmt.eprintfln("--- %s ---\n%s------------\n%s", what, source, message)
 		testing.expectf(t, false, "picasso rejected %s", what)
@@ -126,6 +137,8 @@ the_committed_3ds_shaders_are_what_mbsc_writes_now :: proc(t: ^testing.T) {
 		{"mesh", #load("../../matchbox/shaders/mesh.mbs", string), #load("../../matchbox/shaders/mesh.3ds.v.pica", string), #load("../../matchbox/shaders/mesh.3ds.tev", string)},
 		{"mesh_lit", #load("../../matchbox/shaders/mesh_lit.mbs", string), #load("../../matchbox/shaders/mesh_lit.3ds.v.pica", string), #load("../../matchbox/shaders/mesh_lit.3ds.tev", string)},
 		{"mesh_vertex_lit", #load("../../matchbox/shaders/mesh_vertex_lit.mbs", string), #load("../../matchbox/shaders/mesh_vertex_lit.3ds.v.pica", string), #load("../../matchbox/shaders/mesh_vertex_lit.3ds.tev", string)},
+		{"mesh_skinned", #load("../../matchbox/shaders/mesh_skinned.mbs", string), #load("../../matchbox/shaders/mesh_skinned.3ds.v.pica", string), #load("../../matchbox/shaders/mesh_skinned.3ds.tev", string)},
+		{"mesh_skinned_lit", #load("../../matchbox/shaders/mesh_skinned_lit.mbs", string), #load("../../matchbox/shaders/mesh_skinned_lit.3ds.v.pica", string), #load("../../matchbox/shaders/mesh_skinned_lit.3ds.tev", string)},
 	}
 	for shader in shaders {
 		ir, parsed, message := build_ir_for(no_carriage_returns_for_pica(shader[1]), .PICA200)
@@ -141,7 +154,7 @@ the_committed_3ds_shaders_are_what_mbsc_writes_now :: proc(t: ^testing.T) {
 		table := format_tev(plan, context.temp_allocator)
 		testing.expectf(t, program.vertex == no_carriage_returns_for_pica(shader[2]), "matchbox/shaders/%s.3ds.v.pica is out of date; generate it again (see the comment above this test)", shader[0])
 		testing.expectf(t, table == no_carriage_returns_for_pica(shader[3]), "matchbox/shaders/%s.3ds.tev is out of date; generate it again (see the comment above this test)", shader[0])
-		expect_assembles(t, program.vertex, fmt.tprintf("%s.3ds.v.pica", shader[0]))
+		expect_assembles(t, program.vertex, fmt.tprintf("%s.3ds.v.pica", shader[0]), program.instructions)
 	}
 }
 

@@ -88,6 +88,10 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 			diffuse = pow(lerp(lights.ground.xyz, sky, dot(normal, lights.up.xyz) * 0.5 + 0.5), [3]f32{1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2})
 		}
 	}
+	// The 3DS blends decoded as the Vita does, with no branch or decode, which its 512 instructions have no room for: the engine sends the sky and ground's middle and half their difference, decoded (zero, and up zero, for a flat ambient; set_vertex_lit_hemisphere)
+	when TARGET == .PICA200 {
+		diffuse = pow(max(lights.ambient.xyz + lights.ground.xyz * dot(normal, lights.up.xyz), [3]f32{1e-12, 1e-12, 1e-12}), [3]f32{0.45454545, 0.45454545, 0.45454545})
+	}
 	specular := [3]f32{0.0, 0.0, 0.0}
 	for i in 0 ..< LIGHT_SLOT_COUNT {
 		// The engine hands over unit directions (zero for an empty slot, which adds nothing): this program has no

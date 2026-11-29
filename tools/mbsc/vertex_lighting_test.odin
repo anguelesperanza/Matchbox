@@ -8,7 +8,7 @@ import "core:testing"
 /*
 	mesh_vertex_lit.mbs (G2 L5-1) against the lighting model worked out here in f64, on scenes made from random
 	numbers: a model turned, scaled and moved, a camera looking at it, 1 to 8 lights, suns, point lights and spots (the slots after
-	them empty, as the engine leaves them), and random colours and materials. Two runs of the vertex stage are
+	them empty, as the engine leaves them), random colours and materials, and half of them a hemisphere ambient. Two runs of the vertex stage are
 	checked:
 	- the IR interpreter, which is what the shader means on every target;
 	- the 3DS's program, run on the PICA machine model, whose `rsq`, `lg2` and `ex2` are exact, so it agrees closely
@@ -123,7 +123,17 @@ Scene :: struct {
 	direction, diffuse, specular: [8][4]f64,
 	place, cone: [8][4]f64, // place.w is the kind: 0 a sun, 1 a point light, 2 a spot
 	position, normal: Vector3,
+	hemisphere: bool, // `ambient` is the sky's colour and `ground` the ground's, blended by how far the normal faces `up` (world up, in eye space)
+	ground: [4]f64,
+	up: Vector3,
 }
+
+// The hemisphere's blend runs decoded by a 2.2 power, the way the Vita's does (lighting.odin, CG_LIGHT_FINISH)
+@(private = "file")
+decode_power :: proc(c: f64) -> f64 {return math.pow(max(c, 0), 2.2)}
+
+@(private = "file")
+encode_power :: proc(c: f64) -> f64 {return math.pow(max(c, 0), 1 / 2.2)}
 
 @(private = "file")
 random_scene :: proc(r: ^Random) -> (scene: Scene) {
@@ -155,6 +165,9 @@ random_scene :: proc(r: ^Random) -> (scene: Scene) {
 	}
 	scene.position = {next_random(r, -1, 1), next_random(r, -1, 1), next_random(r, -1, 1)}
 	scene.normal = random_unit(r)
+	scene.hemisphere = next_random(r, 0, 1) < 0.5
+	for lane in 0 ..< 3 do scene.ground[lane] = next_random(r, 0, 0.6)
+	scene.up = multiply(scene.view, {0, 1, 0, 0}).xyz
 	return
 }
 
@@ -168,6 +181,10 @@ calculate_reference_color :: proc(scene: Scene) -> (color: [4]f64) {
 	normal := unit(turned.xyz)
 
 	diffuse := scene.ambient.xyz
+	if scene.hemisphere {
+		facing_up := dot3(normal, scene.up) * 0.5 + 0.5
+		for lane in 0 ..< 3 do diffuse[lane] = encode_power(decode_power(scene.ground[lane]) + (decode_power(scene.ambient[lane]) - decode_power(scene.ground[lane])) * facing_up)
+	}
 	specular := Vector3{}
 	for slot in 0 ..< 8 {
 		direction := scene.direction[slot].xyz
@@ -224,14 +241,25 @@ scene_uniforms :: proc(scene: Scene) -> (frame, render, lights: []f32) {
 	vector_numbers(&render_list, {0, 0, 1, 1}) // uv_rectangle
 	append(&render_list, 0.5, f32(scene.shininess), f32(scene.strength)) // alpha_cutoff, shininess, strength
 
+	// What the 3DS's engine sends this program (set_vertex_lit_hemisphere): the decoded sky and ground's middle as the ambient and half their difference as the ground; for a flat ambient the ambient decoded, and up zero
+	middle, half, up: [4]f64
+	for lane in 0 ..< 3 {
+		sky := decode_power(scene.ambient[lane])
+		ground := decode_power(scene.ground[lane]) if scene.hemisphere else sky
+		middle[lane] = (sky + ground) / 2
+		half[lane] = (sky - ground) / 2
+	}
+	if scene.hemisphere do up.xyz = scene.up
 	lights_list := make([dynamic]f32, context.temp_allocator)
-	vector_numbers(&lights_list, scene.ambient)
+	vector_numbers(&lights_list, middle)
 	for slot in 0 ..< 8 do vector_numbers(&lights_list, scene.direction[slot])
 	for slot in 0 ..< 8 do vector_numbers(&lights_list, scene.diffuse[slot])
 	for slot in 0 ..< 8 do vector_numbers(&lights_list, scene.specular[slot])
 	for slot in 0 ..< 8 do vector_numbers(&lights_list, scene.place[slot])
 	for slot in 0 ..< 8 do vector_numbers(&lights_list, scene.cone[slot])
-	for _ in 0 ..< 3 do vector_numbers(&lights_list, {}) // ground, up and fog_range: a flat ambient and no tonemap, which the 3DS's program never reads
+	vector_numbers(&lights_list, half)
+	vector_numbers(&lights_list, up)
+	vector_numbers(&lights_list, {}) // fog_range, which the 3DS's program never reads
 	return frame_list[:], render_list[:], lights_list[:]
 }
 
@@ -305,5 +333,5 @@ per_vertex_lighting_matches_the_model :: proc(t: ^testing.T) {
 	// f32 against f64 through a pow of up to 64: a few parts in a hundred thousand. A 3DS colour is 8 bits, 1/255
 	testing.expectf(t, worst_interpreter < 1e-4, "the interpreter is %v from the model at worst", worst_interpreter)
 	testing.expectf(t, worst_machine < 1e-4, "the PICA program is %v from the model at worst", worst_machine)
-	fmt.printfln("per-vertex lighting: worst %.2e (interpreter), %.2e (PICA program) from the f64 model over 400 scenes", worst_interpreter, worst_machine)
+	fmt.printfln("per-vertex lighting: worst %.2e (interpreter), %.2e (PICA program) from the f64 model over 400 scenes, half with a hemisphere", worst_interpreter, worst_machine)
 }

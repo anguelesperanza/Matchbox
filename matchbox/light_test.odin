@@ -2,6 +2,8 @@
 
 package matchbox
 
+import "core:fmt"
+import "core:math"
 import "core:testing"
 
 /*
@@ -190,4 +192,107 @@ more_lights_than_slots_keep_the_nearest :: proc(t:^testing.T) {
 	near := calculate_lights_block(lighting, calculate_camera_view_matrix({position = {-1000, 0, 0}, target = {0, 0, 0}, up = {0, 1, 0}}))
 	testing.expect_value(t, near.count, i32(LIGHT_SLOT_COUNT))
 	testing.expectf(t, abs(near.position[0].z + 1000) < 0.01, "from the other side bulb 0 is kept first, at %v", near.position[0])
+}
+
+// The 3DS's depth map (render_3ds's set_depth_map) puts d along the view at (far - d) / (far - near), the depth its fog table is laid out on: a perspective camera's z through the PICA's depth range, w-buffered and scaled by -1 / near, and an orthographic one's z as it is
+@(test)
+the_3ds_depth_is_even_in_distance :: proc(t:^testing.T) {
+	near, far:f32 = 0.1, 100
+	worst:f64
+	for projection in ([?]Projection{.PERSPECTIVE, .ORTHOGRAPHIC}) {
+		camera := Camera{fov_y = 60, near = near, far = far, view_height = 10, projection = projection}
+		clip_from_eye := calculate_camera_projection_gl(camera, 400.0 / 240.0)
+		for d in ([?]f32{0.1, 0.5, 2, 4, 6, 8, 11, 50, 99.9}) {
+			clip := clip_from_eye * [4]f32{0.3, -0.2, -d, 1}
+			z := 0.5 * clip.z - 0.5 * clip.w // GL_TO_PICA_DEPTH's third row
+			depth := f64(z * (-1 / near)) if projection == .PERSPECTIVE else f64(-z / clip.w)
+			worst = max(worst, abs(depth - f64((far - d) / (far - near))))
+		}
+	}
+	// f32's rounding in the projection, made ten times bigger by the 1 / near scale: 0.003 units at 100, a fortieth of a fog table entry
+	testing.expectf(t, worst < 1e-4, "the 3DS's depth is %v from (far - d) / (far - near) at worst", worst)
+}
+
+// The 3DS's fog table looked up as the fog unit does, against PC's ramp in f64: exact to 11 bits except within one entry of the start and end, whose kink costs at most slope * step / 4
+@(test)
+the_3ds_fog_table_follows_the_pc_fog_curve :: proc(t:^testing.T) {
+	near, far:f32 = 0.1, 100
+	step := f64(far - near) / 128
+	Case :: struct {
+		start, end:f32,
+	}
+	for fog_case in ([?]Case{{3, 10}, {40, 90}, {0.5, 2}, {10, 100}}) {
+		fog := Fog_Settings{enabled = true, start = fog_case.start, end = fog_case.end}
+		table := calculate_fog_table(fog, near, far)
+		lookup :: proc(table:[256]f32, depth:f64) -> f64 {
+			index := depth * 128
+			entry := clamp(int(index), 0, 127)
+			value := f64(u32(table[entry] * 0x800))
+			step := f64(i32(table[128 + entry] * 0x800))
+			return clamp((value + step * (index - f64(entry))) / 0x800, 0, 1)
+		}
+		worst, worst_away, worst_known:f64
+		for sample in 0 ..= 20000 {
+			d := f64(near) + f64(far - near) * f64(sample) / 20000
+			want := 1 - clamp((d - f64(fog.start)) / f64(fog.end - fog.start), 0, 1)
+			error := abs(lookup(table, (f64(far) - d) / f64(far - near)) - want)
+			worst = max(worst, error)
+			if abs(d - f64(fog.start)) > step && abs(d - f64(fog.end)) > step do worst_away = max(worst_away, error)
+		}
+		// fog-check's depths along the view
+		for d in ([?]f64{2, 4, 6, 7, 8, 11}) {
+			want := 1 - clamp((d - f64(fog.start)) / f64(fog.end - fog.start), 0, 1)
+			worst_known = max(worst_known, abs(lookup(table, (f64(far) - d) / f64(far - near)) - want))
+		}
+		bound := step / f64(fog.end - fog.start) / 4 + 1.0 / 2048
+		testing.expectf(t, worst <= bound, "fog %v..%v: the table is %v from PC's curve at worst, more than %v", fog.start, fog.end, worst, bound)
+		testing.expectf(t, worst_away <= 1.0 / 2048, "fog %v..%v: %v from PC's curve away from its start and end", fog.start, fog.end, worst_away)
+		if fog.start == 3 do testing.expectf(t, worst_known <= 1.0 / 2048, "fog-check's depths are %v from PC's curve", worst_known)
+		fmt.printfln("3DS fog table %v..%v: worst %.2f/255 (bound %.2f/255), %.3f/255 away from the start and end", fog.start, fog.end, worst * 255, bound * 255, worst_away * 255)
+		if fog.start == 3 do fmt.printfln("3DS fog table %v..%v: %.3f/255 at fog-check's depths", fog.start, fog.end, worst_known * 255)
+	}
+}
+
+// The 3DS's exposure stage, a byte constant times a scale of 1, 2 or 4 on a byte colour, against the Vita's model of it (the colour times the exposure's 1 / 2.2 power, clamped), in 1/255
+@(test)
+the_3ds_exposure_stage_matches_the_model :: proc(t:^testing.T) {
+	worst:f64
+	for exposure in ([?]f64{0.25, 0.5, 0.8, 1.2, 1.5, 2, 3, 5, 8, 15}) {
+		scaled := math.pow(exposure, 1 / 2.2)
+		constant, scale := calculate_exposure_stage(f32(scaled))
+		for byte in 0 ..= 255 {
+			want := clamp(f64(byte) / 255 * scaled, 0, 1) * 255
+			got := math.round(clamp(f64(byte) / 255 * f64(constant) * f64(scale), 0, 1) * 255)
+			worst = max(worst, abs(got - want))
+		}
+	}
+	testing.expectf(t, worst < 1.5, "the exposure stage is %v/255 from the model at worst", worst)
+	fmt.printfln("3DS exposure stage: worst %.2f/255 from the model over exposures 0.25 to 15", worst)
+}
+
+// The per-vertex program's rows give the Vita's decoded hemisphere back as middle + half * (n . up), and a flat ambient as itself; the lighting unit's one ambient is that middle encoded
+@(test)
+the_3ds_hemisphere_rows_match_the_model :: proc(t:^testing.T) {
+	settings := Lighting_Settings{enabled = true, ambient = {0.95, 0.85, 0.6, 1}, hemisphere = true, ambient_ground = {0.15, 0.25, 0.45, 1}}
+	view := calculate_camera_view_matrix({position = {2, 3, 5}, target = {0, 0, 0}, up = {0, 1, 0}})
+	middle, half, up := calculate_pica_hemisphere_rows(settings, view)
+	worst:f64
+	for normal_world in ([?][3]f32{{0, 1, 0}, {0, -1, 0}, {1, 0, 0}, {0, 0.6, 0.8}, {0.6, -0.8, 0}}) {
+		normal := view * [4]f32{normal_world.x, normal_world.y, normal_world.z, 0}
+		facing := f64(normal.x * up.x + normal.y * up.y + normal.z * up.z)
+		h := f64(normal_world.y) * 0.5 + 0.5
+		for lane in 0 ..< 3 {
+			got := math.pow(f64(middle[lane]) + f64(half[lane]) * facing, 1 / 2.2)
+			sky, ground := math.pow(f64(settings.ambient[lane]), 2.2), math.pow(f64(settings.ambient_ground[lane]), 2.2)
+			worst = max(worst, abs(got - math.pow(ground + (sky - ground) * h, 1 / 2.2)))
+		}
+	}
+	testing.expectf(t, worst < 1e-5, "the hemisphere rows are %v from the model", worst)
+	flat := Lighting_Settings{enabled = true, ambient = {0.2, 0.3, 0.4, 1}}
+	flat_middle, flat_half, flat_up := calculate_pica_hemisphere_rows(flat, view)
+	testing.expect(t, flat_half == {} && flat_up == {}, "a flat ambient has no half difference and no up")
+	testing.expectf(t, abs(math.pow(flat_middle.g, 1 / 2.2) - 0.3) < 1e-5, "a flat ambient comes back as itself, %v", flat_middle)
+	unit := calculate_pica_unit_ambient(settings)
+	testing.expectf(t, abs(f64(unit.r) - math.pow((math.pow(0.95, 2.2) + math.pow(0.15, 2.2)) / 2, 1 / 2.2)) < 1e-5, "the lighting unit's ambient is the middle encoded, %v", unit)
+	testing.expect_value(t, calculate_pica_unit_ambient(flat), flat.ambient)
 }

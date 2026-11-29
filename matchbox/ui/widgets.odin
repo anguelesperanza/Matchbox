@@ -22,7 +22,6 @@ package ui
 	create_animator its blend: a defaulted parameter, so a tool changes one field and leaves the rest.
 */
 
-import mb ".."
 
 Text_Align :: enum {
 	CENTER,

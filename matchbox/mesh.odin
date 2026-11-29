@@ -177,23 +177,23 @@ create_plane_geometry :: proc(size:f32 = 1, allocator := context.allocator) -> (
 	shading is round however coarse the rings are. The caller frees both slices
 */
 create_sphere_geometry :: proc(radius:f32 = 1, rings:int = 16, sectors:int = 24, allocator := context.allocator) -> (vertices:[]Lit_Vertex, indices:[]u16) {
-	rings := max(rings, 2)
-	sectors := max(sectors, 3)
-	assert((rings + 1) * (sectors + 1) <= 65536, "A sphere this fine needs more than 16-bit indices")
-	vertices = make([]Lit_Vertex, (rings + 1) * (sectors + 1), allocator)
-	indices = make([]u16, rings * sectors * 6, allocator)
+	ring_count := max(rings, 2)
+	sector_count := max(sectors, 3)
+	assert((ring_count + 1) * (sector_count + 1) <= 65536, "A sphere this fine needs more than 16-bit indices")
+	vertices = make([]Lit_Vertex, (ring_count + 1) * (sector_count + 1), allocator)
+	indices = make([]u16, ring_count * sector_count * 6, allocator)
 
-	for ring in 0 ..= rings {
-		phi := math.PI * f32(ring) / f32(rings) // 0 at the top, pi at the bottom
+	for ring in 0 ..= ring_count {
+		phi := math.PI * f32(ring) / f32(ring_count) // 0 at the top, pi at the bottom
 		y := math.cos(phi)
 		ring_radius := math.sin(phi)
-		for sector in 0 ..= sectors {
-			theta := 2 * math.PI * f32(sector) / f32(sectors)
+		for sector in 0 ..= sector_count {
+			theta := 2 * math.PI * f32(sector) / f32(sector_count)
 			direction := [3]f32{ring_radius * math.cos(theta), y, ring_radius * math.sin(theta)}
-			vertices[ring * (sectors + 1) + sector] = Lit_Vertex {
+			vertices[ring * (sector_count + 1) + sector] = Lit_Vertex {
 				vertex = {
 					position = direction * radius,
-					uv = {f32(sector) / f32(sectors), f32(ring) / f32(rings)},
+					uv = {f32(sector) / f32(sector_count), f32(ring) / f32(ring_count)},
 					color = {1, 1, 1, 1},
 				},
 				normal = direction,
@@ -201,10 +201,10 @@ create_sphere_geometry :: proc(radius:f32 = 1, rings:int = 16, sectors:int = 24,
 		}
 	}
 	next := 0
-	for ring in 0 ..< rings {
-		for sector in 0 ..< sectors {
-			a := u16(ring * (sectors + 1) + sector)
-			b := a + u16(sectors + 1)
+	for ring in 0 ..< ring_count {
+		for sector in 0 ..< sector_count {
+			a := u16(ring * (sector_count + 1) + sector)
+			b := a + u16(sector_count + 1)
 			indices[next + 0], indices[next + 1], indices[next + 2] = a, a + 1, b
 			indices[next + 3], indices[next + 4], indices[next + 5] = a + 1, b + 1, b
 			next += 6
@@ -220,32 +220,32 @@ create_sphere_geometry :: proc(radius:f32 = 1, rings:int = 16, sectors:int = 24,
 	were rounded off. The caller frees both slices
 */
 create_cylinder_geometry :: proc(radius:f32 = 0.5, height:f32 = 1, sectors:int = 24, allocator := context.allocator) -> (vertices:[]Lit_Vertex, indices:[]u16) {
-	sectors := max(sectors, 3)
+	sector_count := max(sectors, 3)
 	half := height * 0.5
 	white := [4]f32{1, 1, 1, 1}
 	up := [3]f32{0, 1, 0}
 	down := [3]f32{0, -1, 0}
 
-	// The side: two rings of sectors + 1. Each cap: a middle vertex and a ring of sectors
-	side_count := (sectors + 1) * 2
-	vertices = make([]Lit_Vertex, side_count + (sectors + 1) * 2, allocator)
-	indices = make([]u16, sectors * 12, allocator)
+	// The side: two rings of sector_count + 1. Each cap: a middle vertex and a ring of sector_count
+	side_count := (sector_count + 1) * 2
+	vertices = make([]Lit_Vertex, side_count + (sector_count + 1) * 2, allocator)
+	indices = make([]u16, sector_count * 12, allocator)
 
-	for sector in 0 ..= sectors {
-		theta := 2 * math.PI * f32(sector) / f32(sectors)
+	for sector in 0 ..= sector_count {
+		theta := 2 * math.PI * f32(sector) / f32(sector_count)
 		outward := [3]f32{math.cos(theta), 0, math.sin(theta)}
 		x, z := outward.x * radius, outward.z * radius
-		u := f32(sector) / f32(sectors)
+		u := f32(sector) / f32(sector_count)
 		vertices[sector] = {vertex = {position = {x, half, z}, uv = {u, 0}, color = white}, normal = outward}
-		vertices[sectors + 1 + sector] = {vertex = {position = {x, -half, z}, uv = {u, 1}, color = white}, normal = outward}
+		vertices[sector_count + 1 + sector] = {vertex = {position = {x, -half, z}, uv = {u, 1}, color = white}, normal = outward}
 	}
 
 	top_middle := side_count
-	bottom_middle := side_count + sectors + 1
+	bottom_middle := side_count + sector_count + 1
 	vertices[top_middle] = {vertex = {position = {0, half, 0}, uv = {0.5, 0.5}, color = white}, normal = up}
 	vertices[bottom_middle] = {vertex = {position = {0, -half, 0}, uv = {0.5, 0.5}, color = white}, normal = down}
-	for sector in 0 ..< sectors {
-		theta := 2 * math.PI * f32(sector) / f32(sectors)
+	for sector in 0 ..< sector_count {
+		theta := 2 * math.PI * f32(sector) / f32(sector_count)
 		x, z := math.cos(theta), math.sin(theta)
 		uv := [2]f32{x * 0.5 + 0.5, z * 0.5 + 0.5}
 		vertices[top_middle + 1 + sector] = {vertex = {position = {x * radius, half, z * radius}, uv = uv, color = white}, normal = up}
@@ -253,15 +253,15 @@ create_cylinder_geometry :: proc(radius:f32 = 0.5, height:f32 = 1, sectors:int =
 	}
 
 	next := 0
-	for sector in 0 ..< sectors {
+	for sector in 0 ..< sector_count {
 		top := u16(sector)
-		bottom := u16(sectors + 1 + sector)
+		bottom := u16(sector_count + 1 + sector)
 		indices[next + 0], indices[next + 1], indices[next + 2] = top, bottom + 1, bottom
 		indices[next + 3], indices[next + 4], indices[next + 5] = top, top + 1, bottom + 1
 		next += 6
 	}
-	for sector in 0 ..< sectors {
-		following := (sector + 1) % sectors
+	for sector in 0 ..< sector_count {
+		following := (sector + 1) % sector_count
 		// Seen from above the top ring runs clockwise in x and z, so its fan is middle, next,
 		// sector to come out counter-clockwise from outside; the bottom, seen from below, is
 		// the other way round

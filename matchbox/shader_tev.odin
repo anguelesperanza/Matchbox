@@ -109,9 +109,9 @@ parse_tev_plan :: proc(text:string) -> (plan:Tev_Plan, ok:bool, message:string) 
 	line_number := 0
 	saw_header := false
 
-	for line in strings.split_lines_iterator(&text) {
+	for raw_line in strings.split_lines_iterator(&text) {
 		line_number += 1
-		line := strings.trim_space(line)
+		line := strings.trim_space(raw_line)
 		if line == "" do continue
 
 		words_buffer:[12]string

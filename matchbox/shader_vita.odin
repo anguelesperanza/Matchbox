@@ -92,9 +92,9 @@ parse_vita_reflection :: proc(text: string) -> (reflection: Vita_Reflection, ok:
 	saw_target := false
 	defer if ok == false do destroy_vita_reflection(&reflection)
 
-	for line in strings.split_lines_iterator(&text) {
+	for raw_line in strings.split_lines_iterator(&text) {
 		line_number += 1
-		line := strings.trim_space(line)
+		line := strings.trim_space(raw_line)
 		if line == "" do continue
 
 		words_buffer: [8]string

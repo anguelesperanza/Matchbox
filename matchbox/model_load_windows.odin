@@ -86,7 +86,7 @@ load_model_checked :: proc(filename:string, filter:Filter_Mode = .POINT) -> (mod
 			pixels := mem.slice_data_cast([]u16, decoded.pixels[:])
 			narrow := make([]u8, len(pixels))
 			defer delete(narrow)
-			for value, index in pixels do narrow[index] = u8(value >> 8)
+			for value, byte_index in pixels do narrow[byte_index] = u8(value >> 8)
 			textures[index] = create_texture_from_pixels(raw_data(narrow), i32(decoded.width), i32(decoded.height), filter)
 			image.destroy(decoded)
 			continue
@@ -482,7 +482,7 @@ read_gltf_indices :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, vertex
 		at := &bytes[i * stride]
 		value:u32
 		#partial switch file.accessors[index].component_type {
-		case .Unsigned_Byte: value = u32((cast(^u8)at)^)
+		case .Unsigned_Byte: value = u32(at^)
 		case .Unsigned_Short: value = u32((cast(^u16)at)^)
 		case .Unsigned_Int: value = (cast(^u32)at)^
 		case:

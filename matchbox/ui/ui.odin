@@ -94,6 +94,14 @@ end_frame :: proc() {
 	}
 }
 
+/*
+	Asks for a pointer shape for this frame, and the last ask before `end_frame` wins. Use this rather than `mb.set_cursor_shape`: `end_frame`
+	puts the shape back to what the widgets asked for, so a direct call is undone on the same frame, or left stuck if nothing asks to change it
+*/
+set_cursor_shape :: proc(shape: mb.Cursor_Shape) {
+	ui_state.cursor_wanted = shape
+}
+
 /*Frees the fonts. Call it before the window closes: their textures are the GPU's*/
 shutdown :: proc() {
 	destroy_fonts(&ui_state.fonts)

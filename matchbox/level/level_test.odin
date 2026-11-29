@@ -357,6 +357,35 @@ the_levels_lighting_becomes_matchbox_settings :: proc(t: ^testing.T) {
 	plain := get_level_lighting(&empty)
 	testing.expect_value(t, plain.hemisphere, false)
 	testing.expect_value(t, plain.fog.enabled, false)
-	testing.expect_value(t, plain.exposure, 0) // zero, which Matchbox reads as 1
+	testing.expect_value(t, plain.exposure, 1) // create_level fills it in, so a game does not meet a 0
 	testing.expect_value(t, plain.tonemap, mb.Tonemap.NONE)
+}
+
+// Matchbox uses only part of a file's lighting block; the rest must still come back out when the level is saved again
+@(test)
+the_lighting_keys_matchbox_does_not_use_survive_a_save :: proc(t: ^testing.T) {
+	level := create_level()
+	defer destroy_level(&level)
+	level.settings.lighting.pipeline = .CLUSTERED
+	level.settings.lighting.shadows = {enabled = true, technique = .PCSS, resolution = 1024, extent = 12, bias = {depth = 0.01, normal_offset = 0.05}, cascade_count = 3}
+	level.settings.lighting.post.bloom = {enabled = true, threshold = 1.5, levels = 5}
+	level.settings.lighting.ssao = {enabled = true, radius = 0.7, samples = 16}
+	level.settings.lighting.volumetric = {enabled = true, steps = 24, density = 0.02}
+
+	data, err := marshal_level(level)
+	defer delete(data)
+	testing.expect(t, err == nil)
+
+	again, problems, load_err := unmarshal_level(data)
+	defer delete(problems)
+	defer destroy_level(&again)
+	testing.expect(t, load_err == nil)
+	testing.expect_value(t, again.settings.lighting, level.settings.lighting)
+
+	// what Matchbox does read from the shadow block
+	settings := get_level_lighting(&again)
+	testing.expect_value(t, settings.shadow.resolution, 1024)
+	testing.expect_value(t, settings.shadow.radius, 12)
+	testing.expect_value(t, settings.shadow.depth_bias, 0.01)
+	testing.expect_value(t, settings.shadow.normal_offset, 0.05)
 }

@@ -228,18 +228,99 @@ Light_Kind :: enum {
 }
 
 /*
-	The part of a level's lighting that Matchbox's lighting reads: whether it runs, the ambient (flat or a hemisphere), fog, and
-	the exposure and tonemap. **A subset of the file's `lighting` block** (which also has shadows, a pipeline and a cluster grid
-	from `main`): json.unmarshal skips keys it has no field for, so those are ignored on load and not written back. Every
-	field here is a key the editor writes, under the names it writes them; a key left out reads as its zero, which means
-	"as before" (flat ambient, no fog, an exposure of 1, no tonemap). `get_level_lighting` makes Matchbox's settings from it
+	A level's whole `lighting` block, every key the format has ever had. Matchbox reads only part of it: whether lighting runs,
+	the ambient (flat or a hemisphere), fog, exposure, tonemap and the shadow map's size, reach and bias (`get_level_lighting`).
+	`pipeline`, `cluster`, `post`, `ssao` and `volumetric` belong to the renderer on `main`, which this branch does not have;
+	they are **carried, not used**, so that opening a level and saving it again does not take them out of the file. A subset
+	was tried first and lost them: json.unmarshal skips keys it has no field for, so a re-save wrote the file without them.
+	A key left out reads as its zero, which means "as before" (flat ambient, no fog, no tonemap); `create_level` fills the
+	ones that have no usable zero (an exposure of 1, shadows on).
 */
 Lighting_Settings :: struct {
-	enabled:  bool,
-	ambient:  Level_Ambient,
-	fog:      Level_Fog,
-	exposure: f32,
-	tonemap:  Tonemap,
+	enabled:    bool,
+	pipeline:   Level_Pipeline,
+	shadows:    Level_Shadows,
+	ambient:    Level_Ambient,
+	fog:        Level_Fog,
+	cluster:    Level_Cluster,
+	exposure:   f32,
+	tonemap:    Tonemap,
+	post:       Level_Post,
+	ssao:       Level_Ssao,
+	volumetric: Level_Volumetric,
+}
+
+Level_Pipeline :: enum {
+	FORWARD,
+	CLUSTERED,
+	DEFERRED,
+}
+
+Level_Shadow_Technique :: enum {
+	PCF,
+	PCSS,
+	CASCADED,
+}
+
+// Used: `enabled`, `resolution`, `extent` (how far a sun's map reaches from its centre) and `bias`. The rest is carried
+Level_Shadows :: struct {
+	enabled:              bool,
+	technique:            Level_Shadow_Technique,
+	resolution:           int, // 0 is Matchbox's default
+	extent:               f32, // 0 is Matchbox's default
+	near:                 f32,
+	far:                  f32,
+	bias:                 Level_Shadow_Bias,
+	light_size:           f32,
+	cascade_count:        int,
+	cascade_split_lambda: f32,
+}
+
+Level_Shadow_Bias :: struct {
+	depth:         f32,
+	normal_offset: f32,
+}
+
+Level_Cluster :: struct {
+	grid:   struct {x, y, z: int},
+	cutoff: f32,
+}
+
+Level_Post :: struct {
+	bloom: struct {
+		enabled:   bool,
+		threshold: f32,
+		knee:      f32,
+		intensity: f32,
+		scatter:   f32,
+		levels:    int,
+	},
+	grade: struct {
+		enabled:    bool,
+		lift:       [3]f32,
+		gamma:      [3]f32,
+		gain:       [3]f32,
+		contrast:   f32,
+		saturation: f32,
+	},
+}
+
+Level_Ssao :: struct {
+	enabled:   bool,
+	radius:    f32,
+	intensity: f32,
+	bias:      f32,
+	samples:   int,
+	blur:      int,
+}
+
+Level_Volumetric :: struct {
+	enabled:      bool,
+	density:      f32,
+	anisotropy:   f32,
+	steps:        int,
+	max_distance: f32,
+	intensity:    f32,
 }
 
 Ambient_Kind :: enum {
@@ -290,7 +371,17 @@ Light_Component :: struct {
 create_level :: proc(allocator := context.allocator) -> Level {
 	return Level{
 		version   = LEVEL_FORMAT.version,
-		settings  = {background = {0, 0, 0, 1}, lighting = {enabled = true}},
+		// An exposure of 0 would be a black screen, not a choice (`mb.set_lighting` reads it as 1), but a level that saves a 0
+		// shows an editor a field reading 0 -- so it starts as 1. Shadows start on, as the files from `main` had them
+		settings  = {
+			background = {0, 0, 0, 1},
+			lighting = {
+				enabled = true,
+				exposure = 1,
+				shadows = {enabled = true},
+				cluster = {grid = {x = 16, y = 9, z = 24}, cutoff = 1.0 / 256.0},
+			},
+		},
 		instances = make([dynamic]Instance_Source, allocator),
 		entities  = make([dynamic]Entity, allocator),
 	}

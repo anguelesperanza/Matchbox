@@ -14,7 +14,7 @@ import win "core:sys/windows"
 import "core:os"
 import "core:strings"
 import "core:image"
-import "core:image/png"
+import _ "core:image/png" // registers the PNG decoder
 
 import "vendor:directx/d3d11"
 

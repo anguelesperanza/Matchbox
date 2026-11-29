@@ -289,7 +289,7 @@ create_test_window :: proc() -> win.HWND {
 // The wheel's delta is the high word of wParam, signed
 @(private = "file")
 wheel_wparam :: proc(delta: i16) -> win.WPARAM {
-	return win.WPARAM(u32(transmute(u16)delta) << 16)
+	return win.WPARAM(u32(u16(delta)) << 16)
 }
 
 @(test)

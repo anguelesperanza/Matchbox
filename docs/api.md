@@ -292,6 +292,7 @@ set_cursor_shape :: proc(shape:Cursor_Shape)
 get_clipboard_text :: proc(allocator := context.temp_allocator) -> string
 set_clipboard_text :: proc(text:string) -> bool
 get_dropped_files :: proc() -> []Dropped_File
+calculate_screen_position_from_window_pixels :: proc(point:[2]f32) -> [2]f32
 get_display_scale :: proc() -> f32
 set_minimum_window_size :: proc(width:i32, height:i32)
 

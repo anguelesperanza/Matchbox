@@ -532,3 +532,12 @@ calculate_mouse_world_position :: proc(camera:Camera) -> [2]f32 {
 	// In the pixels the game draws in: the window's, or the internal resolution's (set_internal_resolution)
 	return calculate_screen_to_world_2d(camera, calculate_pointer_draw_position({f32(mouse.x), f32(mouse.y)}), get_pointer_draw_size())
 }
+
+/*
+	A point in window pixels (a dropped file's `position`, say) as a position on the HUD, in HUD units: what `calculate_mouse_screen_position`
+	answers for the mouse, for any other point in the window. Sums the same things it does -- the internal resolution, the HUD's height --
+	so a game does not have to
+*/
+calculate_screen_position_from_window_pixels :: proc(point:[2]f32) -> [2]f32 {
+	return calculate_screen_to_world_2d(get_screen_camera(), calculate_pointer_draw_position(point), get_pointer_draw_size())
+}

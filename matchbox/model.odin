@@ -297,12 +297,12 @@ destroy_model :: proc(model:Model) {
 	  in a Blinn-Phong scene
 */
 calculate_material_from_roughness :: proc(roughness, metallic:f32) -> Material {
-	roughness := clamp(roughness, 0, 1)
-	metallic := clamp(metallic, 0, 1)
-	power := roughness * roughness * roughness * roughness
+	rough := clamp(roughness, 0, 1)
+	metal := clamp(metallic, 0, 1)
+	power := rough * rough * rough * rough
 	shininess := mbi.model_settings.max_shininess
 	if power > 0 do shininess = clamp(2 / power - 2, 1, mbi.model_settings.max_shininess)
-	return Material{shininess = shininess, specular_strength = clamp((1 - roughness) * (1 + metallic), 0, 1)}
+	return Material{shininess = shininess, specular_strength = clamp((1 - rough) * (1 + metal), 0, 1)}
 }
 
 /*The smallest box holding every vertex. Zero for no vertices*/

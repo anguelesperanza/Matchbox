@@ -67,6 +67,14 @@ get_level_lighting :: proc(level: ^Level) -> mb.Lighting_Settings {
 		fog = {enabled = file.fog.enabled, color = file.fog.color, start = file.fog.start, end = file.fog.end},
 		exposure = file.exposure,
 		tonemap = get_matchbox_tonemap(file.tonemap),
+		// Zeros stay zero: Matchbox reads a zero here as its own default. `center` is left at the origin because the level does
+		// not know where the camera is looking; a game or editor sets `shadow.center` to its focus each frame
+		shadow = {
+			resolution = file.shadows.resolution,
+			radius = file.shadows.extent,
+			depth_bias = file.shadows.bias.depth,
+			normal_offset = file.shadows.bias.normal_offset,
+		},
 	}
 }
 
@@ -93,7 +101,11 @@ get_matchbox_tonemap :: proc(tonemap: Tonemap) -> mb.Tonemap {
 get_level_lights :: proc(level: ^Level, allocator := context.allocator) -> [dynamic]mb.Light {
 	lights := make([dynamic]mb.Light, 0, 8, allocator)
 	for entity in level.entities {
-		if light, ok := get_entity_light(entity); ok do append(&lights, light)
+		if light, ok := get_entity_light(entity); ok {
+			// The level's own switch for shadows, which a light's flag alone cannot express: off in the file means no light throws one
+			light.casts_shadow &&= level.settings.lighting.shadows.enabled
+			append(&lights, light)
+		}
 	}
 	return lights
 }
@@ -122,7 +134,7 @@ render_level :: proc(level: ^Level) {
 			continue
 		}
 
-		mb.set_shadow_casting(component.casts_shadow)
+		mb.set_shadow_casting(component.casts_shadow && level.settings.lighting.shadows.enabled)
 		mb.render_model(component.model^, transform, component.tint)
 	}
 	mb.set_shadow_casting(false) // what a game draws after the level is not the level's to decide

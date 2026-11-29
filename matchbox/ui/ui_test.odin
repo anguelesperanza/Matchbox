@@ -22,7 +22,6 @@ package ui
 import "core:math"
 import "core:testing"
 
-import mb ".."
 
 // One frame of pointer: where it is, and the left button's state
 @(private = "file")

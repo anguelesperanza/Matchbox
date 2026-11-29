@@ -107,9 +107,9 @@ parse_reflection :: proc(text:string) -> (reflection:Shader_Reflection, ok:bool,
 	seen_header := false
 	line_number := 0
 	text := text
-	for line in strings.split_lines_iterator(&text) {
+	for raw_line in strings.split_lines_iterator(&text) {
 		line_number += 1
-		line := strings.trim(line, " \t\r")
+		line := strings.trim(raw_line, " \t\r")
 		if len(line) == 0 do continue
 
 		words := strings.split(line, " ", context.temp_allocator)

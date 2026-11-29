@@ -103,7 +103,11 @@ load_level_sky :: proc(level: ^Level) -> bool {
 		// The checked loaders say no to a missing file, a picture of the wrong shape or one that is not 8 bits a channel, and a
 		// level falls back to its background colour. The editor writes paths from the project root; Matchbox looks inside
 		// assets/images
+		// A level from before the images folder had a rule says `assets/sky/x.png`: the folder name after `assets/` was the
+		// project's own. Taking only `assets/images/` off left that path whole and the sky failed to load, so any other
+		// folder under `assets/` loses just `assets/` and is looked for inside images
 		name := strings.trim_prefix(sky.path, SKY_PATH_PREFIX)
+		if name == sky.path do name = strings.trim_prefix(sky.path, "assets/")
 		ok: bool
 		if sky.kind == .PANORAMA {
 			loaded, ok = mb.load_skybox_panorama_checked(name)

@@ -19,6 +19,7 @@ package matchbox
 	Inside `when VITA` for the reason in backend_vita_freestanding_arm32.odin
 */
 
+import "core:math/linalg"
 import "core:mem"
 import "core:strings"
 
@@ -744,6 +745,12 @@ when VITA {
 		mbi.pixel_scale = calculate_camera_snap_scale(camera, window.y)
 
 		mbi.view = calculate_camera_view_matrix(used)
+		if camera.screen {
+			// What clip_start needs to turn HUD units into this target's pixels, as on PC
+			mbi.clip.units_to_pixels = window.y / calculate_camera_view_height(used)
+			mbi.clip.centre_units = {used.position.x, used.position.y}
+			mbi.clip.target_pixels = draw_size
+		}
 		mbi.camera_active = true
 		mbi.screen_pass = camera.screen
 		mbi.camera_fov_y = used.fov_y if used.projection == .PERSPECTIVE else 0 // billboards read these two (billboard.odin)
@@ -787,16 +794,82 @@ when VITA {
 			mbi.camera_lights = calculate_lights_block(mbi.lighting, mbi.view)
 			sort_lights_block_by_kind(&mbi.camera_lights)
 		}
+		if mbi.screen_pass do ensure(mbi.clip.depth == 0, "clip_start without a clip_end before screen_end")
+		target_pixels := get_draw_size()
+		set_scissor({}, false, target_pixels) // the whole target, until an item says otherwise
+		defer set_scissor({}, false, target_pixels) // gfx.clear is a draw, and must not be cut by this pass's last clip
+		was_clipped := false
+		previous: Clip_Rectangle
 		set_depth_mode(depth_opaque)
 		for item in mbi.opaque_items {
+			if is_clip_empty(item) do continue
+			if item.clipped != was_clipped || (item.clipped && item.clip != previous) {
+				set_scissor(item.clip, item.clipped, target_pixels)
+				was_clipped = item.clipped
+				previous = item.clip
+			}
 			set_cull_mode(item.cull)
 			render_item(item, .NONE)
 		}
 		set_depth_mode(depth_transparent)
 		for item in mbi.transparent_items {
+			if is_clip_empty(item) do continue
+			if item.clipped != was_clipped || (item.clipped && item.clip != previous) {
+				set_scissor(item.clip, item.clipped, target_pixels)
+				was_clipped = item.clipped
+				previous = item.clip
+			}
 			set_cull_mode(item.cull)
 			render_item(item, .ALPHA)
 		}
+	}
+
+	/*Clips to an item's clip: GXM's region clip cuts whole tiles only (max inclusive), so it takes the tiles the clip touches and a stencil value cuts the exact pixels*/
+	@(private)
+	set_scissor :: proc(item_clip:Clip_Rectangle, clipped:bool, target:[2]i32) {
+		if clipped == false {
+			sce.sceGxmSetRegionClip(gfx.ctx, .NONE, 0, 0, u32(target.x - 1), u32(target.y - 1))
+			sce.sceGxmSetFrontStencilFunc(gfx.ctx, .ALWAYS, .KEEP, .KEEP, .KEEP, 0xFF, 0xFF)
+			return
+		}
+		// A value not used since the stencil was last zeroed, so no earlier clip's pixels pass; at 255 it starts again from a zeroed stencil
+		if mbi.clip_stencil_reference == 255 {
+			sce.sceGxmSetRegionClip(gfx.ctx, .NONE, 0, 0, u32(target.x - 1), u32(target.y - 1))
+			write_clip_stencil({0, 0, target.x, target.y}, target, 0)
+			mbi.clip_stencil_reference = 0
+		}
+		mbi.clip_stencil_reference += 1
+
+		tile := [2]i32{sce.GXM_TILE_SIZEX, sce.GXM_TILE_SIZEY}
+		low := [2]i32{item_clip.left, item_clip.top} / tile * tile
+		high := [2]i32{min((item_clip.right + tile.x - 1) / tile.x * tile.x, target.x), min((item_clip.bottom + tile.y - 1) / tile.y * tile.y, target.y)}
+		// .OUTSIDE keeps what is inside: on hardware .INSIDE does the same (vito's roadmap, "Region clip finding")
+		sce.sceGxmSetRegionClip(gfx.ctx, .OUTSIDE, u32(low.x), u32(low.y), u32(high.x - 1), u32(high.y - 1))
+		write_clip_stencil(item_clip, target, mbi.clip_stencil_reference)
+		sce.sceGxmSetFrontStencilFunc(gfx.ctx, .EQUAL, .KEEP, .KEEP, .KEEP, 0xFF, 0xFF)
+	}
+
+	/*Writes `reference` into the stencil over a rectangle of target pixels and nothing into colour: the sprite quad, placed in clip space, with the fragment program off*/
+	@(private = "file")
+	write_clip_stencil :: proc(rectangle:Clip_Rectangle, target:[2]i32, reference:u32) {
+		size := [2]f32{f32(target.x), f32(target.y)}
+		// Pixels count down from the top; clip space counts up from the middle (gfx.set_viewport flips y)
+		low := [2]f32{2 * f32(rectangle.left) / size.x - 1, 1 - 2 * f32(rectangle.bottom) / size.y}
+		high := [2]f32{2 * f32(rectangle.right) / size.x - 1, 1 - 2 * f32(rectangle.top) / size.y}
+		model := linalg.matrix4_translate_f32({(low.x + high.x) / 2, (low.y + high.y) / 2, 0}) * linalg.matrix4_scale_f32({high.x - low.x, high.y - low.y, 1})
+		view_projection := linalg.MATRIX4F32_IDENTITY
+
+		pipeline := &mbi.pipeline
+		vertex_uniforms, _ := gfx.use_programs(pipeline.vertex_program, pipeline.fragment_programs[.NONE])
+		gfx.set_uniform_matrix(vertex_uniforms, pipeline.view_projection_uniform, &view_projection)
+		gfx.set_uniform_matrix(vertex_uniforms, pipeline.model_uniform, &model)
+		sce.sceGxmSetFrontFragmentProgramEnable(gfx.ctx, .DISABLED)
+		sce.sceGxmSetFrontStencilRef(gfx.ctx, reference)
+		sce.sceGxmSetFrontStencilFunc(gfx.ctx, .ALWAYS, .REPLACE, .REPLACE, .REPLACE, 0xFF, 0xFF)
+		sce.sceGxmSetCullMode(gfx.ctx, .NONE)
+		sce.sceGxmSetVertexStream(gfx.ctx, 0, mbi.sprite_mesh.vertices)
+		sce.sceGxmDraw(gfx.ctx, .TRIANGLES, .U16, mbi.sprite_mesh.indices, mbi.sprite_mesh.index_count)
+		sce.sceGxmSetFrontFragmentProgramEnable(gfx.ctx, .ENABLED)
 	}
 
 	/*Fills the screen with one colour, 0..1 RGBA. Call between render_start and render_end*/

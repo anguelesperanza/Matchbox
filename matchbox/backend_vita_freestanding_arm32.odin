@@ -51,6 +51,7 @@ when VITA {
 		// every render target (render_vita_freestanding_arm32.odin: ensure_screen_scene)
 		screen_scene_open:bool,
 		pending_clear:Maybe([4]f32), // a clear_background asked for before the screen's scene opened
+		clip_stencil_reference:u32, // the stencil value the current clip's pixels were last marked with; a new clip takes the next (render_vita_freestanding_arm32.odin: set_scissor)
 		skin_settings:Skin_Settings,
 	}
 

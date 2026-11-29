@@ -926,6 +926,12 @@ when !VITA {
 		mbi.pixel_scale = calculate_camera_snap_scale(camera, window.y)
 
 		mbi.view = calculate_camera_view_matrix(used) // render_mesh needs it to sort transparent items
+		if camera.screen {
+			// What clip_start needs to turn HUD units into this screen's (or target's) pixels, as on PC
+			mbi.clip.units_to_pixels = window.y / calculate_camera_view_height(used)
+			mbi.clip.centre_units = {used.position.x, used.position.y}
+			mbi.clip.target_pixels = {i32(window.x), i32(window.y)}
+		}
 		mbi.camera_active = true
 		mbi.screen_pass = camera.screen
 		mbi.camera_fov_y = used.fov_y if used.projection == .PERSPECTIVE else 0 // billboards read these two (billboard.odin)
@@ -971,18 +977,52 @@ when !VITA {
 			if mbi.bound_pipeline != nil do set_camera_uniforms(mbi.bound_pipeline)
 		}
 
+		if mbi.screen_pass do ensure(mbi.clip.depth == 0, "clip_start without a clip_end before screen_end")
+		set_scissor({}, false) // the whole target, until an item says otherwise
+		defer set_scissor({}, false) // so the print log and the next pass are not cut by this one's last clip
+		was_clipped := false
+		previous: Clip_Rectangle
 		for item in mbi.opaque_items {
+			if is_clip_empty(item) do continue
+			if item.clipped != was_clipped || (item.clipped && item.clip != previous) {
+				set_scissor(item.clip, item.clipped)
+				was_clipped = item.clipped
+				previous = item.clip
+			}
 			pipeline := choose_render_pipeline(item)
 			use_render_pipeline(pipeline)
 			set_render_state(pipeline, depth_opaque, .NONE, item.cull, item.alpha_cutoff)
 			render_item(pipeline, item)
 		}
 		for item in mbi.transparent_items {
+			if is_clip_empty(item) do continue
+			if item.clipped != was_clipped || (item.clipped && item.clip != previous) {
+				set_scissor(item.clip, item.clipped)
+				was_clipped = item.clipped
+				previous = item.clip
+			}
 			pipeline := choose_render_pipeline(item)
 			use_render_pipeline(pipeline)
 			set_render_state(pipeline, depth_transparent, .ALPHA, item.cull, item.alpha_cutoff)
 			render_item(pipeline, item)
 		}
+	}
+
+	/*Scissors to an item's clip, in framebuffer pixels: a screen's are turned as TILT_TO_PANEL turns them, a target's rows count down from its canvas's height (bind_render_target)*/
+	@(private)
+	set_scissor :: proc(item_clip:Clip_Rectangle, clipped:bool) {
+		if clipped == false {
+			c3d.C3D_SetScissor(.DISABLE, 0, 0, 0, 0)
+			return
+		}
+		state := &mbi.render_target_state
+		if state.is_active {
+			canvas := calculate_texture_canvas_size(state.active.width, state.active.height)
+			c3d.C3D_SetScissor(.NORMAL, u32(item_clip.left), u32(canvas.y - item_clip.bottom), u32(item_clip.right), u32(canvas.y - item_clip.top))
+			return
+		}
+		screen := mbi.clip.target_pixels // the player's width and height of the screen being drawn
+		c3d.C3D_SetScissor(.NORMAL, u32(screen.y - item_clip.bottom), u32(screen.x - item_clip.right), u32(screen.y - item_clip.top), u32(screen.x - item_clip.left))
 	}
 
 	/*Packs a 0..1 RGBA colour into 0xRRGGBBAA, the order citro3d's clear takes*/

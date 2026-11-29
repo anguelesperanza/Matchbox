@@ -161,7 +161,7 @@ test_a_light_turned_about_each_axis :: proc(t: ^testing.T) {
 		expect_near(t, spot.position, {1, 2, 3}, fmt.tprintf("%s: spot position", what))
 		expect_near(t, spot.direction, c.forward, fmt.tprintf("%s: spot direction", what))
 		testing.expect_value(t, spot.kind, mb.Light_Kind.SPOT)
-		testing.expect_value(t, spot.diffuse, [4]f32{2, 1, 0.5, 1})
+		testing.expect_value(t, spot.diffuse, calculate_scaled_light_color({1, 0.5, 0.25, 1}, 2)) // what the intensity does to it is a_light_intensity_scales_the_decoded_colour's
 		testing.expect_value(t, spot.inner_angle, 10)
 		testing.expect_value(t, spot.outer_angle, 25)
 		testing.expect(t, spot.casts_shadow, "the component's casts_shadow did not reach the light")
@@ -346,4 +346,26 @@ test_children_are_the_direct_ones_in_list_order :: proc(t: ^testing.T) {
 	// roots, which is what an id of 0 would have matched.
 	gone := level_children(&level, Entity_Handle{index = 99, id = 404}, context.temp_allocator)
 	testing.expect(t, gone == nil, "a dead handle listed children")
+}
+
+/*
+	Intensity 2 on a 0.5 grey is twice the light of the grey: decode(0.5) * 2 = 0.42808, once Matchbox has decoded the
+	colour on PC. The bug it guards against multiplied first and got decode(1.0) = 1, 2.3 times that. The numbers are
+	Python's, from the sRGB standard's curve (IEC 61966-2-1), not this code's: the light carries encode(0.42808) =
+	0.68584, which the standard's decode takes back to 0.42808
+*/
+@(test)
+a_light_intensity_scales_the_decoded_colour :: proc(t: ^testing.T) {
+	entity := Entity{world = linalg.MATRIX4F32_IDENTITY}
+	entity.light = Light_Component{kind = .POINT, color = {0.5, 0.5, 0.5, 0.75}, intensity = 2}
+	light, ok := get_entity_light(entity)
+	if !testing.expect(t, ok, "no light from a light component") do return
+
+	decode :: proc(value: f32) -> f32 { return value / 12.92 if value <= 0.04045 else math.pow((value + 0.055) / 1.055, 2.4) }
+	for channel in 0 ..< 3 {
+		testing.expectf(t, abs(light.diffuse[channel] - 0.68583612) < 1e-5, "channel %v carries %v", channel, light.diffuse[channel])
+		testing.expectf(t, abs(decode(light.diffuse[channel]) - 0.42808228) < 1e-5, "channel %v decodes to %v", channel, decode(light.diffuse[channel]))
+	}
+	testing.expect_value(t, light.diffuse.a, 0.75)
+	testing.expect_value(t, light.specular, light.diffuse)
 }

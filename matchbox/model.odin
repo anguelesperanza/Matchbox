@@ -259,6 +259,7 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 				model.parts[index].mesh = create_lit_mesh_from_linear(part.vertices, part.indices)
 			}
 		} else {
+			// The handhelds read a .mbm, whose colours modelpack already encoded to sRGB (model_file.odin, version 4)
 			if len(part.skinned_vertices) > 0 {
 				model.parts[index].mesh = create_skinned_mesh(part.skinned_vertices, part.indices)
 			} else {

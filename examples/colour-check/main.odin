@@ -1,14 +1,18 @@
-// colour-check: P4's check that a 0.5 grey given any way reads back as 128 on PC, the 3DS and the Vita
+// colour-check: P4's check that a 0.5 grey given any way reads back as 128 on PC, the 3DS and the Vita, and a glTF's linear 0.5 as 188
 package colour_check
 
 /*
 	The API's colours are sRGB (docs/parity_plan.md, P-D3 (a)): PC decodes them to linear for its sRGB swapchain, the handhelds
 	write them as they are, so a 0.5 grey must read 128 everywhere. Drawn on a 0.5 grey clear: six black panels, five of them with
 	a 0.5 grey thing on top (a rectangle, a thick line, text, a vertex-coloured mesh, a model whose part colour is 0.5, lighting
-	off), and the clear itself probed outside them. On frame 30 the screen is read and each probe's brightest pixel in its panel's
-	middle must be 128 +- 1 (the brightest, so the text's full-coverage middle is read rather than its soft edge).
-	PC: `odin build examples/colour-check -out:build/colour_check.exe`. 3DS and Vita: the build scripts, named colour_check.3dsx /
-	colour_check.vpk. The Vita reads black from its display in Vita3K, so it prints its probe pixels for a window capture instead
+	off), and the clear itself probed outside them. Two more panels hold assets/models/colour_check_grey.gltf, whose quads are a
+	base colour factor of linear 0.5 and a COLOR_0 of linear 0.5: glTF's colours are linear by its spec, so those must read as
+	the sRGB encoding of 0.5, 188, on every target (the handhelds get them encoded by modelpack, .mbm version 4). On frame 30 the
+	screen is read and each probe's brightest pixel in its panel's middle must be its expected value +- 1 (the brightest, so the
+	text's full-coverage middle is read rather than its soft edge).
+	PC: `odin build examples/colour-check -out:build/colour_check.exe`, run from examples/colour-check, where its model's assets
+	folder is. 3DS and Vita: the build scripts, named colour_check.3dsx / colour_check.vpk. The Vita reads black from its display
+	in Vita3K, so it prints its probe pixels for a window capture instead
 */
 
 import "core:fmt"
@@ -24,16 +28,19 @@ Probe :: struct {
 	name:   string,
 	center: [2]f32, // world units, which the 2D camera makes pixels from the screen's middle, y up
 	reach:  int, // pixels either side of the centre searched for the brightest
+	expected: int, // what each channel must read, +- 1
 }
 
-// Three panels a row, 100 apart, so the 3DS's 400x240 top screen holds them; the clear is read in the gap between rows
+// Four places a row, 100 apart, so the 3DS's 400x240 top screen holds them; the clear is read where the last panel would be
 PROBES :: [?]Probe {
-	{"clear", {150, 0}, 2},
-	{"rectangle", {-100, 45}, 10},
-	{"line", {0, 45}, 2},
-	{"text", {100, 45}, 14},
-	{"vertex colour", {-100, -55}, 10},
-	{"part colour", {0, -55}, 10},
+	{"clear", {150, -55}, 2, 128},
+	{"rectangle", {-150, 45}, 10, 128},
+	{"line", {-50, 45}, 2, 128},
+	{"text", {50, 45}, 14, 128},
+	{"glTF part colour", {150, 45}, 10, 188},
+	{"vertex colour", {-150, -55}, 10, 128},
+	{"part colour", {-50, -55}, 10, 128},
+	{"glTF vertex colour", {50, -55}, 10, 188},
 }
 
 PANEL :: 60
@@ -84,8 +91,8 @@ measure :: proc(grid:Pixel_Grid, camera:mb.Camera, size:[2]int) -> (result:Resul
 			if int(got.r) + int(got.g) + int(got.b) > int(brightest.r) + int(brightest.g) + int(brightest.b) do brightest = got
 		}
 		pass := true
-		for channel in 0 ..< 3 do if abs(int(brightest[channel]) - 128) > 1 do pass = false
-		report(fmt.tprintf("colour-check: %s at (%d, %d): got %d %d %d, %s", probe.name, pixel.x, pixel.y, brightest.r, brightest.g, brightest.b, "pass" if pass else "FAIL"))
+		for channel in 0 ..< 3 do if abs(int(brightest[channel]) - probe.expected) > 1 do pass = false
+		report(fmt.tprintf("colour-check: %s at (%d, %d): got %d %d %d, want %d, %s", probe.name, pixel.x, pixel.y, brightest.r, brightest.g, brightest.b, probe.expected, "pass" if pass else "FAIL"))
 		if pass do result.passed += 1
 		else do result.failed += 1
 	}
@@ -120,6 +127,11 @@ main :: proc() {
 	delete(quad_vertices)
 	delete(quad_indices)
 
+	// Its "vertex" quad at its origin, its "part" quad 100 right and 100 up: drawn at the glTF vertex colour's panel, the other lands on its own
+	grey_model, grey_model_ok := mb.load_model_checked("colour_check_grey.gltf")
+	defer if grey_model_ok do mb.destroy_model(grey_model)
+	if !grey_model_ok do report("colour-check: no colour_check_grey.gltf (on PC, run from examples/colour-check), so its two probes fail")
+
 	probe_font := mb.create_font(mb.DEFAULT_FONT_BYTES, 48, 1)
 	defer mb.destroy(probe_font)
 	font := mb.create_font(mb.DEFAULT_FONT_BYTES, 14 * f32(size.y) / 240, 1)
@@ -136,11 +148,12 @@ main :: proc() {
 
 		mb.camera_start(camera)
 		for probe in probes[1:] do mb.render_rectangle({probe.center.x, probe.center.y, -1}, {PANEL, PANEL}, BLACK)
-		mb.render_rectangle({-100, 45, 0}, {PANEL * 0.6, PANEL * 0.6}, GREY)
-		mb.render_line({0, 45 - PANEL * 0.3, 0}, {0, 45 + PANEL * 0.3, 0}, 8, GREY)
-		mb.render_text(probe_font, "I", {92, 30, 0}, GREY)
-		mb.render_mesh(vertex_mesh, linalg.matrix4_translate_f32({-100, -55, 0}))
-		mb.render_model_at(model, {0, -55, 0})
+		mb.render_rectangle({-150, 45, 0}, {PANEL * 0.6, PANEL * 0.6}, GREY)
+		mb.render_line({-50, 45 - PANEL * 0.3, 0}, {-50, 45 + PANEL * 0.3, 0}, 8, GREY)
+		mb.render_text(probe_font, "I", {42, 30, 0}, GREY)
+		mb.render_mesh(vertex_mesh, linalg.matrix4_translate_f32({-150, -55, 0}))
+		mb.render_model_at(model, {-50, -55, 0})
+		if grey_model_ok do mb.render_model_at(grey_model, {50, -55, 0})
 		mb.camera_end()
 
 		mb.screen_start()

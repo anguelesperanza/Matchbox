@@ -12,7 +12,7 @@ package matchbox
 	Shared and free of file I/O, so the PC's tests check that what is written reads back.
 
 	Layout, little-endian, as every Matchbox target is, so values are copied as they are:
-		"MBM1", u32 version (3)
+		"MBM1", u32 version (4)
 		u32 part count, u32 image count
 		[3]f32 bounds_min, [3]f32 bounds_max
 		per image: u16 name length, the name (an image asset name, e.g. "models/crate_0.png"),
@@ -32,11 +32,14 @@ package matchbox
 	Images are names, not bytes: the build writes each beside the model as its own image, so
 	each target's usual image path converts it (tritex for the 3DS) and load_texture reads it.
 
-	Version 3 (G6) adds the skeleton and clips and the skinned part, which carries a joint map so the
+	Version 4 stores the part colour and the vertex colours as sRGB, the API's colours, where glTF and
+	versions 1 to 3 hold them linear: the build encodes them once (write_model_file) so the handhelds,
+	which write colours out as they are, show a glTF colour as the PC does without a pow per vertex at
+	load. Version 3 (G6) adds the skeleton and clips and the skinned part, which carries a joint map so the
 	loader's split into at most a target's joint limit survives into the file (the 3DS file is cut
 	for 22, the Vita's for 64: tools/modelpack takes the limit). Version 2 (G2 L4-2) stores each vertex whole with its normal, as create_lit_mesh uploads it,
 	where version 1 kept the normals in a run of their own after the vertices; and the
-	material. Version 1 is refused rather than read: the build makes every .mbm from its glTF
+	material. Versions 1 to 3 are refused rather than read: the build makes every .mbm from its glTF
 	each time, so an old one only means a stale build
 */
 
@@ -47,7 +50,7 @@ Model_Data_Part :: struct {
 	vertices:[]Lit_Vertex,
 	indices:[]u16,
 	material:Material,
-	color:[4]f32, // the material's base colour factor
+	color:[4]f32, // the material's base colour factor: linear from glTF, sRGB from a .mbm (version 4), as are the vertices' colours
 	image:int, // index into the model's images, or -1 for no texture
 	blend:Blend_Mode,
 	alpha_cutoff:f32,
@@ -101,7 +104,7 @@ destroy_model_data_leftovers :: proc(data:Model_Data) {
 
 /*
 	`data` as the bytes of a .mbm, with `image_names` (one per image, in order) standing for its
-	images. The caller deletes the result
+	images. `data`'s colours are glTF's linear ones; the file holds them as sRGB. The caller deletes the result
 */
 write_model_file :: proc(data:Model_Data, image_names:[]string) -> []u8 {
 	assert(len(image_names) == len(data.images) || len(data.images) == 0, "One name per image")
@@ -120,7 +123,8 @@ write_model_file :: proc(data:Model_Data, image_names:[]string) -> []u8 {
 	for part in data.parts {
 		write_value(&out, u32(len(part.skinned_vertices) if len(part.skinned_vertices) > 0 else len(part.vertices)))
 		write_value(&out, u32(len(part.indices)))
-		write_value(&out, part.color)
+		// Encoded here at pack time, not at load: the console then does no pow per vertex, and the version bump refuses an old pack
+		write_value(&out, calculate_srgb_color(part.color))
 		write_value(&out, i32(part.image))
 		write_value(&out, u8(1) if part.blend == .ALPHA else u8(0))
 		write_value(&out, u8(1) if part.cull == .NONE else u8(0))
@@ -135,9 +139,17 @@ write_model_file :: proc(data:Model_Data, image_names:[]string) -> []u8 {
 				write_value(&out, i32(part.mesh_node))
 				write_value(&out, u32(len(part.joint_map)))
 				append(&out, ..mem.slice_to_bytes(part.joint_map))
-				append(&out, ..mem.slice_to_bytes(part.skinned_vertices))
+				for vertex in part.skinned_vertices {
+					encoded := vertex
+					encoded.color = calculate_srgb_color(vertex.color)
+					write_value(&out, encoded)
+				}
 		} else {
-				append(&out, ..mem.slice_to_bytes(part.vertices))
+				for vertex in part.vertices {
+					encoded := vertex
+					encoded.color = calculate_srgb_color(vertex.color)
+					write_value(&out, encoded)
+				}
 		}
 		append(&out, ..mem.slice_to_bytes(part.indices))
 		pad_to_four(&out)
@@ -148,7 +160,7 @@ write_model_file :: proc(data:Model_Data, image_names:[]string) -> []u8 {
 
 /*
 	The model a .mbm holds. `ok` is false, with `problem` saying why, for anything that isn't a
-	whole version-2 file: a model that half-read would draw garbage with no sign why. Every array
+	whole version-4 file: a model that half-read would draw garbage with no sign why. Every array
 	is copied out rather than pointed into `bytes`, which may be freed after, and which on ARM may
 	not be aligned for the floats inside it. Free the result with destroy_model_data
 */
@@ -223,7 +235,7 @@ read_model_file :: proc(bytes:[]u8) -> (data:Model_Data, ok:bool, problem:string
 */
 @(private = "file")
 get_model_file_version :: proc() -> u32 {
-	return 3
+	return 4
 }
 
 @(private = "file")

@@ -8,6 +8,7 @@ package level
 	from its entities' world matrices, so call `update_level` first.
 */
 
+import "core:math"
 import "core:math/linalg"
 
 import mb ".."
@@ -22,7 +23,8 @@ MISSING_MODEL_COLOR :: [4]f32{1, 0.25, 0.25, 1}
 	points, and for an area light its +X as the width. Scale is ignored -- a
 	light under a scaled parent is not brighter or larger for it (plan 5.11).
 
-	`intensity` multiplies the colour's red, green and blue; alpha is kept.
+	`intensity` multiplies the colour's red, green and blue as light, in linear
+	space on PC; alpha is kept.
 */
 get_entity_light :: proc(entity: Entity) -> (light: mb.Light, ok: bool) {
 	component := entity.light.? or_return
@@ -30,8 +32,7 @@ get_entity_light :: proc(entity: Entity) -> (light: mb.Light, ok: bool) {
 	world   := transform_from_matrix(entity.world)
 	forward := linalg.normalize(linalg.quaternion128_mul_vector3(world.rotation, [3]f32{0, 0, -1}))
 
-	i := component.intensity
-	color := [4]f32{component.color.r * i, component.color.g * i, component.color.b * i, component.color.a}
+	color := calculate_scaled_light_color(component.color, component.intensity)
 
 	switch component.kind {
 	case .DIRECTIONAL:
@@ -50,6 +51,34 @@ get_entity_light :: proc(entity: Entity) -> (light: mb.Light, ok: bool) {
 
 	light.casts_shadow = component.casts_shadow // Matchbox lets one sun or spot throw it (Light.casts_shadow); the rest are read and left
 	return light, true
+}
+
+/*
+	calculate_scaled_light_color is `color` brightened by `intensity`, in the form `mb.Light` takes. PC decodes a light's
+	colour from sRGB when the lights are set, so the colour times the intensity would come out as decode(c * i) rather
+	than decode(c) * i -- intensity 2 on a 0.5 grey would be 4.8 times the light, not 2. So on PC the colour is decoded,
+	scaled and encoded again, and Matchbox's decode gives back exactly decode(c) * i. The handhelds write the colour
+	straight out, so c * i is right there and is what they did before.
+
+	An `intensity` on `mb.Light` would say this without the round trip, and is a public API change, so not made here.
+	The curve is a copy of Matchbox's private calculate_linear_color / calculate_srgb_color: neither is reachable from
+	this package, and must stay in step with them. Neither clamps, so a channel above 1 survives the round trip.
+*/
+@(private)
+calculate_scaled_light_color :: proc(color: [4]f32, intensity: f32) -> [4]f32 {
+	when ODIN_OS == .Windows {
+		decode :: proc(value: f32) -> f32 {
+			if value <= 0.04045 do return value / 12.92
+			return math.pow((value + 0.055) / 1.055, 2.4)
+		}
+		encode :: proc(value: f32) -> f32 {
+			if value <= 0.0031308 do return value * 12.92
+			return 1.055 * math.pow(value, 1 / 2.4) - 0.055
+		}
+		return {encode(decode(color.r) * intensity), encode(decode(color.g) * intensity), encode(decode(color.b) * intensity), color.a}
+	} else {
+		return {color.r * intensity, color.g * intensity, color.b * intensity, color.a}
+	}
 }
 
 /*

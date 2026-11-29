@@ -26,19 +26,65 @@ a_model_file_reads_back_what_was_written :: proc(t:^testing.T) {
 	if testing.expect_value(t, len(copy.parts), len(original.parts)) == false do return
 	for part, index in original.parts {
 		read := copy.parts[index]
-		testing.expect_value(t, read.color, part.color)
+		testing.expect_value(t, read.color, calculate_srgb_color(part.color)) // the file holds sRGB (version 4)
 		testing.expect_value(t, read.image, part.image)
 		testing.expect_value(t, read.blend, part.blend)
 		testing.expect_value(t, read.cull, part.cull)
 		testing.expect_value(t, read.alpha_cutoff, part.alpha_cutoff)
 		testing.expect_value(t, read.material, part.material)
 		if testing.expect_value(t, len(read.vertices), len(part.vertices)) {
-			for vertex, v in part.vertices do testing.expect_value(t, read.vertices[v], vertex)
+			for vertex, v in part.vertices {
+				encoded := vertex
+				encoded.color = calculate_srgb_color(vertex.color)
+				testing.expect_value(t, read.vertices[v], encoded)
+			}
 		}
 		if testing.expect_value(t, len(read.indices), len(part.indices)) {
 			for value, i in part.indices do testing.expect_value(t, read.indices[i], value)
 		}
 	}
+	free_all(context.temp_allocator)
+}
+
+/*
+	glTF's linear colours reach the .mbm as sRGB, part colour and vertex colours, plain and skinned, so the handhelds,
+	which write colours out as they are, show a linear 0.5 as 188 the way PC does; alpha is coverage and is left
+*/
+@(test)
+a_model_file_holds_gltf_linear_colours_as_srgb :: proc(t:^testing.T) {
+	half := [4]f32{0.5, 0.5, 0.5, 0.5}
+	plain_vertices := []Lit_Vertex{{vertex = {color = half}}, {vertex = {color = half}}, {vertex = {color = half}}}
+	skinned_vertices := []Skinned_Vertex{{lit = {vertex = {color = half}}}, {lit = {vertex = {color = half}}}, {lit = {vertex = {color = half}}}}
+	indices := []u16{0, 1, 2}
+	data:Model_Data
+	defer delete(data.parts)
+	append(&data.parts, Model_Data_Part{vertices = plain_vertices, indices = indices, color = half, image = -1})
+	append(&data.parts, Model_Data_Part{skinned_vertices = skinned_vertices, indices = indices, color = half, image = -1, joint_map = []u32{0}})
+
+	bytes := write_model_file(data, nil)
+	defer delete(bytes)
+	read, ok, problem := read_model_file(bytes)
+	defer destroy_model_data(read)
+	if testing.expectf(t, ok, "did not read back: %s", problem) == false do return
+
+	// The sRGB curve at 0.5 from the standard's formula, not from calculate_srgb_color: 1.055 * 0.5^(1/2.4) - 0.055
+	encoded:f32 = 0.735356983
+	check :: proc(t:^testing.T, color:[4]f32, encoded:f32, what:string) {
+		for channel in 0 ..< 3 do testing.expectf(t, abs(color[channel] - encoded) < 1e-5, "%s channel %d is %v, not %v", what, channel, color[channel], encoded)
+		testing.expectf(t, color.a == 0.5, "%s alpha is %v, not left at 0.5", what, color.a)
+		testing.expectf(t, int(color.r * 255 + 0.5) == 188, "%s reads %d, not 188", what, int(color.r * 255 + 0.5))
+	}
+	if testing.expect_value(t, len(read.parts), 2) == false do return
+	check(t, read.parts[0].color, encoded, "plain part colour")
+	check(t, read.parts[1].color, encoded, "skinned part colour")
+	testing.expect_value(t, len(read.parts[0].vertices), 3)
+	testing.expect_value(t, len(read.parts[1].skinned_vertices), 3)
+	for vertex in read.parts[0].vertices do check(t, vertex.color, encoded, "plain vertex colour")
+	for vertex in read.parts[1].skinned_vertices do check(t, vertex.color, encoded, "skinned vertex colour")
+	// Written without changing `data`: what the PC loads from glTF stays linear
+	testing.expect_value(t, data.parts[0].color, half)
+	testing.expect_value(t, plain_vertices[0].color, half)
+	testing.expect_value(t, skinned_vertices[0].color, half)
 	free_all(context.temp_allocator)
 }
 
@@ -96,7 +142,11 @@ a_skinned_model_file_reads_back_its_skeleton_clips_and_parts :: proc(t:^testing.
 			testing.expect_value(t, read.mesh_node, part.mesh_node)
 			testing.expect_value(t, len(read.joint_map), len(part.joint_map))
 			if testing.expect_value(t, len(read.skinned_vertices), len(part.skinned_vertices)) {
-				for vertex, v in part.skinned_vertices do testing.expect_value(t, read.skinned_vertices[v], vertex)
+				for vertex, v in part.skinned_vertices {
+					encoded := vertex
+					encoded.color = calculate_srgb_color(vertex.color)
+					testing.expect_value(t, read.skinned_vertices[v], encoded)
+				}
 			}
 		}
 

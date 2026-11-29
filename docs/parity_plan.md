@@ -65,6 +65,18 @@ The options:
 
 **Decided 2026-11-28: (a).**
 
+**Decided 2026-11-29, what (a) means for colours that come from files:**
+- **Stargate levels: read as sRGB, the same as the API.** PC then matches the handhelds.
+  - The fields are `Level_Settings.background`, `Sky_Settings.tint`, `Model_Component.tint`, `Light_Component.color`,
+    `Level_Ambient.color` and `.ground_color`, `Level_Fog.color`, and `Shape_Component.color`.
+  - Existing levels look darker on PC than before. Nothing is migrated.
+- **glTF colours: the handhelds encode them to sRGB to match PC.** glTF stores its colours as linear; PC encodes them
+  so the draw-time decode gives them back. In progress (another agent, 2026-11-29).
+- **A light's `intensity` is applied in linear space.** `level` used to multiply it into the colour before PC decoded
+  it, which gave decode(c·i) instead of decode(c)·i. Fixed 2026-11-29 in `level/draw.odin`
+  (`calculate_scaled_light_color`): PC decodes, scales and encodes again; the handhelds keep c·i, as before.
+  `mb.Light` has no intensity of its own, and adding one is a public API change, so it was not made.
+
 **P-D4. Text.**
 - The handhelds ignore the TTF passed to `create_font` and use the console's system font (decided 2026-11-22).
 - So `calculate_text_size`, `wrap_text` and every layout built on them give different numbers on each target.
@@ -184,12 +196,17 @@ Hardware builds follow the existing rules: a unique file name and title for each
 - Done when: `render_grid` draws in both emulators as one draw call, measured by a draw counter rather than read off a
   screenshot.
 
-### P4. One colour space (after P-D3)
+### P4. One colour space (after P-D3) -- done (`9365ff7`)
 - **If (a):** the PC backend converts every colour the game passes from sRGB to linear: the clear colour, tints,
   vertex colours, light colours, ambient and fog.
 - **Test:** a 0.5 grey clear and a 0.5 tinted white rectangle read 128 on all three (`read_window_pixels` on PC,
   `render-check` probes on the 3DS and the Vita).
 - **The lit scene needs a second look on PC:** lights were tuned by eye in gamma space and will look different.
+- **Measured (2026-11-29):**
+  - A 0.5 grey reads 128 on PC and in Azahar, and 127 in Vita3K.
+  - The model-check lit scene on PC went from 152 to 94 average brightness. It was not retuned; the user judges the
+    look.
+- **Follow-ups:** level files and glTF colours, and the light intensity fix, are under P-D3 (decided 2026-11-29).
 
 ### P5. Fog and the rest of the lighting finish on the handhelds
 - **Vita:** fog, hemisphere ambient and exposure go into `mesh.mbs` for the Vita, as on PC (`light_finish`).

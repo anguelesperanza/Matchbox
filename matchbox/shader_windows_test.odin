@@ -296,7 +296,7 @@ the_psx_picture_filter_dithers_reduces_colour_and_draws_scanlines :: proc(t: ^te
 	source := create_render_target({width = SIZE, height = SIZE})
 	defer destroy_render_target(&source)
 	grey := math.pow(f32(0.502), 2.2) // 0.502 as the screen shows it; the filter works in display space
-	render_target_start(&source, [4]f32{grey, grey, grey, 1})
+	render_target_start(&source, calculate_srgb_color({grey, grey, grey, 1})) // a clear colour is sRGB since P4, so the linear grey is encoded to reach the target unchanged
 	render_target_end()
 
 	destination := create_render_target({width = SIZE, height = SIZE})

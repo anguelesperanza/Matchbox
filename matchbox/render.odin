@@ -68,8 +68,15 @@ render_mesh :: proc(
 	rather than not at all. Sprites and shapes aren't lit and leave it
 */
 @(private)
-queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current) {
+queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}) {
 	ensure(mbi.camera_active == true, "Drawing must happen between camera_start and camera_end")
+
+	// Decoded apart and then multiplied, since decoding a product of two sRGB colours is not the product of their decodes
+	when ODIN_OS == .Windows {
+		tint := calculate_linear_color(tint) * calculate_linear_color(part_color)
+	} else {
+		tint := tint * part_color
+	}
 
 	item := Render_Item{mesh = mesh, model = model, tint = tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
 	item.blend = blend

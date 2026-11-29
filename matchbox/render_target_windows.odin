@@ -107,7 +107,7 @@ bind_render_target :: proc(target:^Render_Target, clear_color:Maybe([4]f32)) {
 	set_scissor({}, false, {i32(target.width), i32(target.height)})
 
 	if color, ok := clear_color.?; ok {
-		color := color
+		color := calculate_linear_color(color) // an API colour is sRGB and the _SRGB view encodes the clear, as clear_background's
 		mbi.device_context->ClearRenderTargetView(target.color_view, &color)
 		if target.depth_view != nil do mbi.device_context->ClearDepthStencilView(target.depth_view, {.DEPTH}, 1.0, 0)
 	}

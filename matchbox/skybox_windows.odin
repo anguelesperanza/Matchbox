@@ -213,7 +213,7 @@ draw_pending_skybox :: proc() {
 	// An orthographic camera has no angle (its size is in world units), so it is given a perspective one: a sky with no
 	// perspective is a single flat colour, which is never what was wanted
 	fov_y := mbi.camera_fov_y if mbi.camera_fov_y > 0 else 70
-	constants := Skybox_Constants{rays = calculate_skybox_rays(mbi.view, fov_y, calculate_window_aspect()), tint = sky.tint}
+	constants := Skybox_Constants{rays = calculate_skybox_rays(mbi.view, fov_y, calculate_window_aspect()), tint = calculate_linear_color(sky.tint)} // the tint multiplies a sample already decoded to linear, so it is decoded too
 	update_buffer(state.constants, &constants, size_of(Skybox_Constants))
 
 	// No culling: the triangle is generated, and winding is not worth getting right for something drawn once

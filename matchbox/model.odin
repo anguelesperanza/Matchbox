@@ -96,7 +96,7 @@ Model_Part :: struct {
 	mesh:Mesh, // a lit mesh (create_lit_mesh)
 	material:Material,
 	texture:Texture, // zero for an untextured part, which draws in `color` alone
-	color:[4]f32, // multiplied with the texture and the tint: a glTF material's base colour factor
+	color:[4]f32, // multiplied with the texture and the tint: a glTF material's base colour factor, sRGB like every API colour (PC encodes glTF's linear one on load)
 	blend:Blend_Mode, // .ALPHA for a glTF material whose alpha mode is BLEND
 	alpha_cutoff:f32, // a glTF MASK material's cutoff; 0 keeps every pixel
 	cull:Cull_Mode, // .NONE for a double-sided glTF material
@@ -163,10 +163,9 @@ render_model :: proc {
 render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}) {
 	model_matrix := calculate_transform_matrix(transform)
 	for part in model.parts {
-		color := part.color * tint
 		blend := part.blend
-		if color.a < 1 do blend = .ALPHA
-		queue_render(part.mesh, model_matrix, color, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material)
+		if part.color.a * tint.a < 1 do blend = .ALPHA
+		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color)
 	}
 }
 
@@ -180,15 +179,14 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 render_model_animated :: proc(model:Model, animator:Animator, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}) {
 	model_matrix := calculate_transform_matrix(transform)
 	for part, index in model.parts {
-		color := part.color * tint
 		blend := part.blend
-		if color.a < 1 do blend = .ALPHA
+		if part.color.a * tint.a < 1 do blend = .ALPHA
 
 		joint_offset, joint_count := 0, 0
 		if part.mesh.skinned && index < len(animator.pose.palettes) {
 			joint_offset, joint_count = push_skin_palette(animator.pose.palettes[index])
 		}
-		queue_render(part.mesh, model_matrix, color, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count)
+		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color)
 	}
 }
 
@@ -252,13 +250,25 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 			alpha_cutoff = part.alpha_cutoff,
 			cull = part.cull,
 		}
+		when ODIN_OS == .Windows {
+			// glTF gives the base colour factor and COLOR_0 as linear: the part colour is a public field a game may set, so it is stored as the API's sRGB, and the vertices skip the decode a game's go through
+			model.parts[index].color = calculate_srgb_color(part.color)
+			if len(part.skinned_vertices) > 0 {
+				model.parts[index].mesh = create_skinned_mesh_from_linear(part.skinned_vertices, part.indices)
+			} else {
+				model.parts[index].mesh = create_lit_mesh_from_linear(part.vertices, part.indices)
+			}
+		} else {
+			if len(part.skinned_vertices) > 0 {
+				model.parts[index].mesh = create_skinned_mesh(part.skinned_vertices, part.indices)
+			} else {
+				model.parts[index].mesh = create_lit_mesh(part.vertices, part.indices)
+			}
+		}
 		if len(part.skinned_vertices) > 0 {
-			model.parts[index].mesh = create_skinned_mesh(part.skinned_vertices, part.indices)
 			model.parts[index].skin = part.skin
 			model.parts[index].mesh_node = part.mesh_node
 			model.parts[index].joint_map = part.joint_map
-		} else {
-			model.parts[index].mesh = create_lit_mesh(part.vertices, part.indices)
 		}
 		if part.image >= 0 && part.image < len(textures) do model.parts[index].texture = textures[part.image]
 	}

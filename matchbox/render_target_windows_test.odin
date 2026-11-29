@@ -5,7 +5,7 @@ package matchbox
 /*
 	Render targets drawn on a real D3D11 device (the software one, WARP) and read back pixel by pixel.
 	The expected colours are chosen so the maths is by hand: channels are 0 or 1 (which sRGB leaves alone), and the
-	one grey is checked against the sRGB curve worked out separately (0.5 linear is 188/255)
+	one grey is checked against the sRGB curve worked out separately (an API colour of 0.5 is sRGB since P4, and reads 127 or 128)
 */
 
 import "core:math"
@@ -138,7 +138,7 @@ upscaling_by_two_repeats_every_pixel_and_a_grey_survives_the_round_trip :: proc(
 	render_target_start(&small, [4]f32{0, 0, 0, 1})
 	camera_start(create_screen_camera(4)) // one unit a pixel; a screen camera, since this target has no depth
 	render_rectangle({-2, 1, 0}, {4, 2}, {1, 0, 0, 1}) // top left quarter
-	render_rectangle({2, 1, 0}, {4, 2}, {0.5, 0.5, 0.5, 1}) // top right quarter: mid grey (linear 0.5)
+	render_rectangle({2, 1, 0}, {4, 2}, {0.5, 0.5, 0.5, 1}) // top right quarter: mid grey, sRGB 0.5 like every API colour
 	render_rectangle({-3, -1, 0}, {2, 2}, {0, 0, 1, 1}) // bottom left, the first two columns
 	camera_end()
 	render_target_end()
@@ -161,10 +161,10 @@ upscaling_by_two_repeats_every_pixel_and_a_grey_survives_the_round_trip :: proc(
 	testing.expect_value(t, pixel_at(source, 8, 0, 3), [4]u8{0, 0, 255, 255})
 	testing.expect_value(t, pixel_at(source, 8, 7, 3), [4]u8{0, 0, 0, 255}) // untouched: the clear colour
 
-	// 0.5 linear is 188 in sRGB (0.5^(1/2.4) * 1.055 - 0.055 = 0.7354 -> 187.5). It went in once and came out once:
-	// a target that did not decode on the way back would give 0.7354 encoded again, 225
+	// sRGB 0.5 is decoded to 0.214 and encoded back to 127.5. It went in once and came out once:
+	// a target that did not decode on the way back would give 0.5 encoded again, 188
 	grey := pixel_at(result, 16, 12, 2)
-	testing.expect(t, int(grey.r) >= 187 && int(grey.r) <= 189, "the grey's red")
+	testing.expect(t, int(grey.r) >= 127 && int(grey.r) <= 128, "the grey's red")
 	testing.expect_value(t, grey.r, grey.g)
 	testing.expect_value(t, grey.g, grey.b)
 	testing.expect_value(t, grey, pixel_at(source, 8, 6, 1))
@@ -422,20 +422,20 @@ a_lit_model_gets_the_scenes_exposure_tonemap_fog_and_hemisphere :: proc(t:^testi
 	saved_lighting := mbi.lighting
 	defer mbi.lighting = saved_lighting
 
-	// Linear colour is encoded to sRGB on the way into the target: 0.5 is 188, 0.75 is 224, 1 is 255
+	// The ambient is an sRGB colour decoded to linear (P4), and the target encodes it back: 0.5 is 127.5, which the hardware rounds to 127
 	half := Lighting_Settings{enabled = true, ambient = {0.5, 0.5, 0.5, 1}}
-	testing.expect_value(t, read_lit_plane(t, half), [4]u8{188, 188, 188, 255})
+	testing.expect_value(t, read_lit_plane(t, half), [4]u8{127, 127, 127, 255})
 
-	// exposure 2 turns that half into a whole; 0.5 stays what it was when exposure is left at its zero
+	// exposure 2 doubles the linear light, 0.214 to 0.428, which is 175 once encoded; 0.5 stays what it was when exposure is left at its zero
 	doubled := half
 	doubled.exposure = 2
-	testing.expect_value(t, read_lit_plane(t, doubled), [4]u8{255, 255, 255, 255})
+	testing.expect_value(t, read_lit_plane(t, doubled), [4]u8{175, 175, 175, 255})
 
-	// an ambient of 3 is clamped to 1 with no tonemap, and brought to 3 / 4 by Reinhard (0.75 in linear light is 225 once sRGB-encoded)
+	// an ambient of 3 decodes to 12.83 linear: clamped to 1 with no tonemap, and brought to 12.83 / 13.83 = 0.928 by Reinhard, 247 once encoded
 	bright := Lighting_Settings{enabled = true, ambient = {3, 3, 3, 1}}
 	testing.expect_value(t, read_lit_plane(t, bright), [4]u8{255, 255, 255, 255})
 	bright.tonemap = .REINHARD
-	testing.expect_value(t, read_lit_plane(t, bright), [4]u8{225, 225, 225, 255})
+	testing.expect_value(t, read_lit_plane(t, bright), [4]u8{247, 247, 247, 255})
 
 	// fog that is complete at once replaces the surface with its own colour
 	fogged := half
@@ -586,4 +586,105 @@ a_caster_shadows_the_floor_under_a_spot :: proc(t:^testing.T) {
 	testing.expect_value(t, draw(&target, floor, caster, true).x, 0)
 	// The floor's middle is on the torch's axis, 4.2 away: bright enough that "lit" is not a rounding of black
 	testing.expectf(t, draw(&target, floor, caster, false).x > 40, "nothing casting: %v", draw(&target, floor, caster, false).x)
+}
+
+// P4: every way a game gives a colour reads back as the sRGB number it wrote, as on the handhelds; before P4 a 0.5 read 188
+@(test)
+a_half_grey_given_any_way_reads_back_as_128 :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+
+	grey := [4]f32{0.5, 0.5, 0.5, 1}
+	font := create_font(DEFAULT_FONT_BYTES, 32, 1)
+	defer destroy_texture(font.texture)
+	quad, quad_indices := create_quad_geometry(24, grey, context.temp_allocator)
+	vertex_mesh := create_mesh(quad, quad_indices)
+	defer destroy_mesh(vertex_mesh)
+	white, white_indices := create_quad_geometry(24, allocator = context.temp_allocator)
+	lit := make([]Lit_Vertex, len(white), context.temp_allocator)
+	for vertex, index in white do lit[index] = {vertex = vertex, normal = {0, 0, 1}}
+	model := create_model_from_mesh(lit, white_indices)
+	defer destroy_model(model)
+	model.parts[0].color = grey
+
+	cleared := create_render_target({width = 4, height = 4})
+	defer destroy_render_target(&cleared)
+	render_target_start(&cleared, grey)
+	render_target_end()
+	clear_pixel := pixel_at(read_target(cleared), 4, 2, 2)
+	testing.expectf(t, abs(int(clear_pixel.r) - 128) <= 1 && clear_pixel.r == clear_pixel.b, "clear: got %v, want 128", clear_pixel)
+
+	// Over black, six columns 32 pixels wide, one unit a pixel: nothing, a rectangle, a thick line, text, vertex colours and an unlit part colour
+	target := create_render_target({width = 192, height = 32})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_camera_2d(32))
+	render_rectangle({-48, 0, 0}, {24, 24}, grey)
+	render_line({-16, -12, 0}, {-16, 12, 0}, 12, grey)
+	render_text(font, "I", {4, -12, 0}, grey)
+	render_mesh(vertex_mesh, calculate_model_matrix({48, 0, 0}, linalg.QUATERNIONF32_IDENTITY, {1, 1, 1}))
+	render_model_at(model, {80, 0, 0})
+	camera_end()
+	render_target_end()
+
+	pixels := read_target(target)
+	names := [6]string{"nothing", "rectangle", "line", "text", "vertex colour", "part colour"}
+	for name, column in names {
+		// The brightest pixel in the column, so the text's full-coverage middle is read rather than its soft edge
+		brightest:[4]u8
+		for y in 4 ..< 28 {
+			for x in column * 32 + 4 ..< column * 32 + 28 {
+				pixel := pixel_at(pixels, 192, x, y)
+				if pixel.r > brightest.r do brightest = pixel
+			}
+		}
+		want := 0 if column == 0 else 128
+		testing.expectf(t, abs(int(brightest.r) - want) <= 1 && brightest.r == brightest.g && brightest.g == brightest.b, "%s: got %v, want %d", name, brightest, want)
+	}
+}
+
+// glTF's base colour factor and COLOR_0 are linear by its spec, so a loaded 0.5 stays linear on PC and reads 188, not 128
+@(test)
+a_gltf_colour_stays_linear_through_the_srgb_api :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+
+	half := [4]f32{0.5, 0.5, 0.5, 1}
+	white, indices := create_quad_geometry(24, allocator = context.temp_allocator)
+	tinted, _ := create_quad_geometry(24, half, context.temp_allocator)
+	part_colored := make([]Lit_Vertex, len(white), context.temp_allocator)
+	vertex_colored := make([]Lit_Vertex, len(white), context.temp_allocator)
+	for index in 0 ..< len(white) {
+		part_colored[index] = {vertex = white[index], normal = {0, 0, 1}}
+		vertex_colored[index] = {vertex = tinted[index], normal = {0, 0, 1}}
+	}
+	data:Model_Data
+	defer delete(data.parts)
+	append(&data.parts, Model_Data_Part{vertices = part_colored, indices = indices, color = half, image = -1, material = mbi.model_settings.default_material})
+	append(&data.parts, Model_Data_Part{vertices = vertex_colored, indices = indices, color = {1, 1, 1, 1}, image = -1, material = mbi.model_settings.default_material})
+	model := create_model_from_data(data, nil)
+	defer destroy_model(model)
+
+	target := create_render_target({width = 64, height = 32})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_camera_2d(32))
+	part_only := model
+	part_only.parts = model.parts[:1]
+	vertex_only := model
+	vertex_only.parts = model.parts[1:]
+	render_model_at(part_only, {-16, 0, 0})
+	render_model_at(vertex_only, {16, 0, 0})
+	camera_end()
+	render_target_end()
+
+	pixels := read_target(target)
+	for x, index in ([2]int{16, 48}) {
+		pixel := pixel_at(pixels, 64, x, 16)
+		testing.expectf(t, abs(int(pixel.r) - 188) <= 1, "%s: got %v, want 188 (linear 0.5 encoded)", "base colour factor" if index == 0 else "COLOR_0", pixel)
+	}
 }

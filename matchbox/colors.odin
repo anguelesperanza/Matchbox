@@ -1,5 +1,7 @@
 package matchbox
 
+import "core:math"
+
 
 /*
 	colors
@@ -25,3 +27,23 @@ ORANGE          :: [4]f32{1.00, 0.63, 0.00, 1}
 LIGHT_GRAY      :: [4]f32{0.78, 0.78, 0.78, 1}
 PURPLE          :: [4]f32{0.78, 0.48, 1.00, 1}
 SKY_BLUE        :: [4]f32{0.40, 0.75, 1.00, 1}
+
+// API colours are sRGB (P-D3 (a)) and PC lights in linear, so it decodes them with the exact piecewise sRGB curve, not a 2.2 power; alpha is coverage and stays
+@(private)
+calculate_linear_color :: proc(color:[4]f32) -> [4]f32 {
+	decode :: proc(value:f32) -> f32 {
+		if value <= 0.04045 do return value / 12.92
+		return math.pow((value + 0.055) / 1.055, 2.4)
+	}
+	return {decode(color.r), decode(color.g), decode(color.b), color.a}
+}
+
+// The inverse, for a colour a file gives as linear (glTF's), so the one decode at draw time gives it back unchanged
+@(private)
+calculate_srgb_color :: proc(color:[4]f32) -> [4]f32 {
+	encode :: proc(value:f32) -> f32 {
+		if value <= 0.0031308 do return value * 12.92
+		return 1.055 * math.pow(value, 1 / 2.4) - 0.055
+	}
+	return {encode(color.r), encode(color.g), encode(color.b), color.a}
+}

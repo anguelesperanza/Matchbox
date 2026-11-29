@@ -20,7 +20,7 @@ lights_reach_the_block_towards_the_light_in_eye_space :: proc(t:^testing.T) {
 	// Looking down -Z from z = 5: eye space is world space moved, so only the reversal shows,
 	// and the 5 units of translation must not leak into a direction
 	front := calculate_lights_block(lighting, calculate_camera_view_matrix({position = {0, 0, 5}, target = {0, 0, 0}, up = {0, 1, 0}}))
-	testing.expect_value(t, front.ambient, [4]f32{0.1, 0.2, 0.3, 1})
+	testing.expect_value(t, front.ambient, calculate_block_color({0.1, 0.2, 0.3, 1})) // decoded from sRGB on PC (P4), as given on the handhelds
 	testing.expect_value(t, front.count, 2)
 	testing.expect_value(t, front.direction[0], [4]f32{0, 1, 0, 0}) // unit length: the engine normalizes so the shaders needn't
 	testing.expect_value(t, front.direction[1], [4]f32{0, 0, -1, 0})
@@ -82,9 +82,9 @@ scene_settings_reach_the_block :: proc(t:^testing.T) {
 		tonemap = .AGX,
 	}}
 	block := calculate_lights_block(lighting, view)
-	testing.expect_value(t, block.ground, [4]f32{0.1, 0.2, 0.3, 1})
+	testing.expect_value(t, block.ground, calculate_linear_color({0.1, 0.2, 0.3, 1})) // PC's lighting is linear, so the sRGB colours are decoded (P4)
 	testing.expect_value(t, block.up, [4]f32{0, 1, 0, 1}) // looking along -Z, the world's up is the eye's up
-	testing.expect_value(t, block.fog_color, [4]f32{0.5, 0.6, 0.7, 1})
+	testing.expect_value(t, block.fog_color, calculate_linear_color({0.5, 0.6, 0.7, 1}))
 	testing.expect_value(t, block.fog_range, [4]f32{10, 1.0 / 40.0, 2, 3})
 
 	// Turned to look along +X, the world's up is still the eye's up, and a sideways look does not move it

@@ -363,16 +363,26 @@ sort_lights_block_by_kind :: proc(block:^Lights_Block) {
 	block^ = sorted
 }
 
+// calculate_block_color is a light colour as this target's lighting maths takes it: PC's is linear, the handhelds' writes its sums straight out (P-D3 (a))
+@(private)
+calculate_block_color :: proc(color:[4]f32) -> [4]f32 {
+	when ODIN_OS == .Windows {
+		return calculate_linear_color(color)
+	} else {
+		return color
+	}
+}
+
 // calculate_lights_block turns the scene's lights into the block a camera's shaders read, in eye space: a direction with w = 0 so the view's translation stays out, a position with w = 1.
 @(private)
 calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> Lights_Block {
 	block:Lights_Block
-	block.ambient = lighting.settings.ambient
+	block.ambient = calculate_block_color(lighting.settings.ambient)
 	block.count = i32(lighting.light_count)
 	for slot in 0 ..< lighting.light_count {
 		light := lighting.lights[slot]
-		block.diffuse[slot] = light.diffuse
-		block.specular[slot] = light.specular
+		block.diffuse[slot] = calculate_block_color(light.diffuse)
+		block.specular[slot] = calculate_block_color(light.specular)
 		// The handhelds' lighting has no area lights: the point light at the centre is the nearest it can do
 		effective := light.kind
 		when ODIN_OS != .Windows {
@@ -409,10 +419,11 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 	}
 	when ODIN_OS == .Windows {
 		settings := lighting.settings
-		block.ground = settings.ambient_ground
+		block.ground = calculate_linear_color(settings.ambient_ground)
 		up := view * [4]f32{0, 1, 0, 0}
 		block.up = {up.x, up.y, up.z, 1 if settings.hemisphere else 0}
-		block.fog_color = {settings.fog.color.r, settings.fog.color.g, settings.fog.color.b, 1 if settings.fog.enabled else 0}
+		fog_color := calculate_linear_color(settings.fog.color) // fog is mixed in linear before the swapchain encodes, like every other colour
+		block.fog_color = {fog_color.r, fog_color.g, fog_color.b, 1 if settings.fog.enabled else 0}
 		block.fog_range = {
 			settings.fog.start,
 			1 / max(settings.fog.end - settings.fog.start, 1e-6),

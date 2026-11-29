@@ -82,7 +82,9 @@ Mesh :: struct {
 
 /*Copies vertices and indices to the GPU. The slices can be freed afterwards*/
 create_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
-	return create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
+	decoded := make([]Vertex, len(vertices), context.temp_allocator)
+	for vertex, index in vertices do decoded[index] = {position = vertex.position, uv = vertex.uv, color = calculate_linear_color(vertex.color)}
+	return create_mesh_from_bytes(mem.slice_to_bytes(decoded), len(decoded), indices)
 }
 
 /*Copies two or more vertices and their indices to the GPU as a line list, each pair of indices one line*/
@@ -94,13 +96,35 @@ create_line_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
 
 /*Copies vertices with normals and indices to the GPU, for a model part. The slices can be freed afterwards*/
 create_lit_mesh :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh) {
+	decoded := make([]Lit_Vertex, len(vertices), context.temp_allocator)
+	for vertex, index in vertices {
+		decoded[index] = vertex
+		decoded[index].color = calculate_linear_color(vertex.color)
+	}
+	return create_lit_mesh_from_linear(decoded, indices)
+}
+
+/*Copies skinned vertices and indices to the GPU, for a skinned model part. The slices can be freed afterwards*/
+create_skinned_mesh :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
+	decoded := make([]Skinned_Vertex, len(vertices), context.temp_allocator)
+	for vertex, index in vertices {
+		decoded[index] = vertex
+		decoded[index].color = calculate_linear_color(vertex.color)
+	}
+	return create_skinned_mesh_from_linear(decoded, indices)
+}
+
+// create_lit_mesh without the sRGB decode, for glTF's vertex colours, which the spec makes linear already
+@(private)
+create_lit_mesh_from_linear :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh) {
 	mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
 	mesh.lit = true
 	return
 }
 
-/*Copies skinned vertices and indices to the GPU, for a skinned model part. The slices can be freed afterwards*/
-create_skinned_mesh :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
+// create_skinned_mesh without the sRGB decode, as create_lit_mesh_from_linear
+@(private)
+create_skinned_mesh_from_linear :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
 	mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
 	mesh.lit = true
 	mesh.skinned = true
@@ -516,7 +540,7 @@ set_window_samples :: proc(samples:i32) -> i32 {
 
 /*Fills the whole window with `color`*/
 clear_background :: proc(color:[4]f32) {
-	color := color
+	color := calculate_linear_color(color) // the sRGB view encodes a clear as it does a draw, so it too wants linear
 	view := mbi.framebuffer_view
 	if mbi.render_target_state.is_active do view = mbi.render_target_state.active.color_view
 	mbi.device_context->ClearRenderTargetView(view, &color)

@@ -231,6 +231,7 @@ scene_uniforms :: proc(scene: Scene) -> (frame, render, lights: []f32) {
 	for slot in 0 ..< 8 do vector_numbers(&lights_list, scene.specular[slot])
 	for slot in 0 ..< 8 do vector_numbers(&lights_list, scene.place[slot])
 	for slot in 0 ..< 8 do vector_numbers(&lights_list, scene.cone[slot])
+	for _ in 0 ..< 3 do vector_numbers(&lights_list, {}) // ground, up and fog_range: a flat ambient and no tonemap, which the 3DS's program never reads
 	return frame_list[:], render_list[:], lights_list[:]
 }
 

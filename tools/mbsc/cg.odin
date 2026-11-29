@@ -593,6 +593,10 @@ write_light_uniforms :: proc(builder: ^strings.Builder) {
 	// Where each kind's run ends in the sorted lights, and the total: suns, then bulbs, then the whole. A float, not
 	// an int: the runtime sets uniforms as floats (CG_LIGHT_FUNCTIONS says why the lights are sorted)
 	fmt.sbprintln(builder, "uniform float3 lights_split;")
+	// The finish's four rows; the shadow rows after them are PC's alone
+	for name in LIGHT_SCENE_NAMES[:4] {
+		fmt.sbprintfln(builder, "uniform float4 %s;", name)
+	}
 }
 
 // write_light_functions_for writes the functions the light built-ins call (lighting.odin), and the material
@@ -969,8 +973,8 @@ builtin_call :: proc(h: ^Cg, e: ^IR_Expr, node: IR_Builtin_Call) -> string {
 	case "mod", "round":
 		return fmt.aprintf("%s(%s)", use_math_helper(h, node.name, node.args[0].type, node.args[1].type if len(node.args) > 1 else nil), list(h, node.args))
 	case "light_finish":
-		problem(h, "light_finish is PC only: call it under `when TARGET == .PC`")
-		return "float4(0.0, 0.0, 0.0, 0.0)"
+		h.lights = true
+		return fmt.aprintf("mbs_light_finish(%s)", list(h, node.args))
 	case "light_diffuse", "light_specular":
 		h.lights = true
 		// Both built-ins run one shared pass over the lights (CG_LIGHT_FUNCTIONS), which only holds for one pair of arguments

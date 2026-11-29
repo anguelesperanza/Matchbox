@@ -77,7 +77,7 @@ LIGHT_UNIFORM_NAMES := [?]string{"lights_ambient", "lights_direction", "lights_d
 
 /*
 	LIGHT_SCENE_NAMES are the rows PC's block carries after `lights_count`, for what belongs to the scene rather than
-	to a light (Lighting_Settings in light.odin). The handhelds' blocks do not have them:
+	to a light (Lighting_Settings in light.odin). The Vita has the first four as uniforms, the 3DS none:
 	  - lights_ground: rgb the ground's ambient colour, for a hemisphere
 	  - lights_up: xyz the world's up in eye space, w 1 when the ambient is a hemisphere (the sky is `lights_ambient`)
 	  - lights_fog_color: rgb, w 1 when fog is on
@@ -216,11 +216,9 @@ float mbs_light_shadow(int i, float3 position, float3 n) {
 `)
 }
 
-// The PC's scene finish (see LIGHT_SCENE_NAMES). The tonemap curves are the usual published ones: Reinhard's x / (1 + x), Narkowicz's
-// fit of the ACES curve, and AgX by way of the polynomial fit of its contrast curve that Three.js carries
-@(private = "file")
-write_light_finish :: proc(builder: ^strings.Builder) {
-	fmt.sbprint(builder, `
+// The scene finish's curves (see LIGHT_SCENE_NAMES), the same text in the HLSL and the Cg. The tonemap curves are the usual published ones:
+// Reinhard's x / (1 + x), Narkowicz's fit of the ACES curve, and AgX by way of the polynomial fit of its contrast curve that Three.js carries
+LIGHT_TONEMAP_FUNCTIONS :: `
 // Light sums are clamped to 1 unless a tonemap is on: then they are left bright for the curve to bring down
 float3 mbs_light_limit(float3 sum) {
     return lights_fog_range.w > 0.5 ? max(sum, 0.0) : saturate(sum);
@@ -249,7 +247,13 @@ float3 mbs_tonemap(float3 c, float kind) {
     if (kind > 0.5) return c / (1.0 + c);
     return saturate(c);
 }
+`
 
+// PC's finish, whose colours are linear light already
+@(private = "file")
+write_light_finish :: proc(builder: ^strings.Builder) {
+	fmt.sbprint(builder, LIGHT_TONEMAP_FUNCTIONS)
+	fmt.sbprint(builder, `
 // Exposure, then the curve, then fog, so the fog colour reaches the screen as it was chosen
 float4 mbs_light_finish(float4 color, float3 view) {
     float3 rgb = color.rgb * lights_fog_range.z;
@@ -259,6 +263,21 @@ float4 mbs_light_finish(float4 color, float3 view) {
 }
 `)
 }
+
+// The Vita's finish: its colours are sRGB as written (P-D3 (a)), so the curve and the fog blend run decoded by a 2.2 power, as PC's run in linear; the engine sends the fog colour decoded and the exposure to the 1 / 2.2
+CG_LIGHT_FINISH :: `
+float4 mbs_light_finish(float4 color, float3 view) {
+    float3 rgb = color.rgb * lights_fog_range.z;
+    if (lights_fog_range.w > 0.5 || lights_fog_color.w > 0.5) {
+        float3 light = mbs_tonemap(pow(max(rgb, 0.0), 2.2), lights_fog_range.w);
+        float fog = saturate((length(view) - lights_fog_range.x) * lights_fog_range.y) * lights_fog_color.w;
+        rgb = pow(lerp(light, lights_fog_color.rgb, fog), 1.0 / 2.2);
+    } else {
+        rgb = saturate(rgb);
+    }
+    return float4(rgb, color.a);
+}
+`
 
 
 // CG_LIGHT_FUNCTIONS is the Vita's form of the light functions (the HLSL's are write_light_functions), made for what
@@ -302,6 +321,10 @@ void mbs_light_all(float4 q, float3 view) {
         float3 v = mbs_light_unit(view);
         float3 position = -view;
         mbs_light_diffuse_sum = lights_ambient.rgb;
+        // A hemisphere blends decoded, as PC's does in linear (CG_LIGHT_FINISH says why); the engine sends the ground decoded
+        if (lights_up.w > 0.5) {
+            mbs_light_diffuse_sum = pow(lerp(lights_ground.rgb, pow(lights_ambient.rgb, 2.2), dot(n, lights_up.xyz) * 0.5 + 0.5), 1.0 / 2.2);
+        }
         mbs_light_specular_sum = float3(0.0, 0.0, 0.0);
         int suns = (int)(lights_split.x);
         int points = (int)(lights_split.y);
@@ -324,8 +347,8 @@ void mbs_light_all(float4 q, float3 view) {
             float t = saturate(dot(l, lights_direction[i].xyz) * lights_cone[i].z + lights_cone[i].w);
             mbs_light_add(i, l, mbs_light_fade(squared * inverse) * (t * t * (3.0 - 2.0 * t)), n, v);
         }
-        mbs_light_diffuse_sum = saturate(mbs_light_diffuse_sum);
-        mbs_light_specular_sum = saturate(mbs_light_specular_sum * @RENDER@_specular_strength);
+        mbs_light_diffuse_sum = mbs_light_limit(mbs_light_diffuse_sum);
+        mbs_light_specular_sum = mbs_light_limit(mbs_light_specular_sum * @RENDER@_specular_strength);
         mbs_light_done = 1.0;
     }
 }
@@ -341,9 +364,11 @@ float4 mbs_light_specular(float4 q, float3 view) {
 }
 `
 
-// write_light_functions_cg writes the Vita's light functions (CG_LIGHT_FUNCTIONS); `render_block` is as in write_light_functions.
+// write_light_functions_cg writes the Vita's light functions (CG_LIGHT_FUNCTIONS) and its finish; `render_block` is as in write_light_functions.
 write_light_functions_cg :: proc(builder: ^strings.Builder, render_block: string) {
 	write_light_basics(builder)
+	fmt.sbprint(builder, LIGHT_TONEMAP_FUNCTIONS)
+	fmt.sbprint(builder, CG_LIGHT_FINISH)
 	text, _ := strings.replace_all(CG_LIGHT_FUNCTIONS, "@RENDER@", render_block, context.temp_allocator)
 	fmt.sbprint(builder, text)
 }

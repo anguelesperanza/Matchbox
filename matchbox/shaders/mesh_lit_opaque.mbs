@@ -72,5 +72,9 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 fragment_main :: proc(v:Varying) -> [4]f32 {
 	surface := sample(tex, v.uv) * v.color
 	color := light_diffuse(v.quat, v.view) * surface + light_specular(v.quat, v.view)
+	// The scene's exposure, tonemap and fog, as mesh_lit.mbs
+	when TARGET != .PICA200 {
+		color = light_finish(color, v.view)
+	}
 	return color
 }

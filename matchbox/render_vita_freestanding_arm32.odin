@@ -44,6 +44,11 @@ when VITA {
 		split:^sce.GxmProgramParameter, // per pixel only: where the suns, the bulbs and all the lights end in the sorted block (nil per vertex, whose loop runs all 8)
 		shininess:^sce.GxmProgramParameter,
 		specular_strength:^sce.GxmProgramParameter,
+		// The scene's finish rows (light.odin's Scene_Row); nil where psp2cgc dropped one, as the finish reads them only in some programs
+		ground:^sce.GxmProgramParameter,
+		up:^sce.GxmProgramParameter,
+		fog_color:^sce.GxmProgramParameter,
+		fog_range:^sce.GxmProgramParameter,
 	}
 
 	/*
@@ -120,6 +125,8 @@ when VITA {
 		view_uniform:^sce.GxmProgramParameter, // the vertex program's: eye space
 		// The fragment program's per pixel and the vertex program's per vertex
 		lights:Light_Parameters,
+		finish_lights:Light_Parameters, // per vertex only: the fragment program's finish rows, as the finish follows the texture
+
 
 		// The skinned shaders' alone, nil in the others: the joint palette as three arrays of float4, `mbi.skin_settings.joint_limit` each
 		skin_row0_uniform:^sce.GxmProgramParameter,
@@ -357,6 +364,8 @@ when VITA {
 			if mode == .PER_PIXEL do pipeline.lights.split = find(reads, "lights_split")
 			pipeline.lights.shininess = find(reads, "render_shininess")
 			pipeline.lights.specular_strength = find(reads, "render_specular_strength")
+			find_scene_parameters(&pipeline.lights, reads)
+			if mode == .PER_VERTEX do find_scene_parameters(&pipeline.finish_lights, pipeline.fragment_shader)
 		}
 	}
 
@@ -466,7 +475,8 @@ when VITA {
 			lights.split = gfx.parameter(program, "lights_split")
 			lights.shininess = gfx.parameter(program, "render_shininess")
 			lights.specular_strength = gfx.parameter(program, "render_specular_strength")
-			reads = lights.ambient != nil || lights.direction != nil || lights.diffuse != nil || lights.specular != nil || lights.position != nil || lights.cone != nil || lights.split != nil
+			find_scene_parameters(&lights, program)
+			reads = lights.ground != nil || lights.up != nil || lights.fog_color != nil || lights.fog_range != nil || lights.ambient != nil || lights.direction != nil || lights.diffuse != nil || lights.specular != nil || lights.position != nil || lights.cone != nil || lights.split != nil
 			return
 		}
 		vertex_reads, fragment_reads:bool
@@ -682,6 +692,16 @@ when VITA {
 		gfx.set_uniform_matrix(vertex_uniforms, pipeline.view_uniform, &mbi.view)
 		buffer := fragment_uniforms if pipeline.lighting == .PER_PIXEL else vertex_uniforms
 		write_light_parameters(&pipeline.lights, buffer, material)
+		if pipeline.lighting == .PER_VERTEX do write_light_parameters(&pipeline.finish_lights, fragment_uniforms, material)
+	}
+
+	/*Finds the scene's finish rows in one program; a missing one stays nil, since psp2cgc keeps only what that program reads*/
+	@(private = "file")
+	find_scene_parameters :: proc(parameters:^Light_Parameters, program:gfx.Program) {
+		parameters.ground = gfx.parameter(program, "lights_ground")
+		parameters.up = gfx.parameter(program, "lights_up")
+		parameters.fog_color = gfx.parameter(program, "lights_fog_color")
+		parameters.fog_range = gfx.parameter(program, "lights_fog_range")
 	}
 
 	/*Writes this camera's lights and a part's material into one program's buffer, to whichever of the uniforms that program holds (a nil one is skipped)*/
@@ -702,6 +722,10 @@ when VITA {
 		strength := material.specular_strength
 		gfx.set_uniform(buffer, parameters.shininess, ([^]f32)(&shininess)[:1])
 		gfx.set_uniform(buffer, parameters.specular_strength, ([^]f32)(&strength)[:1])
+		gfx.set_uniform(buffer, parameters.ground, lights.ground[:])
+		gfx.set_uniform(buffer, parameters.up, lights.up[:])
+		gfx.set_uniform(buffer, parameters.fog_color, lights.fog_color[:])
+		gfx.set_uniform(buffer, parameters.fog_range, lights.fog_range[:])
 	}
 
 	/*

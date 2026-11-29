@@ -21,10 +21,20 @@ Vertex_In :: struct {
 	normal: [3]f32 `attr:"normal"`,
 }
 
-Varying :: struct {
-	position: [4]f32 `out:"position"`,
-	uv: [2]f32 `out:"texcoord0"`,
-	color: [4]f32 `out:"color"`,
+// PC and the Vita also hand on the way to the eye, for the finish's fog, and carry the colour as a texcoord, which is not clamped to 1 while a tonemap wants it brighter
+when TARGET == .PICA200 {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		uv: [2]f32 `out:"texcoord0"`,
+		color: [4]f32 `out:"color"`,
+	}
+} else {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		uv: [2]f32 `out:"texcoord0"`,
+		color: [4]f32 `out:"texcoord1"`,
+		view: [3]f32 `out:"view"`,
+	}
 }
 
 @(uniform = .FRAME) frame: struct {
@@ -48,6 +58,9 @@ Varying :: struct {
 	specular: [LIGHT_SLOT_COUNT][4]f32,
 	position: [LIGHT_SLOT_COUNT][4]f32,
 	cone: [LIGHT_SLOT_COUNT][4]f32,
+	ground: [4]f32,
+	up: [4]f32,
+	fog_range: [4]f32,
 }
 
 vertex_main :: proc(input: Vertex_In) -> Varying {
@@ -65,6 +78,16 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 	normal := normalize(turned.xyz)
 
 	diffuse := lights.ambient.xyz
+	// A hemisphere, as light_diffuse has it per pixel: PC blends in linear, the Vita decoded by a 2.2 power with the ground sent decoded (lighting.odin, CG_LIGHT_FINISH)
+	when TARGET == .PC {
+		diffuse = lerp(diffuse, lerp(lights.ground.xyz, diffuse, dot(normal, lights.up.xyz) * 0.5 + 0.5), lights.up.w)
+	}
+	when TARGET == .VITA {
+		if lights.up.w > 0.5 {
+			sky := pow(diffuse, [3]f32{2.2, 2.2, 2.2})
+			diffuse = pow(lerp(lights.ground.xyz, sky, dot(normal, lights.up.xyz) * 0.5 + 0.5), [3]f32{1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2})
+		}
+	}
 	specular := [3]f32{0.0, 0.0, 0.0}
 	for i in 0 ..< LIGHT_SLOT_COUNT {
 		// The engine hands over unit directions (zero for an empty slot, which adds nothing): this program has no
@@ -85,8 +108,16 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 				// A spot: a smoothstep from full brightness at the inner cone to nothing at the outer, on the cosine of
 				// the angle from the axis. The engine gives k = 1 / (inner - outer) in cone.z and -outer * k in cone.w, so the
 				// ramp is two instructions here
-				t := saturate(dot(to_light, axis) * lights.cone[i].z + lights.cone[i].w)
-				fade = fade * t * t * (3.0 - 2.0 * t)
+				when TARGET == .PICA200 {
+					t := saturate(dot(to_light, axis) * lights.cone[i].z + lights.cone[i].w)
+					fade = fade * t * t * (3.0 - 2.0 * t)
+				} else {
+					// PC's area lights (kinds 3 and 4) are their centre's point light here: their rows hold a facing and a size, not a cone
+					if lights.position[i].w < 2.5 {
+						t := saturate(dot(to_light, axis) * lights.cone[i].z + lights.cone[i].w)
+						fade = fade * t * t * (3.0 - 2.0 * t)
+					}
+				}
 			}
 		}
 		facing := dot(to_light, normal)
@@ -103,11 +134,23 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 	lit := saturate(diffuse) * surface.xyz + saturate(specular * render.specular_strength)
 	clamped := saturate(lit) // as a vector: two instructions on the 3DS, where one a channel is six
 	output.color = [4]f32{clamped.x, clamped.y, clamped.z, surface.w}
+	when TARGET != .PICA200 {
+		// While a tonemap is on the sums are left bright for it, as light_diffuse leaves them
+		if lights.fog_range.w > 0.5 {
+			bright := max(diffuse, [3]f32{0.0, 0.0, 0.0}) * surface.xyz + max(specular * render.specular_strength, [3]f32{0.0, 0.0, 0.0})
+			output.color = [4]f32{bright.x, bright.y, bright.z, surface.w}
+		}
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+	}
 	return output
 }
 
+// The finish works on the textured colour, which only this stage has: a fog or a curve applied at the corners would be applied before the texture
 fragment_main :: proc(v:Varying) -> [4]f32 {
 	color := sample(tex, v.uv) * v.color
+	when TARGET != .PICA200 {
+		color = light_finish(color, v.view)
+	}
 	if color.a < render.alpha_cutoff do discard()
 	return color
 }

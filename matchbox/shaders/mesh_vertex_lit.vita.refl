@@ -21,5 +21,9 @@ uniform lights_diffuse [4]f32 8
 uniform lights_specular [4]f32 8
 uniform lights_position [4]f32 8
 uniform lights_cone [4]f32 8
+uniform lights_ground [4]f32 0
+uniform lights_up [4]f32 0
+uniform lights_fog_color [4]f32 0
+uniform lights_fog_range [4]f32 0
 
 texture tex 0

@@ -200,8 +200,6 @@ every_builtin_is_written_as_cg_that_compiles :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 
 	for case_ in CASES {
-		// PC only: the Vita's backend refuses it and says to call it under `when TARGET == .PC`
-		if case_.name == "light_finish" do continue
 		fragment_only := false
 		for builtin in BUILTINS {
 			if builtin.name == case_.name {

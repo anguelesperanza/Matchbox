@@ -203,6 +203,9 @@ generate_reflection_vita :: proc(ir: ^IR_Module, allocator := context.allocator)
 		for name in LIGHT_UNIFORM_NAMES[1:] {
 			fmt.sbprintfln(&builder, "uniform %s [4]f32 %d", name, get_max_lights(.VITA))
 		}
+		for name in LIGHT_SCENE_NAMES[:4] {
+			fmt.sbprintfln(&builder, "uniform %s [4]f32 0", name)
+		}
 	}
 
 	if len(ir.textures) > 0 {

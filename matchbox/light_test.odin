@@ -168,3 +168,26 @@ area_lights_reach_the_block_facing_outwards :: proc(t:^testing.T) {
 	right := block.cone[1].xyz
 	testing.expect(t, abs(right.x * right.x + right.y * right.y + right.z * right.z - 1) < 1e-5 && abs(right.z) < 1e-5, "a disk's right vector is a unit vector across its face")
 }
+
+// More lights than slots: each camera gets the nearest, a sun counting as nearest, in the game's order, and the shadow caster keeps its slot
+@(test)
+more_lights_than_slots_keep_the_nearest :: proc(t:^testing.T) {
+	lighting:Lighting_State
+	lighting.settings = {enabled = true}
+	count := LIGHT_SLOT_COUNT + 6
+	// Bulbs at x = 0, 1, 2, ...: from a camera at x = 1000 looking back, the farthest are the first ones
+	for index in 0 ..< count - 1 do lighting.lights[index] = create_point_light({f32(index), 0, 0})
+	sun := create_directional_light({0, -1, 0})
+	sun.casts_shadow = true
+	lighting.lights[count - 1] = sun
+	lighting.light_count = count
+	block := calculate_lights_block(lighting, calculate_camera_view_matrix({position = {1000, 0, 0}, target = {0, 0, 0}, up = {0, 1, 0}}))
+	testing.expect_value(t, block.count, i32(LIGHT_SLOT_COUNT))
+	// The farthest six, bulbs 0 to 5, are dropped; bulb 6 comes first and the sun last, as the game listed them
+	testing.expect_value(t, block.position[0].w, 1)
+	testing.expect_value(t, block.position[LIGHT_SLOT_COUNT - 1].w, 0)
+	testing.expect_value(t, block.shadow_parameters.x, f32(LIGHT_SLOT_COUNT - 1))
+	near := calculate_lights_block(lighting, calculate_camera_view_matrix({position = {-1000, 0, 0}, target = {0, 0, 0}, up = {0, 1, 0}}))
+	testing.expect_value(t, near.count, i32(LIGHT_SLOT_COUNT))
+	testing.expectf(t, abs(near.position[0].z + 1000) < 0.01, "from the other side bulb 0 is kept first, at %v", near.position[0])
+}

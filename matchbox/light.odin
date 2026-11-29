@@ -1,6 +1,6 @@
 package matchbox
 
-import "core:fmt"
+import "core:log"
 import "core:math"
 import "core:math/linalg"
 
@@ -29,11 +29,11 @@ import "core:math/linalg"
 MAX_LIGHTS :: 8
 
 /*
-	PC has more (decided 2026-11-25: Matchbox need not target all three, and a PC-only game is
-	not held to the handhelds' limit). MAX_PC_LIGHTS exists only in a Windows build, so a game
-	that names it does not compile for the 3DS or the Vita, and choosing PC-only is visible in
-	its code. A game that merely passes more than 8 lights still compiles there, and stops at
-	set_lights' check instead.
+	PC has more: the light limit is a hardware limit, one of the few differences parity_plan.md
+	P-D1 lets stand while everything else is done on all three. MAX_PC_LIGHTS exists only in a
+	Windows build, so a game that names it does not compile for the 3DS or the Vita, and choosing
+	PC-only is visible in its code (P-D2). A game that merely passes more than 8 lights still
+	compiles there, and each camera is lit by the nearest 8, with one warning (set_lights).
 
 	LIGHT_SLOT_COUNT is this target's number, which sizes the arrays below. It must equal what
 	mbsc's get_max_lights says for the target, since mbsc writes the block the engine fills.
@@ -47,12 +47,16 @@ when ODIN_OS == .Windows {
 	LIGHT_SLOT_COUNT :: MAX_LIGHTS
 }
 
+// How many lights set_lights keeps for camera_end to choose the nearest slots' worth from; past it a scene is too many to choose from each frame
+@(private)
+LIGHT_STORE_COUNT :: 256
+
 // What a light is: a sun, a bulb, or a torch with a cone.
 Light_Kind :: enum {
 	DIRECTIONAL, // a sun: a direction and no place, everything is lit from the same angle (the zero value)
 	POINT, // a bulb: a place, shining every way, fading with distance
 	SPOT, // a torch: a place and a direction, lit inside a cone, fading with distance and towards the cone's edge
-	AREA_RECT, // PC only: a flat rectangle shining from its front face (`direction` is the way it faces). Elsewhere it is a point light at its centre
+	AREA_RECT, // PC only: a flat rectangle shining from its front face (`direction` is the way it faces). Elsewhere, and in per-vertex lighting, a point light at its centre; the handhelds warn once
 	AREA_DISK, // PC only: the same as a disk of radius `area_size.x`. Elsewhere a point light
 }
 
@@ -78,7 +82,7 @@ Light :: struct {
 	/*
 		PC only: this light throws shadows of what was queued under set_shadow_casting(true). One light does it, the first in the list that
 		asks and is a sun or a spot: a point or area light would need a map for every direction, and more than one caster a map each. The
-		handhelds ignore it
+		handhelds draw unshadowed and warn once
 	*/
 	casts_shadow:bool,
 }
@@ -95,9 +99,9 @@ Lighting_Mode :: enum {
 }
 
 /*
-	The curve that brings a lit colour, which may be brighter than a screen can show, back into range (PC only; after the
-	exposure). NONE just clamps, which is how the scene looked before tonemaps existed. AGX is the one with the gentlest
-	highlights. The handhelds' lighting is already clamped by their hardware and ignores this
+	The curve that brings a lit colour, which may be brighter than a screen can show, back into range (PC and the Vita; after
+	the exposure). NONE just clamps, which is how the scene looked before tonemaps existed. AGX is the one with the gentlest
+	highlights. The 3DS's lighting is already clamped by its hardware and ignores this (parity_plan.md P5)
 */
 Tonemap :: enum {
 	NONE,
@@ -107,7 +111,7 @@ Tonemap :: enum {
 }
 
 /*
-	Distance fog, on lit models (PC only): nothing nearer than `start` world units from the camera, everything `color` by `end`,
+	Distance fog, on lit models (PC and the Vita; the 3DS in P5): nothing nearer than `start` world units from the camera, everything `color` by `end`,
 	a straight blend between. It is applied after the tonemap, so `color` reaches the screen as written. The zero value is off
 */
 Fog_Settings :: struct {
@@ -145,7 +149,7 @@ Lighting_Settings :: struct {
 	enabled:bool,
 	ambient:[4]f32, // the light every surface gets, whichever way it faces; with `hemisphere`, the colour of the sky
 	/*
-		PC only, and the zero value of each means "as before": a flat ambient, no fog, an exposure of 1 and no tonemap, so a scene
+		PC and the Vita (the 3DS in P5), and the zero value of each means "as before": a flat ambient, no fog, an exposure of 1 and no tonemap, so a scene
 		that never heard of them draws as it always did. They are applied by the lit shaders (light_finish in mbsc), so an unlit model, a
 		sprite, text and the skybox are left alone
 	*/
@@ -161,8 +165,9 @@ Lighting_Settings :: struct {
 // What set_lights and set_lighting keep, held in mbi.lighting.
 Lighting_State :: struct {
 	settings:Lighting_Settings,
-	lights:[LIGHT_SLOT_COUNT]Light,
+	lights:[LIGHT_STORE_COUNT]Light, // as the game gave them; camera_end puts the nearest LIGHT_SLOT_COUNT in the block
 	light_count:int,
+	warned_light_limit:bool, // set_lights has logged its one warning about more lights than slots
 	casting:bool, // set_shadow_casting: whether what is queued now throws a shadow
 }
 
@@ -188,8 +193,8 @@ Lights_Block :: struct {
 	sun_count:i32, // the Vita's only, set by sort_lights_block_by_kind: how many of the first `count` slots are suns
 	point_count:i32, // the Vita's only: how many of the next are bulbs; the rest are spots
 	_padding:i32,
-	// PC's four scene rows (mbsc's LIGHT_SCENE_NAMES): the ground's ambient, the world's up in eye space (w: hemisphere on), the fog colour (w: fog on), and
-	// the fog's start and 1 / length, the exposure and the tonemap. Nothing on the handhelds, whose blocks do not have them
+	// The four scene rows (mbsc's LIGHT_SCENE_NAMES): the ground's ambient, the world's up in eye space (w: hemisphere on), the fog colour (w: fog on), and
+	// the fog's start and 1 / length, the exposure and the tonemap. PC and the Vita; nothing on the 3DS, whose block does not have them yet
 	ground:Scene_Row,
 	up:Scene_Row,
 	fog_color:Scene_Row,
@@ -202,7 +207,7 @@ Lights_Block :: struct {
 	shadow_parameters:Scene_Row,
 }
 
-when ODIN_OS == .Windows {
+when ODIN_OS == .Windows || VITA {
 	@(private)
 	Scene_Row :: [4]f32
 } else {
@@ -244,21 +249,27 @@ create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]
 
 /*
 	set_lights replaces the scene's lights with `lights`. Call it again whenever they change;
-	the camera_end after it uses them. More than get_max_lights() (8, or MAX_PC_LIGHTS on PC) is
-	a mistake rather than something to trim quietly: which lights were dropped would be a guess
-	the game never sees.
+	the camera_end after it uses them. More than get_max_lights() (8, or MAX_PC_LIGHTS on PC)
+	lights each camera with the nearest of them, suns first, and logs once (parity_plan.md P-D2).
+	What this target cannot draw, an area light or a shadow on the handhelds, logs once and
+	draws the nearest thing.
 
 		mb.set_lights({mb.create_directional_light({-1, -2, -1})})
 */
 set_lights :: proc(lights:[]Light) {
-	if len(lights) > LIGHT_SLOT_COUNT {
-		message := fmt.tprintf("set_lights: %d lights given, this target takes %d", len(lights), LIGHT_SLOT_COUNT)
-		print(message) // the print log keeps it; the panic carries it too, as a 3DS crash screen replaces the print log
-		panic(message)
+	if len(lights) > LIGHT_SLOT_COUNT && !mbi.lighting.warned_light_limit {
+		mbi.lighting.warned_light_limit = true
+		log.warnf("set_lights: %d lights given; this target lights each camera with the nearest %d (of the first %d)", len(lights), LIGHT_SLOT_COUNT, LIGHT_STORE_COUNT)
+	}
+	when ODIN_OS != .Windows {
+		for light in lights {
+			if light.kind == .AREA_RECT || light.kind == .AREA_DISK do warn_target_gap(.AREA_LIGHTS, "Area lights are point lights at their centre on this target (parity_plan.md section 4)")
+			if light.casts_shadow do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed (parity_plan.md section 4)")
+		}
 	}
 	mbi.lighting.lights = {}
 	copy(mbi.lighting.lights[:], lights)
-	mbi.lighting.light_count = len(lights)
+	mbi.lighting.light_count = min(len(lights), LIGHT_STORE_COUNT)
 }
 
 /*
@@ -275,6 +286,9 @@ set_lighting :: proc(settings := Lighting_Settings{enabled = true, ambient = {0.
 	that is skinned or see-through casts none, whatever this says
 */
 set_shadow_casting :: proc(enabled:bool) {
+	when ODIN_OS != .Windows {
+		if enabled do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed (parity_plan.md section 4)")
+	}
 	mbi.lighting.casting = enabled
 }
 
@@ -373,14 +387,69 @@ calculate_block_color :: proc(color:[4]f32) -> [4]f32 {
 	}
 }
 
+// calculate_finish_color is a scene colour as the finish blends it: linear on PC, and on the Vita decoded by the 2.2 power its shaders encode back with (mbsc's CG_LIGHT_FINISH)
+@(private)
+calculate_finish_color :: proc(color:[4]f32) -> [4]f32 {
+	when ODIN_OS == .Windows {
+		return calculate_linear_color(color)
+	} else {
+		return {math.pow(max(color.r, 0), 2.2), math.pow(max(color.g, 0), 2.2), math.pow(max(color.b, 0), 2.2), color.a}
+	}
+}
+
+// calculate_finish_exposure is the exposure as the shader multiplies by it: as given on PC, and its 1 / 2.2 power on the Vita, whose sums are encoded, so scaling them scales the light they decode to by the exposure
+@(private)
+calculate_finish_exposure :: proc(exposure:f32) -> f32 {
+	when ODIN_OS == .Windows {
+		return exposure
+	} else {
+		return math.pow(exposure, 1 / 2.2)
+	}
+}
+
+/*
+	calculate_nearest_lights is which of the game's lights fill the block's slots: all of them while they fit, and otherwise the
+	nearest to this camera, a sun counting as nearest since it reaches everywhere, kept in the game's order
+*/
+@(private)
+calculate_nearest_lights :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> (chosen:[LIGHT_SLOT_COUNT]int, count:int) {
+	if lighting.light_count <= LIGHT_SLOT_COUNT {
+		for slot in 0 ..< lighting.light_count do chosen[slot] = slot
+		return chosen, lighting.light_count
+	}
+	distance:[LIGHT_STORE_COUNT]f32
+	taken:[LIGHT_STORE_COUNT]bool
+	for index in 0 ..< lighting.light_count {
+		light := lighting.lights[index]
+		if light.kind == .DIRECTIONAL do continue
+		place := view * [4]f32{light.position.x, light.position.y, light.position.z, 1}
+		distance[index] = place.x * place.x + place.y * place.y + place.z * place.z
+	}
+	for _ in 0 ..< LIGHT_SLOT_COUNT {
+		best := -1
+		for index in 0 ..< lighting.light_count {
+			if !taken[index] && (best < 0 || distance[index] < distance[best]) do best = index
+		}
+		taken[best] = true
+	}
+	for index in 0 ..< lighting.light_count {
+		if taken[index] {
+			chosen[count] = index
+			count += 1
+		}
+	}
+	return chosen, count
+}
+
 // calculate_lights_block turns the scene's lights into the block a camera's shaders read, in eye space: a direction with w = 0 so the view's translation stays out, a position with w = 1.
 @(private)
 calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> Lights_Block {
 	block:Lights_Block
 	block.ambient = calculate_block_color(lighting.settings.ambient)
-	block.count = i32(lighting.light_count)
-	for slot in 0 ..< lighting.light_count {
-		light := lighting.lights[slot]
+	chosen, chosen_count := calculate_nearest_lights(lighting, view)
+	block.count = i32(chosen_count)
+	for slot in 0 ..< chosen_count {
+		light := lighting.lights[chosen[slot]]
 		block.diffuse[slot] = calculate_block_color(light.diffuse)
 		block.specular[slot] = calculate_block_color(light.specular)
 		// The handhelds' lighting has no area lights: the point light at the centre is the nearest it can do
@@ -417,21 +486,28 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			}
 		}
 	}
-	when ODIN_OS == .Windows {
+	when ODIN_OS == .Windows || VITA {
 		settings := lighting.settings
-		block.ground = calculate_linear_color(settings.ambient_ground)
+		block.ground = calculate_finish_color(settings.ambient_ground)
 		up := view * [4]f32{0, 1, 0, 0}
 		block.up = {up.x, up.y, up.z, 1 if settings.hemisphere else 0}
-		fog_color := calculate_linear_color(settings.fog.color) // fog is mixed in linear before the swapchain encodes, like every other colour
+		fog_color := calculate_finish_color(settings.fog.color) // fog is mixed decoded, like every other colour on PC
 		block.fog_color = {fog_color.r, fog_color.g, fog_color.b, 1 if settings.fog.enabled else 0}
+		exposure := settings.exposure if settings.exposure > 0 else 1
 		block.fog_range = {
 			settings.fog.start,
 			1 / max(settings.fog.end - settings.fog.start, 1e-6),
-			settings.exposure if settings.exposure > 0 else 1,
+			calculate_finish_exposure(exposure),
 			f32(int(settings.tonemap)),
 		}
 		block.shadow_parameters = {-1, 0, 0, 0}
-		if caster := calculate_shadow_caster(lighting); caster >= 0 {
+	}
+	when ODIN_OS == .Windows {
+		caster := calculate_shadow_caster(lighting)
+		// The caster's slot in the block, which differs from its place in the game's list only when the nearest were chosen
+		caster_slot := -1
+		for slot in 0 ..< chosen_count do if chosen[slot] == caster do caster_slot = slot
+		if caster >= 0 && caster_slot >= 0 {
 			shadow := get_shadow_settings(settings.shadow)
 			// The block's points are in eye space, so the matrix starts from there: back to the world with the view's inverse, then the caster's
 			eye_to_light := calculate_shadow_matrix(lighting.lights[caster], settings.shadow) * linalg.inverse(view)
@@ -439,7 +515,7 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			block.shadow_y = {eye_to_light[1, 0], eye_to_light[1, 1], eye_to_light[1, 2], eye_to_light[1, 3]}
 			block.shadow_z = {eye_to_light[2, 0], eye_to_light[2, 1], eye_to_light[2, 2], eye_to_light[2, 3]}
 			block.shadow_w = {eye_to_light[3, 0], eye_to_light[3, 1], eye_to_light[3, 2], eye_to_light[3, 3]}
-			block.shadow_parameters = {f32(caster), 1 / f32(shadow.resolution), shadow.depth_bias, shadow.normal_offset}
+			block.shadow_parameters = {f32(caster_slot), 1 / f32(shadow.resolution), shadow.depth_bias, shadow.normal_offset}
 		}
 	}
 	return block

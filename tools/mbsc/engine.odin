@@ -43,6 +43,11 @@ LIGHTS_FIELDS := [?]Engine_Field {
 	{"specular", "[LIGHT_SLOT_COUNT][4]f32"},
 	{"position", "[LIGHT_SLOT_COUNT][4]f32"},
 	{"cone", "[LIGHT_SLOT_COUNT][4]f32"},
+	// The scene's finish rows (LIGHT_SCENE_NAMES), filled on PC and the Vita; the 3DS's block has none yet (parity_plan.md P5)
+	{"ground", "[4]f32"},
+	{"up", "[4]f32"},
+	{"fog_color", "[4]f32"},
+	{"fog_range", "[4]f32"},
 }
 
 /*

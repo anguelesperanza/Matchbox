@@ -47,7 +47,8 @@ when VITA {
 		camera_lights:Lights_Block,
 		print_log:Print_Log, // the file print writes to (util_vita_freestanding_arm32.odin)
 		warned_gaps:bit_set[Target_Gap], // which gaps have logged their one warning (gaps_handheld_freestanding_arm32.odin)
-		line_batch:Line_Batch, // this pass's 3D lines and this frame's memory for them (lines_handheld_freestanding_arm32.odin)
+		line_batch:Line_Batch, // this pass's 3D lines (lines_handheld_freestanding_arm32.odin)
+		quad_batch:Quad_Batch, // this frame's memory for batched lines and sprites (batch_handheld_freestanding_arm32.odin)
 		// GXM scenes cannot interleave, so the screen's scene opens at the first thing drawn to the screen, after
 		// every render target (render_vita_freestanding_arm32.odin: ensure_screen_scene)
 		screen_scene_open:bool,
@@ -55,13 +56,15 @@ when VITA {
 		clip_stencil_reference:u32, // the stencil value the current clip's pixels were last marked with; a new clip takes the next (render_vita_freestanding_arm32.odin: set_scissor)
 		skin_settings:Skin_Settings,
 		line_settings:Line_Settings,
+		quad_batch_settings:Quad_Batch_Settings,
 	}
 
 	/*The backend's fixed values, which matchbox_info.odin puts in `mbi` where it is declared*/
 	BACKEND_DEFAULTS :: Backend_State {
 		// A float4 array in the vertex uniform buffer, 3 a joint. **Revisit later:** a target's number, not the engine's
 		skin_settings = {joint_limit = 64, layer_limit = 2},
-		line_settings = {width_pixels = 1, frame_quad_limit = 4096}, // 640 KiB a display buffer, once a game draws a line; a 40 by 40 grid is 82
+		line_settings = {width_pixels = 1},
+		quad_batch_settings = {frame_quad_limit = 8192}, // 1.2 MiB a display buffer, once a game draws text, a sprite or a line; a full screen of small text is about 2000
 		print_log = {path = "ux0:data/matchbox.log"},
 	}
 

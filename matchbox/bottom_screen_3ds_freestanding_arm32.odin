@@ -51,6 +51,7 @@ when !VITA {
 		first:int, // the oldest line's slot
 		count:int,
 		font:Font, // the system font at print_log_settings.pixel_size, made in init
+		drawing:bool, // render_print_log is drawing, so its draws may use the command buffer the game's may not (render_3ds_freestanding_arm32.odin: has_command_room)
 	}
 
 	/*How the print log looks. Lives in `mbi.print_log_settings`, set in BACKEND_DEFAULTS*/
@@ -109,6 +110,8 @@ when !VITA {
 
 		bottom_screen_target_start()
 		camera_start(create_screen_camera(height))
+		log.drawing = true
+		defer log.drawing = false
 
 		// The screen camera's origin is the screen's centre
 		top_left := [3]f32{-width / 2 + settings.margin, height / 2 - settings.margin, 0}

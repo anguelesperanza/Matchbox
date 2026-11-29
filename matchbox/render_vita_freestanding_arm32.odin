@@ -188,23 +188,23 @@ when VITA {
 		gfx.free(mesh.uid)
 	}
 
-	/*GPU memory for this frame's 3D lines: a block per display buffer, as a scene may still be drawing until gfx.swap has queued two more after it*/
-	Line_Memory :: struct {
-		blocks:[gfx.DISPLAY_BUFFER_COUNT]rawptr, // made on the first frame that draws a line, freed by cleanup
+	/*GPU memory for this frame's batched lines and sprites: a block per display buffer, as a scene may still be drawing until gfx.swap has queued two more after it*/
+	Frame_Memory :: struct {
+		blocks:[gfx.DISPLAY_BUFFER_COUNT]rawptr, // made on the first frame that batches anything, freed by cleanup
 		uids:[gfx.DISPLAY_BUFFER_COUNT]sce.UID,
 		size:int,
 		frame:int, // which block this frame hands out, moved on by render_start
 		used:int, // bytes of it handed out this frame
 	}
 
-	/*Copies faced lines into this frame's line memory as a Mesh that owns nothing (reused three frames on); not ok past line_settings.frame_quad_limit*/
+	/*Copies batched quads into this frame's memory as a Mesh that owns nothing (reused three frames on); not ok past quad_batch_settings.frame_quad_limit*/
 	@(private)
-	upload_line_geometry :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh, ok:bool) {
-		memory := &mbi.line_batch.memory
+	upload_frame_geometry :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh, ok:bool) {
+		memory := &mbi.quad_batch.memory
 		if memory.blocks[memory.frame] == nil {
-			memory.size = mbi.line_settings.frame_quad_limit * (4 * size_of(Vertex) + 6 * size_of(u16))
+			memory.size = mbi.quad_batch_settings.frame_quad_limit * (4 * size_of(Vertex) + 6 * size_of(u16))
 			memory.blocks[memory.frame], memory.uids[memory.frame] = gfx.alloc(uint(memory.size))
-			ensure(memory.blocks[memory.frame] != nil, "Out of GPU memory for 3D lines")
+			ensure(memory.blocks[memory.frame] != nil, "Out of GPU memory for batched quads")
 		}
 		vertex_size := len(vertices) * size_of(Vertex)
 		index_size := len(indices) * size_of(u16)
@@ -218,6 +218,12 @@ when VITA {
 		mem.copy(mesh.vertices, raw_data(vertices), vertex_size) // uncached, as create_mesh's: no flush
 		mem.copy(mesh.indices, raw_data(indices), index_size)
 		return mesh, true
+	}
+
+	/*The uv rectangle the shader lerps a draw's coordinates across: the item's own, as GXM samples the picture with no canvas around it*/
+	@(private)
+	calculate_render_uv_rectangle :: proc(item:Render_Item) -> [4]f32 {
+		return item.uv_rectangle
 	}
 
 	/*What render.odin's sort groups opaque items by: texture, then mesh*/
@@ -738,8 +744,8 @@ when VITA {
 
 	render_start :: proc() {
 		mbi.screen_scene_open = false
-		mbi.line_batch.memory.frame = (mbi.line_batch.memory.frame + 1) % gfx.DISPLAY_BUFFER_COUNT
-		mbi.line_batch.memory.used = 0
+		mbi.quad_batch.memory.frame = (mbi.quad_batch.memory.frame + 1) % gfx.DISPLAY_BUFFER_COUNT
+		mbi.quad_batch.memory.used = 0
 		mbi.pending_clear = nil
 		begin_internal_frame() // a game with set_internal_resolution on draws into its target from here
 	}
@@ -828,6 +834,8 @@ when VITA {
 
 		queue_line_batches()
 		sort_render_queue()
+		batch_sprite_items(&mbi.opaque_items)
+		batch_sprite_items(&mbi.transparent_items)
 		// The lights' directions are in this camera's eye space, so they are worked out once a camera
 		if mbi.lighting.settings.enabled {
 			mbi.camera_lights = calculate_lights_block(mbi.lighting, mbi.view)

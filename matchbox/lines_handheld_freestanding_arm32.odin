@@ -17,11 +17,10 @@ Line_Segment :: struct {
 	clipped:bool,
 }
 
-/*The lines a pass has queued, and the memory this frame's are drawn from. Lives in `mbi.line_batch`*/
+/*The lines a pass has queued; they are drawn from mbi.quad_batch's memory. Lives in `mbi.line_batch`*/
 @(private)
 Line_Batch :: struct {
 	segments:[dynamic]Line_Segment, // emptied by camera_end
-	memory:Line_Memory, // the backend's: GPU memory handed out a frame at a time (render_<target>.odin)
 	warned_full:bool, // the frame limit has logged its one warning
 }
 
@@ -29,7 +28,6 @@ Line_Batch :: struct {
 @(private)
 Line_Settings :: struct {
 	width_pixels:f32, // how wide a line's quad is on screen: one, the nearest to PC's line list
-	frame_quad_limit:int, // the lines one frame can draw across every pass; the memory for them is made on the first frame that draws one
 }
 
 /*A one pixel line from `start` to `end` in the world, hidden behind anything nearer. Inside camera_start / camera_end of a 3D camera*/
@@ -80,9 +78,9 @@ queue_line_batches :: proc() {
 		}
 		if len(vertices) == 0 do continue
 
-		mesh, ok := upload_line_geometry(vertices[:], indices[:])
+		mesh, ok := upload_frame_geometry(vertices[:], indices[:])
 		if !ok {
-			if !batch.warned_full do log.warnf("3D lines past this frame's %d are not drawn (line_settings.frame_quad_limit)", settings.frame_quad_limit)
+			if !batch.warned_full do log.warnf("3D lines past this frame's %d quads are not drawn (quad_batch_settings.frame_quad_limit)", mbi.quad_batch_settings.frame_quad_limit)
 			batch.warned_full = true
 			continue
 		}

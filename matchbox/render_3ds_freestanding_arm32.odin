@@ -28,6 +28,7 @@ package matchbox
 	Inside `when !VITA` for the reason in backend_3ds_freestanding_arm32.odin
 */
 
+import "core:log"
 import "core:math"
 import "core:math/linalg"
 import "core:mem"
@@ -47,11 +48,12 @@ when !VITA {
 		lit:bool, // made by create_lit_mesh: Lit_Vertex, 48 bytes a vertex, with normals
 		skinned:bool, // made by create_skinned_mesh: Skinned_Vertex, 56 bytes a vertex (also lit)
 		line_ends:[]Vertex, // made by create_line_mesh: each line's two ends, on the CPU, faced into quads at each draw (lines_handheld_freestanding_arm32.odin)
+		canvas_uv:bool, // made by upload_frame_geometry: its uvs are on the texture's canvas already, so render_item leaves the rectangle as it is
 	}
 
-	/*Linear memory this frame's 3D lines are drawn from. One block is enough: C3D_FrameBegin waits for the GPU to finish the last frame before render_start hands it out again*/
-	Line_Memory :: struct {
-		block:rawptr, // made on the first frame that draws a line, freed by cleanup
+	/*Linear memory this frame's batched lines and sprites are drawn from. One block is enough: C3D_FrameBegin waits for the GPU to finish the last frame before render_start hands it out again*/
+	Frame_Memory :: struct {
+		block:rawptr, // made on the first frame that batches anything, freed by cleanup
 		size:int,
 		used:int, // bytes handed out this frame
 	}
@@ -219,14 +221,14 @@ when !VITA {
 		if mesh.vertices != nil do ctru.linearFree(mesh.vertices)
 	}
 
-	/*Copies faced lines into this frame's line memory as a Mesh that owns nothing (render_start takes it back); not ok past line_settings.frame_quad_limit*/
+	/*Copies batched quads into this frame's memory as a Mesh that owns nothing (render_start takes it back); not ok past quad_batch_settings.frame_quad_limit*/
 	@(private)
-	upload_line_geometry :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh, ok:bool) {
-		memory := &mbi.line_batch.memory
+	upload_frame_geometry :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh, ok:bool) {
+		memory := &mbi.quad_batch.memory
 		if memory.block == nil {
-			memory.size = mbi.line_settings.frame_quad_limit * (4 * size_of(Vertex) + 6 * size_of(u16))
+			memory.size = mbi.quad_batch_settings.frame_quad_limit * (4 * size_of(Vertex) + 6 * size_of(u16))
 			memory.block = ctru.linearAlloc(uint(memory.size))
-			ensure(memory.block != nil, "Out of linear memory for 3D lines")
+			ensure(memory.block != nil, "Out of linear memory for batched quads")
 		}
 		vertex_size := len(vertices) * size_of(Vertex)
 		index_size := len(indices) * size_of(u16)
@@ -237,6 +239,7 @@ when !VITA {
 		mesh.vertices = rawptr(uintptr(memory.block) + uintptr(start))
 		mesh.indices = rawptr(uintptr(mesh.vertices) + uintptr(vertex_size)) // four vertices are 144 bytes, so the indices stay 16-byte aligned too
 		mesh.index_count = u32(len(indices))
+		mesh.canvas_uv = true
 		mem.copy(mesh.vertices, raw_data(vertices), vertex_size)
 		mem.copy(mesh.indices, raw_data(indices), index_size)
 		ctru.GSPGPU_FlushDataCache(mesh.vertices, u32(vertex_size + index_size)) // as create_mesh: the GPU reads memory, not the CPU's cache
@@ -870,6 +873,7 @@ when !VITA {
 	@(private)
 	render_item :: proc(pipeline:^Render_Pipeline, item:Render_Item) {
 		if item.mesh.index_count == 0 do return // an empty Mesh{} has no index buffer to hand the GPU (a line mesh never gets here: queue_line_batches took it)
+		if !has_command_room() do return
 		if pipeline.lighting == .PER_PIXEL do set_lighting_unit_material(item.material)
 		// The material the per-vertex shader (or a game shader that lights in its own code) reads; -1, and skipped, in
 		// the others. A single float is written to every lane: the program reads it as a scalar from any one
@@ -887,7 +891,7 @@ when !VITA {
 		uv := item.uv_rectangle
 		texture := &mbi.pipeline.white_texture
 		if item.texture.texture != nil {
-			uv = calculate_canvas_uv_rectangle(item.texture, uv)
+			if !item.mesh.canvas_uv do uv = calculate_canvas_uv_rectangle(item.texture, uv)
 			texture = item.texture.texture
 		}
 		set_vector_uniform(pipeline.uv_rectangle_uniform, {uv[0], uv[1], uv[2], uv[3]})
@@ -912,6 +916,33 @@ when !VITA {
 		mbi.draw_count += 1
 	}
 
+	/*How much of citro3d's command buffer a frame keeps back. Lives in `mbi.command_settings`, set in BACKEND_DEFAULTS*/
+	@(private)
+	Command_Settings :: struct {
+		reserve_bytes:int, // a draw is dropped once less than this is left, as libctru stops the console (svcBreak) when a command does not fit
+		print_log_reserve_bytes:int, // the same for the print log, which may use the rest, so the warning that the game ran out can still be read
+	}
+
+	/*Whether the command buffer has room for one more draw; past the reserve, warns once and answers false, so the draw is dropped rather than crash the frame*/
+	@(private = "file")
+	has_command_room :: proc() -> bool {
+		buffer:^u32
+		size, offset:u32 // in words
+		ctru.GPUCMD_GetBuffer(&buffer, &size, &offset)
+		reserve := mbi.command_settings.print_log_reserve_bytes if mbi.print_log.drawing else mbi.command_settings.reserve_bytes
+		if int(size - offset) * size_of(u32) >= reserve do return true
+		if !mbi.quad_batch.warned_commands do log.warnf("Draws that would overflow citro3d's command buffer are not drawn (command_settings.reserve_bytes %d)", mbi.command_settings.reserve_bytes)
+		mbi.quad_batch.warned_commands = true
+		return false
+	}
+
+	/*The uv rectangle the shader lerps a textured draw's coordinates across: the texture's canvas, which batch_sprite_items bakes into each corner*/
+	@(private)
+	calculate_render_uv_rectangle :: proc(item:Render_Item) -> [4]f32 {
+		if item.texture.texture == nil do return item.uv_rectangle
+		return calculate_canvas_uv_rectangle(item.texture, item.uv_rectangle)
+	}
+
 	/*
 		The last frame's cost as the hardware measured it, in milliseconds: {the CPU's time to build the commands, the
 		GPU's time to draw them}, from citro3d's own counters. PC and Vita answer {0, 0}. It tells a frame bound by
@@ -931,7 +962,7 @@ when !VITA {
 		c3d.C3D_FrameDrawOn(mbi.top_screen)
 		mbi.bound_pipeline = nil
 		use_render_pipeline(&mbi.pipeline)
-		mbi.line_batch.memory.used = 0 // the frame begun above waited for the GPU, so last frame's lines are read
+		mbi.quad_batch.memory.used = 0 // the frame begun above waited for the GPU, so last frame's quads are read
 		begin_internal_frame() // a game with set_internal_resolution on draws into its target from here
 	}
 
@@ -1007,6 +1038,8 @@ when !VITA {
 
 		queue_line_batches()
 		sort_render_queue()
+		batch_sprite_items(&mbi.opaque_items)
+		batch_sprite_items(&mbi.transparent_items)
 		if mbi.lighting.settings.enabled {
 			set_lighting_unit_lights()
 			// The per-vertex program reads them from registers. Bound already, it gets them now; if not, at

@@ -2,7 +2,6 @@
 
 package line_check
 
-import "core:strings"
 import mb "../../matchbox"
 import "../../matchbox/o3dx/ctru"
 
@@ -20,8 +19,7 @@ read_screen :: proc() -> (Pixel_Grid, []u8) {
 	}
 }
 
-// The Vita's all go to its log; the 3DS shows only failures, as every glyph of the bottom screen's log is a draw and ten lines overflow its command buffer
+// The Vita's go to its log, the 3DS's to the bottom screen
 report :: proc(line:string) {
-	when !mb.VITA do if !strings.contains(line, "FAIL") do return
 	mb.print(line)
 }

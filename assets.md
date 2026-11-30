@@ -12,12 +12,15 @@ The project's asset folder should be structed like this (example uses PC and 3DS
 assets
   images
   audio
+  data
   pc
     images
     audio
+    data
   3ds
     images
     audio
+    data
 
 
 `assets` holds all of the assets
@@ -97,3 +100,22 @@ and the call the correct procedure to load it.
 Using textures as an example
 
 `mb.load_texture("meme.png")` => Matchbox will take care of finding `meme.png` inside of the asset folders and grab the proper asset
+
+
+# Data files
+
+`assets/data` holds the game's own files: text, JSON, CSV, anything. They are copied into the build exactly as they are
+(`romfs:/data/` on the 3DS, `app0:/assets/data/` on the Vita, read in place on PC). As with images, a file in
+`assets/<target>/data/` wins over the shared one, and subfolders are kept.
+
+```odin
+intro := mb.load_data_text("dialogue/intro.txt") // a missing file stops; load_data_text_checked returns ok = false
+defer mb.destroy(intro)
+
+bytes := mb.load_data_bytes("items.json")
+defer mb.destroy(bytes)
+json.unmarshal(bytes, &items)                     // JSON is the game's own call, as in `level`
+```
+
+Match each file name's spelling exactly. The 3DS is case sensitive where PC is not, so asking for `intro.txt` when the
+file is `Intro.txt` works on PC and fails on the 3DS.

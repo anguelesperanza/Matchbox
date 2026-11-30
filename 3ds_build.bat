@@ -92,6 +92,17 @@ if not "%SRC%"=="." (
     call :copy_levels %SRC%\assets\3ds\levels %ROMFS%\levels
 )
 
+:: Matchbox: the game's data files (load_data_bytes), as romfs:/data/<path>, copied as they are in
+:: the same order, so the 3DS's own copy wins. Emptied first, so a file taken out of assets goes too
+if exist %ROMFS%\data rd /s /q %ROMFS%\data
+echo Copying data...
+call :copy_data assets\data %ROMFS%\data
+call :copy_data assets\3ds\data %ROMFS%\data
+if not "%SRC%"=="." (
+    call :copy_data %SRC%\assets\data %ROMFS%\data
+    call :copy_data %SRC%\assets\3ds\data %ROMFS%\data
+)
+
 set IMAGES=%STAGE%\images
 :: The full path, to cut off the front of each image's path and keep the subfolders after it
 set IMAGES_FULL=%CD%\%IMAGES%\
@@ -343,6 +354,13 @@ exit /b 0
 :copy_levels
 if not exist "%~1" exit /b 0
 for %%e in (json level) do xcopy /S /Y "%~1\*.%%e" "%~2\" >nul 2>nul
+exit /b 0
+:: ---------------------------------------------------------------
+:: Matchbox: copies one data folder into %~2, every file and subfolder, over what is there
+:: ---------------------------------------------------------------
+:copy_data
+if not exist "%~1" exit /b 0
+xcopy /E /Y /I "%~1" "%~2" >nul
 exit /b 0
 :fail
 echo.

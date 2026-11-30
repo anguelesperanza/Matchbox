@@ -21,6 +21,7 @@ when !VITA {
 		AUDIO,
 		MODEL,
 		SHADER, // as on PC, so get_asset_names(.SHADER) builds
+		DATA, // the game's own files, packed as they are (load_data_bytes)
 	}
 
 	/*
@@ -105,6 +106,8 @@ when !VITA {
 			return build_path(buffer, mbi.asset_path, "models/", strip_extension(filename), ".mbm")
 		case .SHADER:
 			return build_path(buffer, mbi.asset_path, "shaders/", filename)
+		case .DATA:
+			return build_path(buffer, mbi.asset_path, "data/", filename) // copied as it is by 3ds_build.bat
 		}
 		return nil, false
 	}

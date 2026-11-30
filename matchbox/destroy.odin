@@ -23,4 +23,6 @@ destroy :: proc {
 	destroy_font,
 	destroy_skybox,
 	destroy_shader,
+	destroy_data_bytes,
+	destroy_data_text,
 }

@@ -96,6 +96,15 @@ if not "%SRC%"=="." (
     call :copy_levels %SRC%\assets\levels %STAGE%\levels
     call :copy_levels %SRC%\assets\vita\levels %STAGE%\levels
 )
+:: Matchbox: the game's data files (load_data_bytes), as app0:/assets/data/<path>, copied as they
+:: are in the same order, so the Vita's own copy wins
+echo Copying data...
+call :copy_data assets\data %STAGE%\data
+call :copy_data assets\vita\data %STAGE%\data
+if not "%SRC%"=="." (
+    call :copy_data %SRC%\assets\data %STAGE%\data
+    call :copy_data %SRC%\assets\vita\data %STAGE%\data
+)
 echo.
 echo === Building %TARGET% ===
 :: ---------------------------------------------------------------
@@ -221,6 +230,14 @@ exit /b 0
 :copy_levels
 if not exist "%~1" exit /b 0
 for %%e in (json level) do xcopy /S /Y "%~1\*.%%e" "%~2\" >nul 2>nul
+exit /b 0
+:: ---------------------------------------------------------------
+:: Matchbox: copies one data folder into %~2, every file and subfolder, over what is there.
+:: The same as in 3ds_build.bat
+:: ---------------------------------------------------------------
+:copy_data
+if not exist "%~1" exit /b 0
+xcopy /E /Y /I "%~1" "%~2" >nul
 exit /b 0
 :fail
 echo.

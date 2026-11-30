@@ -18,6 +18,7 @@ Asset_Type :: enum {
 	AUDIO,
 	MODEL,
 	SHADER,
+	DATA, // the game's own files: text, JSON, anything (load_data_bytes)
 }
 
 
@@ -68,6 +69,7 @@ get_asset_folder_name :: proc(asset_type:Asset_Type) -> string {
 	case .AUDIO: return "audio/"
 	case .MODEL: return "models/"
 	case .SHADER: return "shaders/"
+	case .DATA: return "data/"
 	case .IMAGE: return "images/"
 	}
 	return "images/"

@@ -80,6 +80,8 @@ Done: the keypad (`NUMPAD_0`..`NUMPAD_9`, `MULTIPLY`, `ADD`, `SEPARATOR`, `SUBTR
 ## Find an api way to handle creating logs to avoid using `when` keyboard in standalone projects
 ## Decide on per-monitor DPI (the window is not per-monitor DPI aware, so moving it to a monitor with another scale is untested)
 ## Opt-in game shaders: farlite must copy the shader files into a game when it updates Matchbox
+## Add spacing and margin to .meta file (for example, using a sprite sheet that has spacing in betweeen each tile)
+## [c]Add data folder to assets folder to load data related files
 
 # Nice to haves
 

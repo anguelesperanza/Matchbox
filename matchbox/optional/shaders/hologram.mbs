@@ -1,0 +1,180 @@
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+	normal:   [3]f32 `attr:"normal"`,
+}
+
+when TARGET == .PICA200 {
+	// The 3DS fragment stage is six fixed combiner stages: no sin, floor, smoothstep, dot or normalize per pixel. So the
+	// whole look is worked out per vertex and carried in the colour; the fragment stage only passes it on
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		color:    [4]f32 `out:"color"`,
+	}
+} else {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		color:    [4]f32 `out:"color"`,
+		view:     [3]f32 `out:"view"`,
+		normal:   [3]f32 `out:"texcoord1"`, // eye-space normal, for the fresnel edge
+		world:    [3]f32 `out:"texcoord2"`, // world position, so the scanlines stay put in the world instead of riding the model
+	}
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4, 4]f32,
+	tint:  [4]f32,
+}
+
+// Set by the game: mb.set_shader_value("glitch", f32(1.0), shader). 0 is a steady hologram, 1 is the full jitter
+@(uniform) glitch: f32
+
+CYAN :: [3]f32{0.00, 0.40, 1.00}
+WHITE_BLUE :: [3]f32{0.25, 0.80, 1.00}
+
+BAND_HEIGHT   :: 0.18 // how tall a slice is, in world units, when a glitch shoves slices sideways
+GLITCH_PERIOD :: 3.5  // seconds between glitches
+GLITCH_LENGTH :: 0.35 // how long each lasts, in seconds
+SCAN_DENSITY  :: 9.0  // scanlines per world unit of height
+
+when TARGET == .PICA200 {
+	// The sine-free hash from docs/shader_language.md section 14: `sin(x) * 43758` can't move to the 3DS (sin does not exist
+	// in its vertex stage, and sin_approx's error times 43758 is a different number). The pattern of glitched strips differs
+	// from the PC's, which only has to look random
+	hash :: proc(p: [2]f32) -> f32 {
+		q := fract(p * 0.1031)
+		q = q + dot(q, [2]f32{q.y + 33.33, q.x + 33.33})
+		return fract((q.x + q.y) * q.x)
+	}
+
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+
+		world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+
+		since := frame.time - floor(frame.time / GLITCH_PERIOD) * GLITCH_PERIOD
+		if glitch > 0.0 && since < GLITCH_LENGTH {
+			slice := floor(world.y / BAND_HEIGHT)
+			step_number := floor(frame.time * 24.0)
+			roll := hash([2]f32{slice, step_number})
+			if roll > 0.65 {
+				world.x += (hash([2]f32{step_number, slice}) - 0.5) * 0.9 * glitch
+			}
+		}
+
+		output.position = frame.view_projection * world
+
+		eye := frame.view * world
+		view := [3]f32{-eye.x, -eye.y, -eye.z}
+		turned := frame.view * (render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+		n := normalize(turned.xyz)
+		facing := saturate(dot(n, normalize(view)))
+		grazing := 1.0 - facing
+		edge := grazing * grazing * grazing
+
+		// The sweeping bar, per vertex: it is as sharp as the mesh is dense
+		sweep := frame.time * 0.5
+		sweep = sweep - floor(sweep)
+		bar_distance := abs(world.y - (sweep * 4.0 - 0.5))
+		bar := 1.0 - smoothstep(0.0, 0.25, bar_distance)
+
+		// The scanlines are dropped on the 3DS: at 9 lines per world unit they are far finer than a vertex grid, so sampling
+		// them per vertex would alias into noise. Their average (about 0.775 of full brightness) stands in so the figure is
+		// not brighter than on the other targets
+		scan_average := 0.775
+
+		// sin_approx is only accurate for small angles, so the phase is wrapped to one turn first: 37 radians a second is
+		// 37 / 2pi turns, and fract() of that times 2pi is the same angle as time * 37 without the error of a large one
+		phase := fract(frame.time * 5.888733) * 6.2831855
+		shimmer := 0.93 + 0.07 * sin_approx(phase)
+		dip := hash([2]f32{floor(frame.time * 12.0), 3.0})
+		flicker := shimmer * (1.0 - 0.35 * step(0.92, dip))
+
+		base := input.color * render.tint
+		colour := lerp(base.rgb * CYAN, WHITE_BLUE, saturate(edge + bar * 0.6))
+		brightness := (0.55 + edge * 0.9 + bar * 0.4) * scan_average * flicker
+		alpha := saturate(0.18 + edge * 0.6 + bar * 0.25) * scan_average * flicker * base.a
+		output.color = [4]f32{colour.x * brightness, colour.y * brightness, colour.z * brightness, alpha}
+
+		return output
+	}
+
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		return v.color
+	}
+} else {
+	// A random number from 0 to 1 for a point on a plane. Same one-liner as the dissolve shader: the glitch only has to look random
+	hash :: proc(p: [2]f32) -> f32 {
+		h := sin(dot(p, [2]f32{127.1, 311.7})) * 43758.5453
+		return h - floor(h)
+	}
+
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+
+		world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+
+		// A glitch is a short burst, once per period. Inside it, each horizontal slice of the model gets its own random push
+		// sideways, and the choice of pushes changes 24 times a second so it jitters instead of sliding
+		since := frame.time - floor(frame.time / GLITCH_PERIOD) * GLITCH_PERIOD
+		if glitch > 0.0 && since < GLITCH_LENGTH {
+			slice := floor(world.y / BAND_HEIGHT)
+			step_number := floor(frame.time * 24.0)
+			roll := hash([2]f32{slice, step_number})
+			// Most slices stay where they are, so it reads as a few torn strips rather than the whole thing shaking
+			if roll > 0.65 {
+				world.x += (hash([2]f32{step_number, slice}) - 0.5) * 0.9 * glitch
+			}
+		}
+
+		output.position = frame.view_projection * world
+		output.color = input.color * render.tint
+		output.world = world.xyz
+
+		eye := frame.view * world
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+
+		turned := frame.view * (render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+		output.normal = normalize(turned.xyz)
+
+		return output
+	}
+
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		n := normalize(v.normal)
+		facing := saturate(dot(n, normalize(v.view)))
+
+		// Fresnel: bright where the surface turns away. Multiplied out rather than pow(): the base can reach 0
+		grazing := 1.0 - facing
+		edge := grazing * grazing * grazing
+
+		// Scanlines: thin dark gaps rolling slowly upward. fract() of the height gives a sawtooth; the smoothstep cuts the
+		// gap out of it with a soft edge so the lines don't shimmer
+		saw := v.world.y * SCAN_DENSITY - frame.time * 0.8
+		saw = saw - floor(saw)
+		scan := smoothstep(0.30, 0.45, saw)
+
+		// A brighter bar sweeping up through the figure, once every few seconds
+		sweep := frame.time * 0.5
+		sweep = sweep - floor(sweep)
+		bar_distance := abs(v.world.y - (sweep * 4.0 - 0.5))
+		bar := 1.0 - smoothstep(0.0, 0.25, bar_distance)
+
+		// Flicker: a steady shimmer with an occasional dip
+		shimmer := 0.93 + 0.07 * sin(frame.time * 37.0)
+		dip := hash([2]f32{floor(frame.time * 12.0), 3.0})
+		flicker := shimmer * (1.0 - 0.35 * step(0.92, dip))
+
+		colour := lerp(v.color.rgb * CYAN, WHITE_BLUE, saturate(edge + bar * 0.6))
+		brightness := (0.55 + edge * 0.9 + bar * 0.4) * lerp(0.35, 1.0, scan) * flicker
+
+		return [4]f32{colour.x * brightness, colour.y * brightness, colour.z * brightness, saturate(0.18 + edge * 0.6 + bar * 0.25) * lerp(0.4, 1.0, scan) * flicker * v.color.a}
+	}
+}

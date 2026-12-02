@@ -1,0 +1,125 @@
+// A CRT television as a full-screen pass: the scene is drawn into a render target, and this shader draws that target over
+// the window. Give it to render_upscaled_target(target, .STRETCH, shader = crt). Load the target with the LINEAR filter:
+// the picture is sampled at warped coordinates, and a POINT sampler would shimmer where the warp moves it.
+
+@(texture = 0) tex:Texture2D
+
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	uv:       [2]f32 `out:"texcoord0"`,
+	color:    [4]f32 `out:"color"`,
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model:        matrix[4, 4]f32,
+	tint:         [4]f32,
+	uv_rectangle: [4]f32,
+	alpha_cutoff: f32,
+}
+
+// All set by the game, with mb.set_shader_value(name, value, shader). Zero switches each effect off, so a uniform nobody
+// set leaves a plain picture and each effect can be added on its own
+@(uniform) curvature:    f32 // how much the glass bulges: 0.1 is gentle, 0.3 is a fishbowl
+@(uniform) aberration:   f32 // how far red and blue are pulled apart at the edges, in screen widths: 0.004 is plenty
+@(uniform) scanlines:    f32 // how dark the gaps between lines are, 0 to 1
+@(uniform) mask:         f32 // how strong the red/green/blue dot pattern is, 0 to 1
+@(uniform) vignette:     f32 // how much the corners darken, 0 to 1
+@(uniform) line_count:   f32 // scanlines from top to bottom; the game's picture height is the honest number
+@(uniform) resolution:   [2]f32 // the window's size in pixels, for the dot pattern
+
+TWO_PI :: 6.2831853
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+	output.uv = lerp(render.uv_rectangle.xy, render.uv_rectangle.zw, input.uv)
+	when TARGET == .PICA200 {
+		// The 3DS has no pixel shader, so the flicker (the one effect that is the same for every pixel) is worked out here
+		// and travels in the colour, which the fragment stage multiplies in. sin_approx is the 3DS's sine (section 15); its
+		// error grows with the angle, but this wobbles the picture by 1.2% so that error is far below anything visible.
+		// The tint is not used: the PC version ignores it too, and an alpha of 1 matches the PC's opaque result
+		flicker := 1.0 + 0.012 * sin_approx(frame.time * 90.0)
+		output.color = [4]f32{flicker, flicker, flicker, 1.0}
+	}
+	return output
+}
+
+// The 3DS draws the picture plainly. Its fragment stage is a few fixed combiner stages (shader_pica.md): it cannot compute
+// a texture coordinate per pixel (so no barrel distortion and no colour fringing: MBS-E20), cannot take dot, cos, floor or
+// step (so no vignette, scanlines or phosphor dots: MBS-E2), and the quad this is drawn on has four vertices, too few to
+// do the warp there instead. Curvature, aberration, scanlines, mask and vignette are all dropped on the 3DS; only the
+// flicker survives, from vertex_main. A bake of the scanlines and dots into a texture drawn over the picture would be the
+// way to get those back, and needs an asset this shader has no way to ask for
+when TARGET == .PICA200 {
+fragment_main :: proc(v: Varying) -> [4]f32 {
+	return sample(tex, v.uv) * v.color
+}
+} else {
+fragment_main :: proc(v: Varying) -> [4]f32 {
+	// Centred coordinates: (-1, -1) top left to (1, 1) bottom right
+	c := v.uv * 2.0 - [2]f32{1.0, 1.0}
+	edge := dot(c, c)
+
+	// 1. Barrel distortion: the further a point is from the centre, the further out its source is pulled. The corners
+	// reach for pixels beyond the picture, which is what leaves the dark rounded border of a tube
+	// Scaled back by 1 + curvature first, so the middle of each side lands exactly on the picture's edge and only the
+	// corners reach past it. Without that the whole picture shrinks away from the window
+	warped := c * (1.0 + curvature * edge) / (1.0 + curvature)
+	uv := warped * 0.5 + [2]f32{0.5, 0.5}
+	if uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 {
+		return [4]f32{0.0, 0.0, 0.0, 1.0}
+	}
+
+	// 2. Chromatic aberration: red is read a little outward and blue a little inward, along the line from the centre,
+	// so the split grows towards the edges and the middle stays sharp. Green is the reference
+	shift := c * aberration
+	red := sample(tex, uv + shift).x
+	green := sample(tex, uv).y
+	blue := sample(tex, uv - shift).z
+	colour := [3]f32{red, green, blue}
+
+	// 3. Scanlines: a cosine, so the lines are dark in a smooth band rather than a hard stripe
+	lines := line_count
+	if lines <= 0.0 {
+		lines = 240.0
+	}
+	gap := 0.5 - 0.5 * cos(uv.y * lines * TWO_PI)
+	colour = colour * (1.0 - scanlines * gap)
+
+	// 4. Phosphor dots: each column of the window is one of red, green or blue, and the other two are dimmed
+	res := resolution
+	if res.x <= 0.0 {
+		res = [2]f32{1280.0, 720.0}
+	}
+	column := floor(v.uv.x * res.x)
+	column = column - 3.0 * floor(column / 3.0)
+	is_red := 1.0 - step(0.5, column)
+	is_green := step(0.5, column) * (1.0 - step(1.5, column))
+	is_blue := step(1.5, column)
+	dots := [3]f32{0.55 + 0.45 * is_red, 0.55 + 0.45 * is_green, 0.55 + 0.45 * is_blue}
+	colour = colour * lerp([3]f32{1.0, 1.0, 1.0}, dots, mask)
+
+	// 5. A slight flicker, and the corners darkening
+	flicker := 1.0 + 0.012 * sin(frame.time * 90.0)
+	colour = colour * flicker * (1.0 - vignette * edge * 0.5)
+
+	// The lines and dots take light away; a little gain gives it back so the picture is not dimmer for being a television
+	colour = colour * (1.0 + 0.3 * scanlines + 0.25 * mask)
+
+	return [4]f32{colour.x, colour.y, colour.z, 1.0}
+}
+}

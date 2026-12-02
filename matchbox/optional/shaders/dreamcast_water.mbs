@@ -1,0 +1,231 @@
+// dreamcast_water.mbs
+//
+// Water the way the Dreamcast and PS2 drew it (Sonic Adventure's Emerald Coast, Super Mario Sunshine's Delfino Plaza): no
+// lighting, no reflections. Four things carry the look:
+//
+//   1. flat, saturated colour in a few steps from shallow turquoise to deep blue, instead of a smooth gradient
+//   2. thin white caustic lines sliding over it, hard-edged rather than blurred
+//   3. a ring of white foam where the water meets the shore, wobbling and pulsing
+//   4. translucent shallows, so the sandy slope shows through, and nearly solid deep water
+//
+// The shore is worked out, not read from a depth buffer: the game says where the island is with the `island` uniform
+// (x, z, radius), and the distance from there is the "depth". Old games baked this into vertex colours; this is the same
+// idea with the bake done on the GPU.
+//
+// PC and Vita work all of this out per pixel from the world position. The 3DS's fixed fragment stage cannot
+// (docs/shader_language.md, part 3), so there the colour, the foam and the alpha are worked out per VERTEX in vertex_main and
+// carried in the vertex colour, and the caustic web and the white ripple marks are dropped: they are finer than any water
+// grid's vertices and would turn to noise when interpolated.
+
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+	normal:   [3]f32 `attr:"normal"`, // unused, but the water grid is a lit mesh and its vertex layout has it
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	color:    [4]f32 `out:"color"`,
+	ground:   [2]f32 `out:"texcoord1"`, // where this pixel is on the ground (world x and z): the caustics and the shore read it
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4, 4]f32,
+	tint:  [4]f32,
+}
+
+// Set by the game: mb.set_shader_value("island", [3]f32{0, 0, 3.7}, shader). Where the shore is: the island's centre
+// (x, z) and the radius where it meets the water. All zero means no island, and the water is all deep.
+@(uniform) island: [3]f32
+
+// The palette. These are LINEAR values: the PC framebuffer is sRGB, which lifts them on the way to the screen (a 0.38 green
+// shows as about 0.65), so they look darker written down than they do drawn. Picking them as if they were screen colours
+// gives a washed-out sea, which is what the first version of this did
+//
+// Four stops, read off the Mario Sunshine beach screenshot: a yellow-green where the sand shows through, a mint turquoise,
+// then a bright saturated cyan that holds for most of the sea, and a real blue only far out, at the horizon. The water is
+// mostly cyan: an earlier version went blue by 16 units out, and it read as the wrong sea
+SHORE_FOAM :: [3]f32{1.00, 1.00, 0.96}
+PALE       :: [3]f32{0.50, 0.85, 0.40} // screen colour about (190, 238, 170): water thin enough to be sand-tinted
+SHALLOW    :: [3]f32{0.10, 0.76, 0.55} // about (90, 226, 195): mint turquoise
+MIDDLE     :: [3]f32{0.00, 0.75, 0.75} // about (0, 225, 225): the bright cyan most of the sea is
+DEEP       :: [3]f32{0.00, 0.14, 0.50} // about (0, 105, 190): the blue band at the horizon
+SAND_TINT  :: [3]f32{0.83, 0.68, 0.31} // about (235, 215, 150): the sand showing through the shallows
+LINES      :: [3]f32{0.80, 1.00, 0.90} // the caustic web over the shallows
+FLECK      :: [3]f32{0.85, 1.00, 1.00} // the small white ripple marks on the water
+
+// How much smaller the ripple marks are than the pattern they are cut from: 1.0 is as first drawn, 2.0 is half the size
+MARK_SCALE :: 1.7
+
+// One layer of caustic lines at `p`: 1 on a line and 0 off it. Two sine waves summed cross zero along curving lines, and
+// "close to zero" is a thin ridge. The position is wobbled first by two more sines, so the lines bend and drift like they
+// do on a pool floor, instead of running straight
+caustic :: proc(p: [2]f32, time: f32) -> f32 {
+	wobble := [2]f32{sin_approx(p.y * 1.3 + time * 0.7), sin_approx(p.x * 1.1 + time * 0.9)}
+	warped := p + wobble * 0.4
+	crossing := sin_approx(warped.x * 2.1 + time) + sin_approx(warped.y * 2.4 - time * 1.2)
+	return saturate(1.0 - abs(crossing) * 1.6)
+}
+
+// Soft drifting patches of lighter and darker water, 0 to 1: what a Wave Race style sea has instead of detail. Two sines
+// multiplied, each with its position warped by the other axis so the patches are irregular, at a low frequency so each one
+// is several units across. Smooth all the way: there is no step() here, so no edge anywhere. (The first two versions of this
+// shader drew crisp dashes and lines, which is the Mario Sunshine look and not this one)
+mottle :: proc(p: [2]f32, time: f32) -> f32 {
+	across := sin_approx(p.x * 0.55 + 1.4 * sin_approx(p.y * 0.35 + time * 0.12))
+	along := sin_approx(p.y * 0.62 + 1.2 * sin_approx(p.x * 0.41 - time * 0.10))
+	return 0.5 + 0.5 * across * along
+}
+
+// Small wavy white marks, 0 to 1, like the ripple flecks on Mario Sunshine's sea. Each layer is ONE sine bent by a second:
+// thin wavy lines, kept soft with smoothstep, shown only inside small patches so what is left is a short wavy dash. Two
+// layers at different angles and patches, so the dashes don't all lean the same way. (Two earlier tries failed: a "sheen"
+// of long pale streaks read as ocean swell stripes, and reusing the caustic lines drew big stars where they cross)
+flecks :: proc(ground: [2]f32, time: f32, sparsity: f32) -> f32 {
+	// Everything below is drawn on a pattern scaled up by MARK_SCALE, so each mark and each patch comes out that much
+	// smaller on the water, with the same number of them per patch. In the reference the marks stay small across the whole
+	// view; at 1.0 they were much bigger than that
+	p := ground * MARK_SCALE
+
+	line_a := 0.5 + 0.5 * sin_approx(p.x * 5.0 + p.y * 1.7 + 1.6 * sin_approx(p.y * 3.3 + time * 0.6))
+	line_b := 0.5 + 0.5 * sin_approx(p.y * 4.6 - p.x * 2.1 + 1.5 * sin_approx(p.x * 2.9 - time * 0.5))
+
+	// Thin lines (the smoothstep keeps only the very top of each wave) in few patches: the first try here was thick and
+	// everywhere, and read as far too strong next to the reference's small, faint marks. `sparsity` is 0 near the shore and
+	// 1 far out: it raises the patch threshold, so the patches shrink and thin out with distance. In the reference the marks
+	// crowd the water just off the beach and give out towards the horizon
+	lowest := 0.70 + 0.16 * sparsity
+	patch_a := smoothstep(lowest, lowest + 0.16, mottle(p * 2.2 + [2]f32{11.0, 4.0}, time))
+	patch_b := smoothstep(lowest, lowest + 0.16, mottle(p * 2.0 + [2]f32{3.0, 17.0}, time))
+	return max(smoothstep(0.945, 0.995, line_a) * patch_a, smoothstep(0.945, 0.995, line_b) * patch_b)
+}
+
+// 3DS only: mottle() above with its four sines packed into two calls on [2]f32 (the same maths: lane x is `across`, lane y
+// is `along`). sin_approx on a vector costs the same as on a scalar, and the vertex unit's 16 temporaries do not hold a shader
+// this size with the scalar version inlined twice
+when TARGET == .PICA200 {
+	mottle_packed :: proc(p: [2]f32, time: f32) -> f32 {
+		inner := sin_approx([2]f32{p.y * 0.35 + time * 0.12, p.x * 0.41 - time * 0.10})
+		outer := sin_approx([2]f32{p.x * 0.55, p.y * 0.62} + [2]f32{1.4, 1.2} * inner)
+		return 0.5 + 0.5 * outer.x * outer.y
+	}
+}
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+
+	// A slow bob, small enough that the water reads as flat from the usual camera: the colour does the work here, not
+	// the shape. Two waves so it isn't one rolling sine
+	world.y += 0.06 * sin_approx(world.x * 0.8 + frame.time * 1.2) + 0.04 * sin_approx(world.z * 0.9 - frame.time)
+
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+	output.ground = world.xz
+
+	// 3DS: the colour, as the fragment stage below works it out per pixel, but per vertex: the ramp by distance from the
+	// shore, the drifting mottle, sand showing through, the foam and the alpha. DROPPED here: the caustic web (`web`) and
+	// the ripple marks (`flecks`). The shore, the foam band and the mottle are all several units across, so a water grid
+	// carries them; the lines and marks are not. Interpolated across triangles, so a coarse grid softens the foam edge.
+	// Written with few named locals because every local keeps one of the vertex unit's 16 temporaries until the end
+	when TARGET == .PICA200 {
+		shore := 100.0
+		if island.z > 0.0 {
+			shore = length(world.xz - island.xy) - island.z
+		}
+		clearness := 1.0 - saturate(shore / 5.0)
+
+		body := lerp(PALE, SHALLOW, saturate(shore / 2.5))
+		body = lerp(body, MIDDLE, saturate((shore - 2.0) / 4.0))
+		body = lerp(body, DEEP, saturate((shore - 14.0) / 16.0))
+		body = body * (0.92 + 0.16 * mottle_packed(world.xz, frame.time))
+		body = lerp(body, SAND_TINT, clearness * clearness * mottle_packed(world.xz * 1.7 + [2]f32{5.0, 2.0}, frame.time * 1.3) * 0.45)
+
+		// The lap is lane x times lane y, the pulse is lane z: all three sines in one call
+		waves := sin_approx([3]f32{world.x * 2.2 + frame.time * 1.4, world.z * 2.0 - frame.time * 0.9, frame.time * 1.1})
+		edge := shore + 0.22 * waves.x * waves.y
+		foam := max(1.0 - smoothstep(0.05, 0.55, edge), (1.0 - smoothstep(0.03, 0.16, abs(edge - (1.0 + 0.5 * waves.z)))) * 0.55)
+		foam = foam * step(0.0 - 0.3, shore)
+		body = lerp(body, SHORE_FOAM, foam)
+		output.color = [4]f32{body.x, body.y, body.z, max(lerp(0.5, 1.0, 1.0 - clearness), foam * 0.9) * output.color.a}
+	}
+	return output
+}
+
+when TARGET == .PICA200 {
+	// 3DS: everything arrived in the vertex colour, so the fragment stage is one REPLACE of it. The `when` has to wrap the
+	// whole procedure: the 3DS reads a fragment shader as a plain list of lines, and a `when` inside is a block it cannot read
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		return v.color
+	}
+} else {
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		// How far this pixel is from the shore, in world units: 0 at the water's edge, growing outwards. No island, no shore
+		shore := 100.0
+		if island.z > 0.0 {
+			shore = length(v.ground - island.xy) - island.z
+		}
+
+		// Colour by distance from the shore, a smooth ramp through the four stops. Each lerp finishes its own stretch, so the
+		// stops sit at 0, 2.5, 6 and 30 units out. The cyan holds from about 6 to 14 and only then turns blue, so the blue is a
+		// far band and not the whole sea. A first version used flat steps here, which looked like a map; the references all blend
+		pale_to_shallow := saturate(shore / 2.5)
+		shallow_to_middle := saturate((shore - 2.0) / 4.0)
+		middle_to_deep := saturate((shore - 14.0) / 16.0)
+		body := lerp(PALE, SHALLOW, pale_to_shallow)
+		body = lerp(body, MIDDLE, shallow_to_middle)
+		body = lerp(body, DEEP, middle_to_deep)
+
+		// How much of the sandy floor you can see: all of it at the water's edge, none by 5 units out
+		clearness := 1.0 - saturate(shore / 5.0)
+
+		// Soft patches of lighter and darker water, but only 8% either way: the sea in the reference is nearly one even colour,
+		// and 18% stretched by perspective into long bands, which is what an earlier version showed
+		body = body * (0.92 + 0.16 * mottle(v.ground, frame.time))
+
+		// Sand showing through in the shallows, in its own set of patches so it streaks instead of tinting evenly
+		sand_patches := mottle(v.ground * 1.7 + [2]f32{5.0, 2.0}, frame.time * 1.3)
+		body = lerp(body, SAND_TINT, clearness * clearness * sand_patches * 0.45)
+
+		// A faint, soft caustic web on the floor of the shallows. smoothstep keeps its edges blurred, and it is much fainter
+		// than the crisp web the first versions drew
+		web_a := caustic(v.ground * 2.0, frame.time)
+		web_b := caustic(v.ground * 3.3 + [2]f32{3.0, 7.0}, frame.time * 0.8)
+		web := smoothstep(0.45, 0.95, max(web_a, web_b))
+		body = lerp(body, LINES, web * clearness * 0.28)
+
+		// Long pale streaks on open water, where there is no floor to show
+		// Small white curls on the open water, soft and sparse. They fade out well past the island: far away they would shrink
+		// to a noisy speckle
+		// Weighted towards the shore: full strength just past the shallows, thinning from about 3 units out and almost gone by 13,
+		// both in how bright each mark is (`crowding`) and in how many patches there are at all (`sparsity`, into flecks()).
+		// The first attempt started this at 6 units and ended at 20, and nothing seemed to change: from this camera the
+		// foreground is already 8 to 12 units off the island, so a ramp that began later never reached it
+		sparsity := saturate((shore - 3.0) / 10.0)
+		crowding := lerp(1.0, 0.2, sparsity)
+		far_fade := 1.0 - saturate((shore - 12.0) / 8.0)
+		body = lerp(body, FLECK, flecks(v.ground, frame.time, sparsity) * (1.0 - clearness) * far_fade * crowding * 0.38)
+
+		// Foam: a soft-edged band hugging the shore, plus a fainter ring that pulses outwards and back. The edge is wobbled so
+		// it laps rather than being a perfect circle. smoothstep keeps both edges blurred, like the reference's
+		lap := 0.22 * sin_approx(v.ground.x * 2.2 + frame.time * 1.4) * sin_approx(v.ground.y * 2.0 - frame.time * 0.9)
+		edge := shore + lap
+		pulse := 1.0 + 0.5 * sin_approx(frame.time * 1.1)
+		band := 1.0 - smoothstep(0.05, 0.55, edge)
+		ring := (1.0 - smoothstep(0.03, 0.16, abs(edge - pulse))) * 0.55
+		foam := max(band, ring) * step(0.0 - 0.3, shore) // nothing inside the island's own edge
+		colour := lerp(body, SHORE_FOAM, foam)
+
+		// Translucent shallows, solid deep water. Foam is mostly solid so it stays white against the sand. Fully solid at
+		// depth: even 5% of the pale sky behind it greyed the deep colour
+		alpha := max(lerp(0.5, 1.0, 1.0 - clearness), foam * 0.9)
+		return [4]f32{colour.x, colour.y, colour.z, alpha * v.color.a}
+	}
+}

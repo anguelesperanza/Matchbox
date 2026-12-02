@@ -1,0 +1,163 @@
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+	normal:   [3]f32 `attr:"normal"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	color:    [4]f32 `out:"color"`,
+	quat:     [4]f32 `out:"normalquat"`,
+	view:     [3]f32 `out:"view"`,
+	normal:   [3]f32 `out:"texcoord1"`, // STEP 5: the eye-space normal as a plain vector, for the colour
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4, 4]f32,
+	tint:  [4]f32,
+}
+
+// STEP 4: one wave as a helper. It returns the height at `p` (a ground position) and the slope along x and z.
+// `direction` is the way the crest travels, `frequency` how tightly packed the crests are, `speed` how fast they move
+Wave :: struct {
+	height: f32,
+	slope:  [2]f32,
+}
+
+wave :: proc(p: [2]f32, direction: [2]f32, frequency: f32, speed: f32, amplitude: f32, time: f32) -> Wave {
+	phase := dot(p, direction) * frequency + time * speed
+	result: Wave
+	result.height = amplitude * sin_approx(phase)
+	result.slope = direction * (amplitude * frequency * cos_approx(phase))
+	return result
+}
+
+DEEP    :: [3]f32{0.02, 0.15, 0.30}
+SHALLOW :: [3]f32{0.10, 0.55, 0.60}
+SKY     :: [3]f32{0.65, 0.80, 0.95}
+
+// STEP 7: set by the game: mb.set_shader_value("wave_height", 0.5, water_shader). Zero is read as 1, so a uniform
+// nobody set is a moving sea and not a flat one
+@(uniform) wave_height: f32
+
+when TARGET == .PICA200 {
+	// The 3DS version. Two things differ from the PC and Vita one below, and the visible result is the same up to the first:
+	//
+	// 1. The fragment stage cannot normalize, take a dot product or pick a colour per pixel, so the whole surface colour is
+	//    worked out here, per vertex, with the same formulas the fragment stage uses on PC and Vita, and handed on in the
+	//    vertex colour. The 3DS fragment stage then only lights it. `facing` and `fresnel` are interpolated across each
+	//    triangle instead of recomputed per pixel, which is smooth enough for a water grid.
+	// 2. The vertex unit has 16 temporaries and every named local keeps one until the procedure ends, so the two waves are
+	//    packed into [2]f32 values (sin_approx and cos_approx run all lanes for the cost of one) instead of two `wave()`
+	//    calls, which needed more than 16. The sums are the same as `wave()`: height is amplitude * sin(phase) and the slope
+	//    is direction * (amplitude * frequency * cos(phase)), added over both waves.
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+
+		scale := wave_height
+		if scale <= 0.0 {
+			scale = 1.0
+		}
+
+		world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+
+		// Wave a is lane x, wave b is lane y: phase is dot(ground, direction) * frequency + time * speed
+		phase := [2]f32{dot(world.xz, [2]f32{0.8, 0.6}) * 0.9, dot(world.xz, [2]f32{-0.4, 0.9}) * 1.7} + [2]f32{1.3, 1.9} * frame.time
+		rise := sin_approx(phase) * ([2]f32{0.12, 0.05} * scale)
+		run := cos_approx(phase) * ([2]f32{0.12 * 0.9, 0.05 * 1.7} * scale)
+		world.y += rise.x + rise.y
+		output.position = frame.view_projection * world
+
+		eye := frame.view * world
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+
+		// The slope is direction_a * run.x + direction_b * run.y, written out
+		turned := frame.view * [4]f32{-(0.8 * run.x - 0.4 * run.y), 1.0, -(0.6 * run.x + 0.9 * run.y), 0.0}
+		eye_normal := normalize(turned.xyz)
+		output.quat = normal_quaternion(eye_normal)
+
+		facing := saturate(dot(eye_normal, normalize(output.view)))
+		grazing := 1.0 - facing
+		fresnel := grazing * grazing * grazing * grazing
+		colour := lerp(lerp(DEEP, SHALLOW, facing), SKY, fresnel)
+		output.color = [4]f32{colour.x, colour.y, colour.z, lerp(0.7, 1.0, fresnel) * input.color.a * render.tint.a}
+		return output
+	}
+} else {
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+
+		// STEP 7: how tall the game wants the waves
+		scale := wave_height
+		if scale <= 0.0 {
+			scale = 1.0
+		}
+
+		// 1. The vertex in the world: the model matrix times the position, with w = 1.0 so it moves with the model
+		world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+
+		// Two waves crossing at different angles and speeds. world.xz is the position on the ground
+		a := wave(world.xz, [2]f32{0.8, 0.6}, 0.9, 1.3, 0.12 * scale, frame.time)
+		b := wave(world.xz, [2]f32{-0.4, 0.9}, 1.7, 1.9, 0.05 * scale, frame.time)
+		height := a.height + b.height
+		slope := a.slope + b.slope
+		world.y += height
+
+		// 2. Clip space, where the GPU decides what is on screen
+		output.position = frame.view_projection * world
+
+		// 3. The vertex colour times the draw's tint
+		output.color = input.color * render.tint
+
+		// 4. The eye sits at the origin of eye space, so the way back to it is the position negated
+		eye := frame.view * world
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+
+		// 5. The normal of the bent surface, in eye space. Handed on twice: as the quaternion the lighting built-ins read,
+		// and (STEP 5) as the plain vector the fragment stage's colour needs
+		surface_normal := normalize([3]f32{-slope.x, 1.0, -slope.y})
+		turned := frame.view * [4]f32{surface_normal.x, surface_normal.y, surface_normal.z, 0.0}
+		eye_normal := normalize(turned.xyz)
+		output.quat = normal_quaternion(eye_normal)
+		output.normal = eye_normal
+
+		return output
+	}
+}
+
+when TARGET == .PICA200 {
+	// The surface colour arrives finished in the vertex colour (see vertex_main), so what is left is the lighting: the
+	// same `diffuse * colour + specular` the engine's own lit shader uses, which is one combiner stage on the 3DS. The `when`
+	// has to wrap the whole procedure: the 3DS reads a fragment shader as a plain list of lines, and a `when` inside one is a
+	// block it cannot read
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		return light_diffuse(v.quat, v.view) * v.color + light_specular(v.quat, v.view)
+	}
+} else {
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		n := normalize(v.normal)
+		toward_eye := normalize(v.view)
+		facing := saturate(dot(n, toward_eye))
+
+		// STEP 6: fresnel. Water is clear looking down and mirror-like at a grazing angle: 0 looking down, towards 1 at a
+		// grazing angle. Multiplied out rather than pow(): the base can reach 0, and pow of zero is outside its domain
+		grazing := 1.0 - facing
+		fresnel := grazing * grazing * grazing * grazing
+
+		body := lerp(DEEP, SHALLOW, facing)
+		colour := lerp(body, SKY, fresnel) // towards the sky as the angle gets shallow
+
+		lit := light_diffuse(v.quat, v.view)
+		rgb := colour * lit.rgb + light_specular(v.quat, v.view).rgb
+
+		// A little see-through looking down, solid at a grazing angle. Only shows if blending is on for the draw
+		return [4]f32{rgb.x, rgb.y, rgb.z, lerp(0.7, 1.0, fresnel) * v.color.a}
+	}
+}

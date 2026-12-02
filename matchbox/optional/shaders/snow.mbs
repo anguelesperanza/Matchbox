@@ -1,0 +1,198 @@
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+	normal:   [3]f32 `attr:"normal"`,
+}
+
+when TARGET == .PICA200 {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		color:    [4]f32 `out:"color"`, // rgb: the surface colour already blended towards snow; a: the object's alpha
+		quat:     [4]f32 `out:"normalquat"`,
+		view:     [3]f32 `out:"view"`,
+	}
+} else {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		color:    [4]f32 `out:"color"`,
+		quat:     [4]f32 `out:"normalquat"`,
+		view:     [3]f32 `out:"view"`,
+		local:    [3]f32 `out:"texcoord1"`, // the position in the model's own space: the snow pattern is fixed to the object, so it does not slide when the object turns
+		up:       f32    `out:"texcoord2"`, // how far this point's normal points at the sky, in the WORLD: 1 flat on top, 0 a wall, -1 an underside
+	}
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4, 4]f32,
+	tint:  [4]f32,
+}
+
+// Set by the game: mb.set_shader_value("snow_amount", f32(0.5), shader). 0 is bare, 1 is buried. A uniform nobody set is 0
+@(uniform) snow_amount: f32
+
+// Set by the game: how thick the snow lies, in model units, at full cover. 0 lays it flat on the surface. Thickness pushes
+// each vertex out along its normal, which suits smooth shapes (a sphere, a cylinder's side) and tears a hard-edged one: on
+// a cube every face has its own normal, so the faces lift apart and leave slits at the edges. Hard-edged shapes want 0
+@(uniform) snow_depth: f32
+
+SNOW :: [3]f32{0.92, 0.95, 1.00}
+
+NOISE_SCALE :: 2.2   // how big the patches are where the edge of the snow wanders: bigger is finer
+RAGGEDNESS  :: 0.6   // how far the noise can push the edge, in units of "how upward-facing"
+
+when TARGET == .PICA200 {
+	// The 3DS fragment stage has no per-pixel noise or smoothstep, so how snowy a point is gets decided per vertex, and the
+	// colour is blended towards white there. The edge of the snow is then a gradient across each triangle rather than a
+	// crisp wandering line, and the glint speckle is dropped (it needs a per-pixel hash). The lighting stays per pixel
+
+	// Sine-free hash (docs/shader_language.md section 14): the sin one-liner can't run on the 3DS, and the wandering edge only
+	// has to look random
+	hash :: proc(p: [2]f32) -> f32 {
+		q := fract(p * 0.1031)
+		q = q + dot(q, [2]f32{q.y + 33.33, q.x + 33.33})
+		return fract((q.x + q.y) * q.x)
+	}
+
+	// Two-dimensional value noise on a plane slanted through the model's space, not the PC's three-dimensional one:
+	// eight corner hashes of the 3D kind need more than the 3DS vertex unit's 16 temporary registers, four fit. The
+	// field still changes in every direction but one (the slant, 0.7 and 0.4 per unit of z), along which it is constant,
+	// so the edge of the snow can streak a little along that line; it only has to wander
+	noise :: proc(p: [3]f32) -> f32 {
+		s := p.xy + [2]f32{p.z * 0.7, p.z * 0.4}
+		i := floor(s)
+		f := s - i
+		u := f * f * (3.0 - 2.0 * f)
+		bottom := lerp(hash(i), hash(i + [2]f32{1.0, 0.0}), u.x)
+		top := lerp(hash(i + [2]f32{0.0, 1.0}), hash(i + [2]f32{1.0, 1.0}), u.x)
+		return lerp(bottom, top, u.y)
+	}
+
+	cover :: proc(up: f32, local: [3]f32, amount: f32) -> f32 {
+		wander := (noise(local * NOISE_SCALE) - 0.5) * RAGGEDNESS
+		limit := 1.35 - saturate(amount) * 1.7
+		return smoothstep(limit, limit + 0.10, up + wander)
+	}
+
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+
+		// Only the height of the world normal is kept, so no vector is held while the noise runs
+		up := normalize((render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0}).xyz).y
+
+		snow := cover(up, input.position, snow_amount)
+		pushed := input.position + input.normal * (snow * snow_depth)
+
+		world := render.model * [4]f32{pushed.x, pushed.y, pushed.z, 1.0}
+		output.position = frame.view_projection * world
+
+		base := input.color * render.tint
+		painted := lerp(base.rgb, SNOW, snow)
+		output.color = [4]f32{painted.x, painted.y, painted.z, base.a}
+
+		eye := frame.view * world
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+		turned := frame.view * (render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+		output.quat = normal_quaternion(normalize(turned.xyz))
+
+		return output
+	}
+
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		// The PC adds the highlight to the bare surface only; here it is added everywhere, so snow carries a sheen
+		lit := light_diffuse(v.quat, v.view)
+		specular := light_specular(v.quat, v.view)
+		return lit * v.color + specular
+	}
+} else {
+	// A random number from 0 to 1 for a whole-number point in space: the sin one-liner from the dissolve shader
+	hash :: proc(p: [3]f32) -> f32 {
+		h := sin(dot(p, [3]f32{127.1, 311.7, 74.7})) * 43758.5453
+		return h - floor(h)
+	}
+
+	noise :: proc(p: [3]f32) -> f32 {
+		i := floor(p)
+		f := p - i
+		u := f * f * (3.0 - 2.0 * f)
+		c000 := hash(i)
+		c100 := hash(i + [3]f32{1.0, 0.0, 0.0})
+		c010 := hash(i + [3]f32{0.0, 1.0, 0.0})
+		c110 := hash(i + [3]f32{1.0, 1.0, 0.0})
+		c001 := hash(i + [3]f32{0.0, 0.0, 1.0})
+		c101 := hash(i + [3]f32{1.0, 0.0, 1.0})
+		c011 := hash(i + [3]f32{0.0, 1.0, 1.0})
+		c111 := hash(i + [3]f32{1.0, 1.0, 1.0})
+		return lerp(
+			lerp(lerp(c000, c100, u.x), lerp(c010, c110, u.x), u.y),
+			lerp(lerp(c001, c101, u.x), lerp(c011, c111, u.x), u.y),
+			u.z,
+		)
+	}
+
+	// How much snow lies at a point: 0 to 1. `up` is how far the surface faces the sky, `local` where it is on the model.
+	// A point is snowy when "faces the sky, plus a little noise" is past a limit that falls as more snow settles. The noise
+	// is what makes the edge wander instead of running as a clean line round the object, and the soft step is what makes it
+	// an edge at all rather than a gradient
+	cover :: proc(up: f32, local: [3]f32, amount: f32) -> f32 {
+		wander := (noise(local * NOISE_SCALE) - 0.5) * RAGGEDNESS
+		// At amount 0 the limit is above anything a surface can reach, so nothing is covered; at 1 it is below everything
+		limit := 1.35 - saturate(amount) * 1.7
+		return smoothstep(limit, limit + 0.10, up + wander)
+	}
+
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+
+		// The normal turned into the world, where "up" is a fixed direction. (A model scaled unevenly would skew this; the
+		// shapes here are not)
+		world_normal := normalize((render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0}).xyz)
+		up := world_normal.y
+
+		// Snow has thickness: where it lies, the vertex is pushed outwards along its normal, which rounds the silhouette
+		// and lifts the snow off the surface (see snow_depth for when not to). It uses the same cover() the fragment does, so what is lifted is what is white
+		lift := cover(up, input.position, snow_amount) * snow_depth
+		pushed := input.position + input.normal * lift
+
+		world := render.model * [4]f32{pushed.x, pushed.y, pushed.z, 1.0}
+		output.position = frame.view_projection * world
+		output.color = input.color * render.tint
+		output.local = input.position
+		output.up = up
+
+		eye := frame.view * world
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+		turned := frame.view * (render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+		output.quat = normal_quaternion(normalize(turned.xyz))
+
+		return output
+	}
+
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		lit := light_diffuse(v.quat, v.view)
+		specular := light_specular(v.quat, v.view).rgb
+
+		// Interpolated normals are a little short of unit length in the middle of a face, and a small error in `up` shifts
+		// the edge, so it is the same value the vertex stage used, interpolated, and nothing is renormalised here
+		snow := cover(v.up, v.local, snow_amount)
+
+		// Underneath: whatever the object is made of, lit as usual
+		surface := v.color.rgb * lit.rgb + specular
+
+		// On top: white, lit, with a glint. The glint is a fine speckle that only some points show at a time, each blinking
+		// on its own beat, which is what a frozen crust does when the light catches a crystal
+		speck := noise(v.local * 38.0)
+		blink := 0.5 + 0.5 * sin(frame.time * 2.5 + speck * 40.0)
+		glint := step(0.93, speck) * blink
+		crust := SNOW * lit.rgb + [3]f32{glint, glint, glint} * 0.8
+
+		rgb := lerp(surface, crust, snow)
+		return [4]f32{rgb.x, rgb.y, rgb.z, v.color.a}
+	}
+}

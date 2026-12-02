@@ -1,0 +1,101 @@
+// sand.mbs
+//
+// The island's sand, lit exactly as the engine's own lit shader lights it, with one addition: the sand just above the
+// waterline is wet. It is darker and shinier, and the line between wet and dry laps up and down the slope, the way the
+// water's edge does on the beach in the Mario Sunshine screenshot.
+//
+// This has to be a shader of its own, not a part of dreamcast_water.mbs. Wherever the sand is above the water, the sand
+// hides the water plane (the depth test throws the water's pixels away), so the water shader never gets to draw there.
+//
+// PC and Vita work the wet line out per pixel from the sand's height. The 3DS has no per-pixel maths, so it works it out
+// per vertex and carries it in the vertex colour (see below); the beach mesh needs enough vertices for the line to show,
+// and the extra shine of wet sand is dropped there.
+
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+	normal:   [3]f32 `attr:"normal"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	color:    [4]f32 `out:"color"`,
+	quat:     [4]f32 `out:"normalquat"`,
+	view:     [3]f32 `out:"view"`,
+	world:    [3]f32 `out:"texcoord1"`, // where this pixel is in the world: its height decides how wet it is
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4, 4]f32,
+	tint:  [4]f32,
+}
+
+// What wet sand does to the colour of dry sand: each channel multiplied. Damp sand is darker, and a little more orange-brown
+// than dry, because it loses less red than blue
+WET_TINT :: [3]f32{0.70, 0.60, 0.48}
+
+// How far above the waterline the sand is still damp, in world units of height. The beach slopes gently, so this is a
+// wider band along the ground than it is tall
+DAMP_HEIGHT :: 0.60
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+	output.world = world.xyz
+
+	// The same eye-space normal and view vector the engine's lit shader hands the fragment stage (mesh_lit.mbs)
+	eye := frame.view * world
+	output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+	turned := frame.view * (render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+	output.quat = normal_quaternion(normalize(turned.xyz))
+
+	// 3DS: the same lap, wet line and darkening as the fragment stage below, per vertex, folded into the vertex colour
+	// because the 3DS fragment stage has no sin_approx or smoothstep. Interpolated across triangles, so the wet line is
+	// as sharp as the mesh is fine. The vertex stage's sin_approx is the same polynomial as PC's, so the lap matches
+	when TARGET == .PICA200 {
+		lap := 0.10 * sin_approx(world.x * 1.9 + frame.time * 1.3) * sin_approx(world.z * 1.7 - frame.time * 0.9)
+		wet := 1.0 - smoothstep(0.0, DAMP_HEIGHT, world.y - lap)
+		damp := output.color.rgb * lerp([3]f32{1.0, 1.0, 1.0}, WET_TINT, wet)
+		output.color = [4]f32{damp.x, damp.y, damp.z, output.color.a}
+	}
+	return output
+}
+
+when TARGET == .PICA200 {
+	// 3DS: the surface colour, wet line included, arrives finished in the vertex colour, so what is left is the lighting.
+	// DROPPED: wet sand's stronger highlight (`shine * (1 + wet)`), because the highlight can't be scaled per pixel by a
+	// per-vertex value here; the highlight is the plain one. The `when` has to wrap the whole procedure: the 3DS reads a
+	// fragment shader as a plain list of lines, and a `when` inside is a block it cannot read
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		return light_diffuse(v.quat, v.view) * v.color + light_specular(v.quat, v.view)
+	}
+} else {
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		// The waterline laps: it rises and falls a few centimetres on a slow wave that varies along the beach, so the wet edge
+		// is never a perfect ring. The water's own surface bobs by about this much, so the two edges move together
+		lap := 0.10 * sin_approx(v.world.x * 1.9 + frame.time * 1.3) * sin_approx(v.world.z * 1.7 - frame.time * 0.9)
+		above_water := v.world.y - lap
+
+		// 1 at the waterline and below, fading to 0 by DAMP_HEIGHT above it. smoothstep, so the dry edge is soft
+		wet := 1.0 - smoothstep(0.0, DAMP_HEIGHT, above_water)
+
+		surface := v.color.rgb * lerp([3]f32{1.0, 1.0, 1.0}, WET_TINT, wet)
+
+		// Lit the way the engine's shader lights a model: diffuse scales the colour, the highlight is added on top. Wet sand
+		// shines more than dry, so the highlight gets stronger with `wet`
+		lit := light_diffuse(v.quat, v.view)
+		shine := light_specular(v.quat, v.view)
+		rgb := lit.rgb * surface + shine.rgb * (1.0 + wet)
+		return [4]f32{rgb.x, rgb.y, rgb.z, v.color.a}
+	}
+}

@@ -1,0 +1,188 @@
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+	normal:   [3]f32 `attr:"normal"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	color:    [4]f32 `out:"color"`,
+	quat:     [4]f32 `out:"normalquat"`,
+	view:     [3]f32 `out:"view"`,
+	local:    [3]f32 `out:"texcoord1"`, // the position in the model's own space, so the burn pattern rides along with the object
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4, 4]f32,
+	tint:  [4]f32,
+}
+
+// Set by the game each frame: mb.set_shader_value("progress", f32(0.4), shader). 0 is whole, 1 is gone
+@(uniform) progress: f32
+
+EMBER_WIDTH :: 0.10 // how thick the glowing rim is, in noise units
+HOT  :: [3]f32{1.00, 0.85, 0.35} // the rim where it has just been cut
+COOL :: [3]f32{0.90, 0.20, 0.03} // the rim further into the burn
+
+// A random number from 0 to 1 for a whole-number point. fract(sin(dot * big)) is the classic one-liner: there are no bit
+// operations here to build a better hash, and the pattern only has to look random, not be
+when TARGET != .PC {
+// The 3DS vertex stage has no sin, and sin_approx cannot stand in: this hash feeds sin an angle in the hundreds and
+// multiplies the result by 43758, which turns its 1e-4 error into a different number (shader_language.md, section 14). So the
+// 3DS gets a hash with no sine. The Vita takes it too: on a real Vita the sine version gave blocky noise that never fully
+// passed the discard threshold (the GPU's sin is too coarse at these angles). It is a different pattern from the PC's, but the
+// pattern only has to look random. (Declared apart from the PC one so the PC output stays byte for byte as it was)
+hash :: proc(p: [3]f32) -> f32 {
+	q := fract(p * 0.1031)
+	q = q + dot(q, [3]f32{q.z + 31.32, q.y + 31.32, q.x + 31.32})
+	return fract((q.x + q.y) * q.z)
+}
+} else {
+hash :: proc(p: [3]f32) -> f32 {
+	h := sin(dot(p, [3]f32{127.1, 311.7, 74.7})) * 43758.5453
+	return h - floor(h)
+}
+}
+
+when TARGET == .PICA200 {
+// The same noise, with the corners blended as soon as each pair is hashed. The PC version below holds all eight corners at
+// once, which needs more than the 16 temporary registers the 3DS vertex unit has (mbsc reports it), and the 3DS runs this
+// one in the vertex stage. (Declared apart so the PC and Vita output stays byte for byte as it was)
+noise :: proc(p: [3]f32) -> f32 {
+	i := floor(p)
+	f := p - i
+	u := f * f * (3.0 - 2.0 * f)
+
+	x00 := lerp(hash(i), hash(i + [3]f32{1.0, 0.0, 0.0}), u.x)
+	x10 := lerp(hash(i + [3]f32{0.0, 1.0, 0.0}), hash(i + [3]f32{1.0, 1.0, 0.0}), u.x)
+	xy0 := lerp(x00, x10, u.y)
+	x01 := lerp(hash(i + [3]f32{0.0, 0.0, 1.0}), hash(i + [3]f32{1.0, 0.0, 1.0}), u.x)
+	x11 := lerp(hash(i + [3]f32{0.0, 1.0, 1.0}), hash(i + [3]f32{1.0, 1.0, 1.0}), u.x)
+	return lerp(xy0, lerp(x01, x11, u.y), u.z)
+}
+} else {
+// Smooth noise: the hash at the 8 corners of the cell around `p`, blended with an eased fraction so the cell edges vanish
+noise :: proc(p: [3]f32) -> f32 {
+	i := floor(p)
+	f := p - i
+	u := f * f * (3.0 - 2.0 * f)
+
+	c000 := hash(i)
+	c100 := hash(i + [3]f32{1.0, 0.0, 0.0})
+	c010 := hash(i + [3]f32{0.0, 1.0, 0.0})
+	c110 := hash(i + [3]f32{1.0, 1.0, 0.0})
+	c001 := hash(i + [3]f32{0.0, 0.0, 1.0})
+	c101 := hash(i + [3]f32{1.0, 0.0, 1.0})
+	c011 := hash(i + [3]f32{0.0, 1.0, 1.0})
+	c111 := hash(i + [3]f32{1.0, 1.0, 1.0})
+
+	x00 := lerp(c000, c100, u.x)
+	x10 := lerp(c010, c110, u.x)
+	x01 := lerp(c001, c101, u.x)
+	x11 := lerp(c011, c111, u.x)
+	return lerp(lerp(x00, x10, u.y), lerp(x01, x11, u.y), u.z)
+}
+
+}
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+	output.local = input.position
+
+	eye := frame.view * world
+	output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+
+	when TARGET == .PICA200 {
+		// The burn is decided here, per vertex, because the 3DS fragment stage cannot take a noise (floor, hash) per pixel.
+		// What reaches the fragment stage is in the colour: its alpha is how far the vertex is above the cut-off (the
+		// alpha test throws away what falls under 0.9), and its rgb has
+		// the ember colour already mixed in. Only the big octave is used: the fine one would be sampled once per vertex,
+		// which on a mesh this coarse is aliasing, not detail
+		n := noise(input.position * 2.5)
+		cut := lerp(-0.05, 1.05 + EMBER_WIDTH, progress)
+		// 0 at the cut-off, 1 a twentieth of noise above it. The fragment stage cuts at 0.9, so a vertex that is clearly alive
+		// keeps its triangle and the edge falls where the interpolated value crosses 0.9, inside the triangle
+		alive := saturate((n - cut) * 20.0)
+		heat := 1.0 - saturate((n - cut) / EMBER_WIDTH)
+		ember := lerp(COOL, HOT, heat * heat)
+		rgb := lerp(output.color.rgb, ember, smoothstep(0.0, 0.25, heat))
+		output.color = [4]f32{rgb.x, rgb.y, rgb.z, alive}
+	}
+
+	turned := frame.view * (render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+	output.quat = normal_quaternion(normalize(turned.xyz))
+
+	return output
+}
+
+// The 3DS version of the burn. The ember is not added after the lighting here, as on PC: there is one vertex colour to carry
+// it in, so the ember sits in that colour and the lighting multiplies it. Where a burning rim faces away from the light it
+// is dimmer than on PC instead of glowing regardless. The pattern is also only as fine as the mesh's vertices (noise per
+// vertex, interpolated), and the alpha carries the burn, so a surface alpha below 1 is not kept, and a pixel just inside the edge (alpha 0.9 to 1) blends a little
+when TARGET == .PICA200 {
+fragment_main :: proc(v: Varying) -> [4]f32 {
+	colour := light_diffuse(v.quat, v.view) * v.color + light_specular(v.quat, v.view)
+	if colour.a < 0.9 {
+		discard()
+	}
+	return colour
+}
+} else when TARGET == .VITA {
+// Same as the PC one, with the discard last. On a real Vita, discarding before the lighting and ember were worked out left
+// the burn as per-pixel static and the object never fully gone (Vita3K draws either right); moving it after fixed it
+fragment_main :: proc(v: Varying) -> [4]f32 {
+	// Two octaves: big blotches for the shape of the burn, finer ones so its edge is ragged. Each is 0 to 1; the sum is
+	// scaled back to 0 to 1
+	n := noise(v.local * 2.5) * 0.65 + noise(v.local * 7.0) * 0.35
+
+	// The cut-off moves from below the noise's lowest value to above its highest, so 0 shows all of it and 1 none
+	cut := lerp(-0.05, 1.05 + EMBER_WIDTH, progress)
+	surface := v.color.rgb
+	lit := light_diffuse(v.quat, v.view)
+	rgb := surface * lit.rgb + light_specular(v.quat, v.view).rgb
+
+	// Ember: just above the cut-off. It replaces the lit colour, not adds to it, so it glows on the shadow side too
+	heat := 1.0 - saturate((n - cut) / EMBER_WIDTH) // 1 right at the edge, 0 at the rim's outer side
+	ember := lerp(COOL, HOT, heat * heat)
+	rgb = lerp(rgb, ember, smoothstep(0.0, 0.25, heat))
+
+	if n < cut {
+		discard()
+	}
+	return [4]f32{rgb.x, rgb.y, rgb.z, v.color.a}
+}
+} else {
+fragment_main :: proc(v: Varying) -> [4]f32 {
+	// Two octaves: big blotches for the shape of the burn, finer ones so its edge is ragged. Each is 0 to 1; the sum is
+	// scaled back to 0 to 1
+	n := noise(v.local * 2.5) * 0.65 + noise(v.local * 7.0) * 0.35
+
+	// The cut-off moves from below the noise's lowest value to above its highest, so 0 shows all of it and 1 none
+	cut := lerp(-0.05, 1.05 + EMBER_WIDTH, progress)
+	if n < cut {
+		discard()
+	}
+
+	surface := v.color.rgb
+	lit := light_diffuse(v.quat, v.view)
+	rgb := surface * lit.rgb + light_specular(v.quat, v.view).rgb
+
+	// Ember: just above the cut-off. It replaces the lit colour, not adds to it, so it glows on the shadow side too
+	heat := 1.0 - saturate((n - cut) / EMBER_WIDTH) // 1 right at the edge, 0 at the rim's outer side
+	ember := lerp(COOL, HOT, heat * heat)
+	rgb = lerp(rgb, ember, smoothstep(0.0, 0.25, heat))
+
+	return [4]f32{rgb.x, rgb.y, rgb.z, v.color.a}
+}
+}

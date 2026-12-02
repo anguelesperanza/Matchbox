@@ -1,0 +1,234 @@
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+	normal:   [3]f32 `attr:"normal"`,
+}
+
+when TARGET == .PICA200 {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		color:    [4]f32 `out:"color"`, // the glow, already weighted by the per-vertex crack mask; added over the lit crust
+		quat:     [4]f32 `out:"normalquat"`,
+		view:     [3]f32 `out:"view"`,
+	}
+} else {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		color:    [4]f32 `out:"color"`,
+		quat:     [4]f32 `out:"normalquat"`,
+		view:     [3]f32 `out:"view"`,
+		world:    [3]f32 `out:"texcoord1"`, // where on the ground this is: every pattern is drawn in world x and z
+		bulge:    f32    `out:"texcoord2"`, // how high the vertex stage lifted it, so the fragment can tell crust from low ground
+	}
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4, 4]f32,
+	tint:  [4]f32,
+}
+
+// Set by the game: mb.set_shader_value("heat", f32(1.0), shader). 1 is a hot lake with wide glowing cracks, 0 has cooled to
+// a crust with hairlines. Unlike most uniforms here zero is a real setting, so a game that never sets it gets the cold one
+@(uniform) heat: f32
+
+CRUST      :: [3]f32{0.05, 0.035, 0.03}
+RED        :: [3]f32{0.55, 0.03, 0.00}
+ORANGE     :: [3]f32{1.00, 0.30, 0.02}
+YELLOW     :: [3]f32{1.00, 0.80, 0.25}
+WHITE_HOT  :: [3]f32{1.00, 0.95, 0.75}
+
+when TARGET == .PICA200 {
+	// The 3DS has no per-pixel noise (no floor, smoothstep or sin in its fragment stage), so the cracks are worked out per
+	// vertex and carried in the colour, and the fragment stage only lights the crust and blends the glow over it. Cracks are
+	// therefore as fine as the vertex grid: they are drawn wider and from one octave of noise, so they read as glowing
+	// rivers rather than hairlines
+
+	// Sine-free hash (docs/shader_language.md section 14): the sin one-liner can't run on the 3DS. The lake's pattern
+	// differs from the PC's, which only has to look like noise
+	hash :: proc(p: [2]f32) -> f32 {
+		q := fract(p * 0.1031)
+		q = q + dot(q, [2]f32{q.y + 33.33, q.x + 33.33})
+		return fract((q.x + q.y) * q.x)
+	}
+
+	noise :: proc(p: [2]f32) -> f32 {
+		i := floor(p)
+		f := p - i
+		u := f * f * (3.0 - 2.0 * f)
+		// Built one row at a time so only one row's result is held while the other is worked out: the 3DS vertex unit has
+		// 16 temporary registers and a four-corner lerp written as one expression holds too many of them
+		bottom := lerp(hash(i), hash(i + [2]f32{1.0, 0.0}), u.x)
+		top := lerp(hash(i + [2]f32{0.0, 1.0}), hash(i + [2]f32{1.0, 1.0}), u.x)
+		return lerp(bottom, top, u.y)
+	}
+
+	swell :: proc(p: [2]f32, time: f32) -> f32 {
+		return noise(p * 0.35 + [2]f32{time * 0.03, time * 0.02})
+	}
+
+	magma :: proc(t: f32) -> [3]f32 {
+		c := lerp(RED, ORANGE, smoothstep(0.0, 0.4, t))
+		c = lerp(c, YELLOW, smoothstep(0.35, 0.8, t))
+		return lerp(c, WHITE_HOT, smoothstep(0.8, 1.0, t))
+	}
+
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+		// `world.xz` and `frame.time` are written out each time rather than held in locals: every local is a temporary
+		// register on the 3DS, and the noise below needs nearly all 16
+
+		world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+
+		// The cracks come first: the 3DS has 16 temporary registers, and the crack values are the longest-lived, so they are
+		// worked out and stored in the output before anything else is in flight. They are where either noise layer crosses
+		// 0.5, from one octave each (the PC adds a second), drawn wider
+		a := noise(world.xz * 0.55 + [2]f32{frame.time * 0.05, -frame.time * 0.03})
+		b := noise(world.xz * 0.45 + [2]f32{17.0 - frame.time * 0.03, 5.0 + frame.time * 0.05})
+		distance := min(abs(a - 0.5), abs(b - 0.5))
+
+		hot := saturate(heat)
+		width := 0.03 + 0.07 * hot
+		core := 1.0 - smoothstep(0.0, width, distance)
+		halo := 1.0 - smoothstep(0.0, width * 3.5, distance)
+
+		// The pulse's angle is wrapped to one turn first (sin_approx is only accurate for small angles); 1.3 radians a
+		// second is 1.3 / 2pi turns
+		phase := fract(frame.time * 0.20690) * 6.2831855
+		pulse := 0.85 + 0.15 * sin_approx(phase + a * 12.0)
+
+		temperature := saturate(core * (0.30 + 0.50 * hot) * pulse)
+		glow := magma(temperature) * (1.0 + 0.3 * hot)
+
+		// The PC lerps the lit crust (plus a red halo) towards the magma by the crack mask. A combiner lerps only by a
+		// texture or vertex alpha, and not a lit colour, so the glow is added instead: the vertex colour is the glow already
+		// weighted by its mask. The crust is not dimmed where the glow is, which differs from the PC by at most the crust's
+		// own brightness (about 0.06), and its alpha 0 leaves the lit colour's alpha of 1
+		crack_mask := smoothstep(0.0, 0.25, core)
+		halo_mask := halo * halo * 0.6 * hot
+		painted := glow * crack_mask + RED * halo_mask * (1.0 - crack_mask)
+		output.color = [4]f32{painted.x, painted.y, painted.z, 0.0}
+
+		h := swell(world.xz, frame.time)
+		world.y += h * 0.6
+		output.position = frame.view_projection * world
+
+		eye := frame.view * world
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+
+		// The PC takes the normal from the height at two more points. Those two extra noise evaluations push the vertex
+		// program past the 3DS's 512 instructions, so the lake is lit as if flat: the crust is dark, and the glow, which
+		// is what shows the heave, is not lit anyway
+		turned := frame.view * [4]f32{0.0, 1.0, 0.0, 0.0}
+		output.quat = normal_quaternion(normalize(turned.xyz))
+
+		return output
+	}
+
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		// The crust is lit like any ground; the magma is not (it is added on top and stays bright)
+		lit := light_diffuse(v.quat, v.view)
+		return lit * [4]f32{0.06, 0.042, 0.036, 1.0} + v.color
+	}
+} else {
+	// A random number from 0 to 1 for a point on the ground. The same sin one-liner as the dissolve shader
+	hash :: proc(p: [2]f32) -> f32 {
+		h := sin(dot(p, [2]f32{127.1, 311.7})) * 43758.5453
+		return h - floor(h)
+	}
+
+	// Smooth noise: the hash at the four corners of the cell round `p`, eased between so the cell edges disappear
+	noise :: proc(p: [2]f32) -> f32 {
+		i := floor(p)
+		f := p - i
+		u := f * f * (3.0 - 2.0 * f)
+		a := hash(i)
+		b := hash(i + [2]f32{1.0, 0.0})
+		c := hash(i + [2]f32{0.0, 1.0})
+		d := hash(i + [2]f32{1.0, 1.0})
+		return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y)
+	}
+
+	// The big slow shape of the surface, shared by both stages so the glow and the bulge agree: one octave only, since the
+	// vertex grid is too coarse to carry more
+	swell :: proc(p: [2]f32, time: f32) -> f32 {
+		return noise(p * 0.35 + [2]f32{time * 0.03, time * 0.02})
+	}
+
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+
+		world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+		ground := world.xz
+
+		// The surface heaves: higher where the swell is high, which is where the crust plates sit
+		h := swell(ground, frame.time)
+		world.y += h * 0.6
+		output.bulge = h
+
+		// The normal from the height at two nearby points, since the heave has no formula to differentiate by hand
+		step_size := 0.25
+		hx := swell(ground + [2]f32{step_size, 0.0}, frame.time)
+		hz := swell(ground + [2]f32{0.0, step_size}, frame.time)
+		slope := [2]f32{(hx - h) * 0.6 / step_size, (hz - h) * 0.6 / step_size}
+		surface_normal := normalize([3]f32{-slope.x, 1.0, -slope.y})
+
+		output.position = frame.view_projection * world
+		output.color = input.color * render.tint
+		output.world = world.xyz
+
+		eye := frame.view * world
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+		turned := frame.view * [4]f32{surface_normal.x, surface_normal.y, surface_normal.z, 0.0}
+		output.quat = normal_quaternion(normalize(turned.xyz))
+
+		return output
+	}
+
+	// The colour of magma at temperature `t`, 0 to 1: dark red, orange, yellow, then nearly white
+	magma :: proc(t: f32) -> [3]f32 {
+		c := lerp(RED, ORANGE, smoothstep(0.0, 0.4, t))
+		c = lerp(c, YELLOW, smoothstep(0.35, 0.8, t))
+		return lerp(c, WHITE_HOT, smoothstep(0.8, 1.0, t))
+	}
+
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		p := v.world.xz
+		time := frame.time
+
+		// Two layers of noise at different sizes, each drifting its own way, so the cracks slowly crawl and change shape.
+		// A crack is where a layer crosses the value 0.5, which draws a thin curving line; two layers make a network of them
+		a := noise(p * 0.55 + [2]f32{time * 0.05, -time * 0.03}) * 0.7 + noise(p * 1.4 + [2]f32{-time * 0.04, time * 0.06}) * 0.3
+		b := noise(p * 0.45 + [2]f32{17.0 - time * 0.03, 5.0 + time * 0.05}) * 0.7 + noise(p * 1.1 + [2]f32{3.0, 9.0 + time * 0.05}) * 0.3
+		distance := min(abs(a - 0.5), abs(b - 0.5))
+
+		// How wide the glowing line is, in noise units: hotter lava has fatter cracks
+		hot := saturate(heat)
+		width := 0.010 + 0.045 * hot
+		core := 1.0 - smoothstep(0.0, width, distance) // 1 in the middle of a crack, 0 at its edge
+		halo := 1.0 - smoothstep(0.0, width * 3.5, distance) // a wider, fainter glow around it
+
+		// Pulsing: the whole lake brightens and dims slowly, and each place has its own beat so it is not in step
+		pulse := 0.85 + 0.15 * sin(time * 1.3 + a * 12.0)
+
+		// The crust is lit by the sun like any ground. The magma is not: it makes its own light, so it stays bright on the
+		// side facing away from the sun
+		lit := light_diffuse(v.quat, v.view)
+		crust := CRUST * lit.rgb * 1.2
+
+		// Crust near a crack glows dull red from the heat under it
+		crust = crust + RED * (halo * halo * 0.6 * hot)
+
+		// The middle of a crack is hotter than its edge, and a hot lake is hotter everywhere
+		temperature := saturate(core * (0.30 + 0.50 * hot) * pulse)
+		rgb := lerp(crust, magma(temperature) * (1.0 + 0.3 * hot), smoothstep(0.0, 0.25, core))
+
+		return [4]f32{rgb.x, rgb.y, rgb.z, 1.0}
+	}
+}

@@ -1,0 +1,105 @@
+// Heat haze as a full-screen pass: the scene is drawn into a render target and this shader draws that target over the
+// window, reading each pixel from a slightly wrong place. The wrong place wobbles with noise that slides upward, which
+// is what rising hot air does to the light passing through it. Give it to render_upscaled_target(target, .STRETCH,
+// shader = haze), with the target made with the LINEAR filter.
+
+@(texture = 0) tex:Texture2D
+
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	uv:       [2]f32 `out:"texcoord0"`,
+	color:    [4]f32 `out:"color"`,
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model:        matrix[4, 4]f32,
+	tint:         [4]f32,
+	uv_rectangle: [4]f32,
+	alpha_cutoff: f32,
+}
+
+// All set by the game. Zero strength is a plain picture
+@(uniform) strength: f32     // how far a pixel is pulled, in screen widths: 0.004 is a shimmer, 0.015 is a mirage
+@(uniform) band_centre: f32  // where the heat is, as a height on screen: 0 is the top and 1 the bottom
+@(uniform) band_width: f32   // how far above and below the centre the haze reaches before it has faded away
+@(uniform) aspect: f32       // the picture's width over its height, so the wobbles are as wide as they are tall
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+	output.uv = lerp(render.uv_rectangle.xy, render.uv_rectangle.zw, input.uv)
+	return output
+}
+
+// A random number from 0 to 1 for a point on the plane: the sin one-liner used in the dissolve and lava shaders
+hash :: proc(p: [2]f32) -> f32 {
+	h := sin(dot(p, [2]f32{127.1, 311.7})) * 43758.5453
+	return h - floor(h)
+}
+
+noise :: proc(p: [2]f32) -> f32 {
+	i := floor(p)
+	f := p - i
+	u := f * f * (3.0 - 2.0 * f)
+	a := hash(i)
+	b := hash(i + [2]f32{1.0, 0.0})
+	c := hash(i + [2]f32{0.0, 1.0})
+	d := hash(i + [2]f32{1.0, 1.0})
+	return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y)
+}
+
+// The 3DS draws the picture unmoved. The haze reads the picture at a point that changes per pixel, and the 3DS fragment stage
+// can only read a texture at the unmodified texcoord the vertex stage wrote (MBS-E20); it also has no floor, smoothstep or
+// abs for the noise and the band (MBS-E2). The vertex stage could move the coordinate, but the full-screen quad has four
+// vertices, so all it could do is sway the whole picture, which is not a shimmer. Drawn on a finely subdivided grid the
+// wobble could be done in vertex_main; that is a change to how the game draws the target, not to this shader
+when TARGET == .PICA200 {
+fragment_main :: proc(v: Varying) -> [4]f32 {
+	return sample(tex, v.uv)
+}
+} else {
+fragment_main :: proc(v: Varying) -> [4]f32 {
+	ratio := aspect
+	if ratio <= 0.0 {
+		ratio = 16.0 / 9.0
+	}
+	width := band_width
+	if width <= 0.0 {
+		width = 0.3
+	}
+
+	// Where the haze is: full strength at the band's centre, none beyond its width. The wobble is stretched sideways
+	// (the 0.5 on y) because rising air shimmers in tall thin streaks, not round blobs
+	mask := 1.0 - smoothstep(0.0, width, abs(v.uv.y - band_centre))
+	mask = mask * mask
+
+	// The noise is read at a point that slides up the screen with time: a feature at a fixed noise coordinate is drawn
+	// at a smaller y as time goes on, and a smaller y is higher up. Two octaves, the fine one faster
+	p := [2]f32{v.uv.x * ratio * 7.0, v.uv.y * 3.5}
+	rise := frame.time
+	x := noise(p + [2]f32{0.0, rise * 1.1}) * 0.65 + noise(p * 2.3 + [2]f32{5.0, rise * 2.0}) * 0.35
+	y := noise(p + [2]f32{31.0, rise * 0.9}) * 0.65 + noise(p * 2.3 + [2]f32{17.0, rise * 1.7}) * 0.35
+
+	// 0 to 1 becomes -1 to 1, so the picture is pushed both ways and not only one. Sideways is the main motion; up and
+	// down is a quarter as much, enough that horizontal edges ripple too
+	offset := [2]f32{(x - 0.5) * 2.0, (y - 0.5) * 0.5} * (strength * mask)
+	offset.y = offset.y * ratio
+
+	colour := sample(tex, v.uv + offset).xyz
+	return [4]f32{colour.x, colour.y, colour.z, 1.0}
+}
+}

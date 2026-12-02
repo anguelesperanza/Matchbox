@@ -1,0 +1,110 @@
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+	normal:   [3]f32 `attr:"normal"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	color:    [4]f32 `out:"color"`,
+	quat:     [4]f32 `out:"normalquat"`,
+	view:     [3]f32 `out:"view"`,
+	normal:   [3]f32 `out:"texcoord1"`, // the eye-space normal as a plain vector, for the rim and the outline
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4, 4]f32,
+	tint:  [4]f32,
+}
+
+// How dark each band is, as a multiple of the surface colour. Shadow, mid, lit
+SHADOW :: 0.40
+MID    :: 0.72
+LIT    :: 1.00
+
+// Where the light falls from one band to the next (the diffuse brightness, 0 to 1), and how soft the edge is. A hard
+// toon edge is a step; a hair of smoothing keeps it from crawling when the object turns
+SHADOW_EDGE :: 0.30
+LIT_EDGE    :: 0.70
+EDGE_SOFT   :: 0.02
+
+// Rim light and outline both read how side-on the surface is to the eye (0 side-on, 1 facing us)
+RIM_START    :: 0.30
+OUTLINE_EDGE :: 0.22
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+
+	eye := frame.view * world
+	output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+
+	turned := frame.view * (render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+	eye_normal := normalize(turned.xyz)
+	output.quat = normal_quaternion(eye_normal)
+	output.normal = eye_normal
+
+	// 3DS: the fragment stage cannot normalize, take a dot product or smoothstep, so the rim and the outline are worked out
+	// here, per vertex, with the same formulas the fragment stage uses on PC and Vita, and folded into the vertex colour.
+	// The outline's near-black survives the lighting that is multiplied in afterwards. On the rim, the fragment stage's
+	// "only where lit" becomes automatic, because the rim brightens the surface colour and the light then scales it.
+	// Interpolated across triangles, so the outline is softer than on PC and needs a mesh with enough vertices to curve
+	when TARGET == .PICA200 {
+		facing := saturate(dot(eye_normal, normalize(output.view)))
+		rim := smoothstep(1.0 - RIM_START - EDGE_SOFT, 1.0 - RIM_START + EDGE_SOFT, 1.0 - facing)
+		ink := 1.0 - smoothstep(OUTLINE_EDGE - EDGE_SOFT, OUTLINE_EDGE + EDGE_SOFT, facing)
+		inked := lerp(output.color.rgb * (1.0 + rim * 0.35), [3]f32{0.02, 0.02, 0.04}, ink)
+		output.color = [4]f32{inked.x, inked.y, inked.z, output.color.a}
+	}
+
+	return output
+}
+
+when TARGET == .PICA200 {
+	// 3DS: the lighting unit gives a smooth diffuse and nothing can cut it into bands (no smoothstep, no per-pixel maths
+	// on the result of the light), so the three flat bands and the white specular blob are DROPPED here. What is left is
+	// smooth diffuse shading with the rim and outline from vertex_main. This is one combiner stage. The `when` has to wrap
+	// the whole procedure: the 3DS reads a fragment shader as a plain list of lines, and a `when` inside is a block it cannot read
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		return light_diffuse(v.quat, v.view) * v.color
+	}
+} else {
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		n := normalize(v.normal)
+		facing := saturate(dot(n, normalize(v.view)))
+
+		// Diffuse brightness as one number, then cut into three flat bands
+		lit := light_diffuse(v.quat, v.view)
+		brightness := saturate((lit.x + lit.y + lit.z) / 3.0)
+		band := lerp(SHADOW, MID, smoothstep(SHADOW_EDGE - EDGE_SOFT, SHADOW_EDGE + EDGE_SOFT, brightness))
+		band = lerp(band, LIT, smoothstep(LIT_EDGE - EDGE_SOFT, LIT_EDGE + EDGE_SOFT, brightness))
+
+		surface := v.color.rgb
+		rgb := surface * band
+
+		// Hard-edged highlight: the engine's specular, thresholded into a white blob
+		spec := light_specular(v.quat, v.view)
+		blob := smoothstep(0.55, 0.59, (spec.x + spec.y + spec.z) / 3.0)
+		rgb = lerp(rgb, [3]f32{1.0, 1.0, 1.0}, blob * 0.85)
+
+		// Rim: a lighter edge, only where the surface is lit so the dark side stays dark
+		rim := smoothstep(1.0 - RIM_START - EDGE_SOFT, 1.0 - RIM_START + EDGE_SOFT, 1.0 - facing)
+		rgb = rgb + surface * (rim * 0.35 * smoothstep(SHADOW_EDGE, LIT_EDGE, brightness))
+
+		// Outline: near-black where the surface turns side-on. Only works on smooth, convex shapes; a flat face never turns away
+		ink := 1.0 - smoothstep(OUTLINE_EDGE - EDGE_SOFT, OUTLINE_EDGE + EDGE_SOFT, facing)
+		rgb = lerp(rgb, [3]f32{0.02, 0.02, 0.04}, ink)
+
+		return [4]f32{rgb.x, rgb.y, rgb.z, v.color.a}
+	}
+}

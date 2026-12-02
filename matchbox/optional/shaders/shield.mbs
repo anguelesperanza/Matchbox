@@ -1,0 +1,178 @@
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv:       [2]f32 `attr:"texcoord"`,
+	color:    [4]f32 `attr:"color"`,
+	normal:   [3]f32 `attr:"normal"`,
+}
+
+when TARGET == .PICA200 {
+	// The 3DS fragment stage can't do the ring, the fresnel or the hexagons (length, smoothstep, abs, floor per pixel), so all
+	// of it is worked out per vertex and carried in the colour; the fragment stage only passes it on
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		color:    [4]f32 `out:"color"`,
+	}
+} else {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		color:    [4]f32 `out:"color"`,
+		view:     [3]f32 `out:"view"`,
+		uv:       [2]f32 `out:"texcoord0"`, // the sphere's own latitude/longitude coordinates, which the hexagon grid is laid on
+		world:    [3]f32 `out:"texcoord1"`, // world position, to measure the distance to a hit
+		normal:   [3]f32 `out:"texcoord2"`, // eye-space normal, for the fresnel edge
+	}
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection: matrix[4, 4]f32,
+	view:            matrix[4, 4]f32,
+	time:            f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4, 4]f32,
+	tint:  [4]f32,
+}
+
+// Up to three hits at once, set by the game each frame: mb.set_shader_value("hit_a", [4]f32{x, y, z, age}, shader).
+// xyz is where in the world it landed, w is the seconds since. A w of 0 or less means "no hit in this slot", which is also
+// what a uniform nobody set reads as
+@(uniform) hit_a: [4]f32
+@(uniform) hit_b: [4]f32
+@(uniform) hit_c: [4]f32
+
+BASE      :: [3]f32{0.05, 0.45, 1.00}
+FLASH     :: [3]f32{0.70, 0.95, 1.00}
+RIPPLE_SPEED :: 3.5 // world units per second the ring travels
+RIPPLE_WIDTH :: 0.45
+RIPPLE_LIFE  :: 1.4 // seconds until a hit has faded away
+HEX_SCALE    :: 14.0 // hexagons around the sphere's circumference
+
+when TARGET == .PICA200 {
+	// How much a hit lights up the point `p`: as on the PC, but run in the vertex stage, so a ring narrower than the gap
+	// between vertices is missed or smeared
+	ripple :: proc(hit: [4]f32, p: [3]f32) -> f32 {
+		age := hit.w
+		// The PC returns early for a slot with no hit or a spent one. The 3DS vertex stage can't return from the middle
+		// of a procedure, so the same test is a 0 or 1 that multiplies the result: step(edge, x) is 1 once x passes it
+		live := step(0.0001, age) * (1.0 - step(RIPPLE_LIFE, age))
+		d := length(p - hit.xyz)
+		fade := 1.0 - age / RIPPLE_LIFE
+		ring := 1.0 - smoothstep(0.0, RIPPLE_WIDTH, abs(d - age * RIPPLE_SPEED))
+		flash := (1.0 - smoothstep(0.0, 0.9, d)) * (1.0 - smoothstep(0.0, 0.25, age))
+		return saturate(ring * fade + flash) * live
+	}
+
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+
+		world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+
+		// The hits first, summed as they come: the 3DS has 16 temporary registers, and a ripple needs most of them, so
+		// nothing else is held while they are worked out
+		hits := ripple(hit_a, world.xyz)
+		hits = hits + ripple(hit_b, world.xyz)
+		hits = saturate(hits + ripple(hit_c, world.xyz))
+
+		output.position = frame.view_projection * world
+
+		eye := frame.view * world
+		view := [3]f32{-eye.x, -eye.y, -eye.z}
+		turned := frame.view * (render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+		n := normalize(turned.xyz)
+		facing := saturate(dot(n, normalize(view)))
+		grazing := 1.0 - facing
+		edge := grazing * grazing * grazing
+
+		// The hexagon grid is dropped on the 3DS: it needs a per-pixel pattern, and with no texture to carry it the only
+		// way would be a per-vertex one, which at 14 hexagons round the sphere would be noise. Its faint share of the glow
+		// (0.10 at rest, 0.9 more on a hit) goes with it, so a hit lights the ring and the flash but not the cells
+		glow := edge * 0.55 + hits * 0.45
+		base := input.color * render.tint
+		colour := lerp(base.rgb * BASE, FLASH, saturate(hits + edge * 0.4))
+		alpha := saturate(0.03 + glow) * base.a
+		bright := 0.7 + glow * 0.8
+		output.color = [4]f32{colour.x * bright, colour.y * bright, colour.z * bright, alpha}
+
+		return output
+	}
+
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		return v.color
+	}
+} else {
+	// How much a hit lights up the point `p`: 0 to 1, a bright disc at the moment of impact and then a ring running outwards
+	ripple :: proc(hit: [4]f32, p: [3]f32) -> f32 {
+		age := hit.w
+		if age <= 0.0 || age >= RIPPLE_LIFE {
+			return 0.0
+		}
+		d := length(p - hit.xyz)
+		fade := 1.0 - age / RIPPLE_LIFE
+		ring := 1.0 - smoothstep(0.0, RIPPLE_WIDTH, abs(d - age * RIPPLE_SPEED))
+		flash := (1.0 - smoothstep(0.0, 0.9, d)) * (1.0 - smoothstep(0.0, 0.25, age))
+		return saturate(ring * fade + flash)
+	}
+
+	// Distance from the centre of a hexagon, 0.5 at the middle of its flat sides, so 0.5 - this is how far a point is from an edge
+	hex_distance :: proc(p: [2]f32) -> f32 {
+		q := abs(p)
+		return max(dot(q, [2]f32{0.5, 0.8660254}), q.x)
+	}
+
+	// How close `p` is to a hexagon's edge: 1 on the edge, fading to 0 a little way in. Two interleaved square lattices of
+	// cells, and the nearer centre of the two is the hexagon the point is in
+	hex_edge :: proc(p: [2]f32) -> f32 {
+		size := [2]f32{1.0, 1.7320508}
+		a := p - size * floor(p / size) - size * 0.5
+		shifted := p - size * 0.5
+		b := shifted - size * floor(shifted / size) - size * 0.5
+		local := a
+		if dot(b, b) < dot(a, a) {
+			local = b
+		}
+		return 1.0 - smoothstep(0.0, 0.07, 0.5 - hex_distance(local))
+	}
+
+	vertex_main :: proc(input: Vertex_In) -> Varying {
+		output: Varying
+
+		world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+		output.position = frame.view_projection * world
+		output.color = input.color * render.tint
+		output.uv = input.uv
+		output.world = world.xyz
+
+		eye := frame.view * world
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+
+		turned := frame.view * (render.model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+		output.normal = normalize(turned.xyz)
+
+		return output
+	}
+
+	fragment_main :: proc(v: Varying) -> [4]f32 {
+		n := normalize(v.normal)
+		facing := saturate(dot(n, normalize(v.view)))
+		grazing := 1.0 - facing
+		edge := grazing * grazing * grazing
+
+		// All three hits together, capped at 1. Each is a ring running outward from its own point
+		hits := saturate(ripple(hit_a, v.world) + ripple(hit_b, v.world) + ripple(hit_c, v.world))
+
+		// The hexagon grid: u runs round the sphere twice as far as v runs pole to pole, so it is stretched to keep hexagons
+		// roughly regular at the equator. They pinch towards the poles, a cost of laying a flat grid on latitude and longitude
+		cells := hex_edge([2]f32{v.uv.x * HEX_SCALE, v.uv.y * HEX_SCALE * 0.5})
+
+		// Nearly invisible at rest: a faint edge glow and a faint grid. A hit lights the grid up where it lands
+		glow := edge * 0.55 + cells * (0.10 + hits * 0.9) + hits * 0.45
+		colour := lerp(v.color.rgb * BASE, FLASH, saturate(hits + edge * 0.4))
+		alpha := saturate(0.03 + glow) * v.color.a
+
+		// Colour is premultiplied by nothing here: blending is plain alpha, so the glow is carried by the alpha and by a
+		// brighter colour where it is strong
+		bright := 0.7 + glow * 0.8
+		return [4]f32{colour.x * bright, colour.y * bright, colour.z * bright, alpha}
+	}
+}

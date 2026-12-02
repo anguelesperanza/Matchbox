@@ -18,6 +18,8 @@ import "core:unicode/utf8"
 window_event_proc :: proc "stdcall" (window: win.HWND, message: win.UINT, wParam: win.WPARAM, lParam: win.LPARAM) -> win.LRESULT {
 	context = runtime.default_context()
 	switch message {
+		case win.WM_ERASEBKGND:
+			return 1
 		// Off by default, so a game that never heard of this still closes: DefWindowProc destroys the window. With
 		// set_close_confirmation on, nothing is destroyed here and the game decides (is_close_requested, stop_running)
 		case win.WM_CLOSE:

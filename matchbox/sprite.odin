@@ -159,3 +159,5 @@ render_texture_rectangle :: proc(texture:Texture, min, max:[2]f32, z:f32 = 0, ti
 	model := calculate_model_matrix(centre, linalg.QUATERNIONF32_IDENTITY, {size.x, size.y, 1})
 	queue_render(mbi.sprite_mesh, model, tint, shape_blend(tint), .NONE, texture, source, 0)
 }
+
+// calculate_position_from_array :: proc()

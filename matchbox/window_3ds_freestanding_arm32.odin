@@ -132,7 +132,7 @@ when !VITA {
 	cleanup :: proc() {
 		// The last frame may still be executing on the GPU, and the frees below hand its meshes and shader programs back. The Vita
 		// waits (gfx.finish); without this the heavier scenes froze or crashed the 3DS on quit
-		c3d.FrameSync()
+		wait_for_last_frame()
 		destroy_font(mbi.print_log.font)
 		mbi.print_log.font = {}
 		destroy_mesh(mbi.triangle_mesh)
@@ -148,5 +148,19 @@ when !VITA {
 		ctru.gfxExit()
 		ctru.irrstExit() // init opens it for the C-stick and ZL/ZR; a service left open can hang the way back to the Homebrew Launcher
 		ctru.romfsExit()
+	}
+
+	/*
+		Waits for the GPU to be done with the last frame, before freeing something it may read.
+
+		c3d.FrameSync waits for the screens' next refresh, not for the GPU, and an app closed from the
+		HOME menu never gets one: it is in the background, and the HOME menu has the screens. The wait
+		never ended, and the console sat on "closing software" until the system gave up. Skipped then:
+		the app was suspended before it was closed, and suspending already finished its GPU work
+	*/
+	@(private)
+	wait_for_last_frame :: proc() {
+		if ctru.aptShouldClose() || !ctru.gspHasGpuRight() do return
+		c3d.FrameSync()
 	}
 }

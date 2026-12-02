@@ -144,7 +144,7 @@ when !VITA {
 		if texture.texture == nil do return
 		// The last frame may still be reading it on the GPU. cleanup waits for its own frees, but a game frees its textures
 		// before calling it, so this waits too, as the Vita's does (gfx.finish)
-		c3d.FrameSync()
+		wait_for_last_frame()
 		c3d.C3D_TexDelete(texture.texture)
 		free(texture.texture)
 	}

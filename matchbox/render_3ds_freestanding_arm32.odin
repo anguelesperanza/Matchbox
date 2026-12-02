@@ -235,7 +235,7 @@ when !VITA {
 	destroy_mesh :: proc(mesh:Mesh) {
 		delete(mesh.line_ends)
 		// The GPU may still be reading these buffers for the last frame
-		c3d.FrameSync()
+		wait_for_last_frame()
 		if mesh.indices != nil do ctru.linearFree(mesh.indices)
 		if mesh.vertices != nil do ctru.linearFree(mesh.vertices)
 	}

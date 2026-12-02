@@ -162,7 +162,7 @@ when !VITA {
 	destroy_shader :: proc(shader: Shader) {
 		if shader.data == nil do return
 		// The GPU may still be drawing with this program (the Vita waits with gfx.finish)
-		c3d.FrameSync()
+		wait_for_last_frame()
 		if mbi.shader_state.current.data == shader.data do mbi.shader_state.current = {}
 		free_shader_data((^Shader_Data)(shader.data))
 	}

@@ -178,7 +178,7 @@ init :: proc(title:string, width:i32, height:i32) {
 		hInstance = instance,
 		hIcon = nil,
 		hCursor = nil,
-		hbrBackground = nil,
+		hbrBackground = win.HBRUSH(win.GetStockObject(win.BLACK_BRUSH)), // a resize uncovers black, not white, until the next frame
 		lpszMenuName = nil,
 		lpszClassName = win.L("Basic_Game_Class"),
 		hIconSm = nil,
@@ -189,16 +189,16 @@ init :: proc(title:string, width:i32, height:i32) {
 	win.AdjustWindowRect(lpRect = &rectangle, dwStyle = win.WS_OVERLAPPEDWINDOW, bMenu = win.FALSE) // Adjust window
 
 
-	// Non Breaking issue: CreateWindowExW will immediate call the wm.ShowWindow(...) proc to present the window to the screen, if the `Y` is `win.CW_USEDEFUALT`
-	// My problem is that this will happen before d3d11 is even initialzed, let alone setup. Thus, the window is white before it's set by `clear_background`
-	// I'd like to find a way to solve this cause setting Y to 0 and moving manually showing the window at the end of `init` has the same issue
+	// Created hidden: WS_VISIBLE would put it on screen before D3D11 exists, and DWM shows a window
+	// with nothing presented as white for about 300 ms. It is shown at the end of init, cloaked until
+	// a black frame is presented (show_window_after_first_frame)
 	mbi.window = win.CreateWindowExW(
 		dwExStyle = 0,
 		lpClassName = window_class.lpszClassName,
 		lpWindowName = win.utf8_to_wstring(title),  //win.L("Basic Window"),
-		dwStyle = win.WS_OVERLAPPEDWINDOW | win.WS_VISIBLE | win.WS_SYSMENU,
+		dwStyle = win.WS_OVERLAPPEDWINDOW | win.WS_SYSMENU,
 		X = win.CW_USEDEFAULT,
-		Y = win.CW_USEDEFAULT,
+		Y = 0,
 		nWidth = rectangle.right - rectangle.left,
 		nHeight = rectangle.bottom - rectangle.top,
 		hWndParent = nil,
@@ -207,6 +207,8 @@ init :: proc(title:string, width:i32, height:i32) {
 		lpParam = nil,
 	)
 
+	
+	
 	if mbi.window == nil {
 		return
 	}
@@ -349,10 +351,29 @@ init :: proc(title:string, width:i32, height:i32) {
 	if win.SUCCEEDED(result) == false {
 	}
 
+	show_window_after_first_frame()
+}
 
+/*
+	Shows the window with a black frame already in it, so it never flashes white.
 
-	// win.ShowWindow(mbi.window, win.SW_SHOW)
+	Hiding it until a frame is presented is not enough on its own: a swap chain presents into a hidden window and
+	the first ShowWindow still composes white for a few hundred ms. Cloaking (DWMWA_CLOAK) makes the window
+	visible to the system, so the Present lands, while DWM draws none of it; it is uncloaked after. Black rather
+	than waiting for the game's first frame: a game that loads for seconds after init would show no window at all
+*/
+@(private)
+show_window_after_first_frame :: proc() {
+	cloaked:win.BOOL = win.TRUE
+	win.DwmSetWindowAttribute(mbi.window, u32(win.DWMWINDOWATTRIBUTE.DWMWA_CLOAK), &cloaked, size_of(cloaked))
+	win.ShowWindow(mbi.window, win.SW_SHOW)
 
+	black := [4]f32{0, 0, 0, 1}
+	mbi.device_context->ClearRenderTargetView(mbi.framebuffer_view, &black)
+	mbi.swapchain->Present(1, {})
+
+	cloaked = win.FALSE
+	win.DwmSetWindowAttribute(mbi.window, u32(win.DWMWINDOWATTRIBUTE.DWMWA_CLOAK), &cloaked, size_of(cloaked))
 }
 
 /*Returns true if the window is running; other returns fale -> Almost always will return true*/

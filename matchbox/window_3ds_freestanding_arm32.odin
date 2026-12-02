@@ -146,6 +146,7 @@ when !VITA {
 
 		c3d.Fini()
 		ctru.gfxExit()
+		ctru.irrstExit() // init opens it for the C-stick and ZL/ZR; a service left open can hang the way back to the Homebrew Launcher
 		ctru.romfsExit()
 	}
 }

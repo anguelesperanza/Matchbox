@@ -91,8 +91,9 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 	if blend == .ALPHA || mbi.screen_pass {
 		// Where the model's origin is in view space. The camera looks down -Z,
 		// so things in front of it have a negative z; flip it so bigger = farther
-		view_position := mbi.view * model * [4]f32{0, 0, 0, 1}
-		item.depth = -view_position.z
+		// Only z is needed: the view's third row times the model's origin (its last column), written out rather than
+		// as `mbi.view * model * origin`, whose two multiplies were 19 library calls an item on the handhelds (camera.odin)
+		item.depth = -(mbi.view[2, 0] * model[0, 3] + mbi.view[2, 1] * model[1, 3] + mbi.view[2, 2] * model[2, 3] + mbi.view[2, 3] * model[3, 3])
 	}
 
 	switch blend {

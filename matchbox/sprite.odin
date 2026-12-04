@@ -112,19 +112,13 @@ render_sprite :: proc(sprite:Sprite, mode:Sprite_Mode = .CUTOUT) {
 	// Which part of the image to show, in pixels
 	source := calculate_sprite_source(sprite)
 
-	uv_rectangle := calculate_sprite_uv_rectangle(sprite, source)
-
 	// World size: pixels -> units, then the user's scale
 	size := [2]f32{source[2], source[3]} / sprite.pixels_per_unit * sprite.scale
 
-	// The shared quad is 1x1 and centred on its origin. Shift it so the pivot
-	// is at the origin, then scale, rotate and move. Rotation turns about the pivot
-	rotation := calculate_rotation_axis_angle({0, 0, 1}, sprite.rotation)
-	model := calculate_model_matrix(sprite.position, rotation, {size.x, size.y, 1}) *
-		linalg.matrix4_translate_f32({0.5 - sprite.pivot.x, 0.5 - sprite.pivot.y, 0})
-
-	// Pixel snapping: put the four edges on whole screen pixels. Rotated sprites are left as they are
+	model:matrix[4, 4]f32
 	if mbi.pixel_scale > 0 && sprite.rotation == 0 {
+		// Pixel snapping: put the four edges on whole screen pixels. Rotated sprites are left as they are. Built only
+		// here, not over a matrix made first and thrown away: a matrix costs the handhelds more than the rest of a sprite
 		left := calculate_snapped_to_pixel(sprite.position.x - sprite.pivot.x * size.x, mbi.pixel_scale)
 		right := calculate_snapped_to_pixel(sprite.position.x + (1 - sprite.pivot.x) * size.x, mbi.pixel_scale)
 		bottom := calculate_snapped_to_pixel(sprite.position.y - sprite.pivot.y * size.y, mbi.pixel_scale)
@@ -132,8 +126,16 @@ render_sprite :: proc(sprite:Sprite, mode:Sprite_Mode = .CUTOUT) {
 
 		centre := [3]f32{(left + right) * 0.5, (bottom + top) * 0.5, sprite.position.z}
 		model = calculate_model_matrix(centre, linalg.QUATERNIONF32_IDENTITY, {right - left, top - bottom, 1})
+	} else {
+		// The shared quad is 1x1 and centred on its origin. Shift it so the pivot
+		// is at the origin, then scale, rotate and move. Rotation turns about the pivot
+		rotation := calculate_rotation_axis_angle({0, 0, 1}, sprite.rotation)
+		model = calculate_model_matrix_offset(calculate_model_matrix(sprite.position, rotation, {size.x, size.y, 1}), {0.5 - sprite.pivot.x, 0.5 - sprite.pivot.y, 0})
 	}
 
+	if is_quad_outside_view(model) do return
+
+	uv_rectangle := calculate_sprite_uv_rectangle(sprite, source)
 	blend, alpha_cutoff := calculate_sprite_blend(mode)
 
 	queue_render(mbi.sprite_mesh, model, sprite.tint, blend, .NONE, sprite.texture, uv_rectangle, alpha_cutoff)

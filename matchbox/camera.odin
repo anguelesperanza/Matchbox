@@ -101,7 +101,68 @@ calculate_model_matrix :: proc(
 	rotation:quaternion128 = linalg.QUATERNIONF32_IDENTITY,
 	scale:[3]f32 = {1, 1, 1},
 ) -> matrix[4, 4]f32 {
-	return linalg.matrix4_translate_f32(position) * linalg.matrix4_from_quaternion_f32(rotation) * linalg.matrix4_scale_f32(scale)
+	// Translate * rotate * scale, built in place: scaling scales the rotation's columns, and translating sets the last
+	// column. Not written as the product, because Odin turns a matrix multiply into fused multiply-adds, and the
+	// handhelds have no fused instruction: the two multiplies were 72 library calls, a sprite's biggest cost
+	model := linalg.matrix4_from_quaternion_f32(rotation)
+	for row in 0 ..< 3 {
+		model[row, 0] *= scale.x
+		model[row, 1] *= scale.y
+		model[row, 2] *= scale.z
+	}
+	model[0, 3] = position.x
+	model[1, 3] = position.y
+	model[2, 3] = position.z
+	return model
+}
+
+/*
+	`model * linalg.matrix4_translate_f32(offset)`: moves the model's origin by `offset` in its own space, so a quad can
+	turn about its pivot rather than its centre. Written out for the same reason as calculate_model_matrix: only the last
+	column changes, and a matrix multiply would cost the handhelds 64 library calls to find that
+*/
+@(private)
+calculate_model_matrix_offset :: proc(model:matrix[4, 4]f32, offset:[3]f32) -> matrix[4, 4]f32 {
+	result := model
+	for row in 0 ..< 4 {
+		result[row, 3] += model[row, 0] * offset.x + model[row, 1] * offset.y + model[row, 2] * offset.z
+	}
+	return result
+}
+
+/*What a camera sees, for skipping quads outside it before they cost a queued item and a batched quad. Lives in `mbi.view_culling`*/
+@(private)
+View_Culling :: struct {
+	enabled:bool, // orthographic cameras only: a perspective one's view is a frustum, which this box can't stand in for
+	half_size:[2]f32, // half the view's width and height in world units, around the view's centre
+}
+
+/*Records what `camera` sees for is_quad_outside_view. Every target's camera_start calls it with the aspect its projection uses*/
+@(private)
+set_view_culling :: proc(camera:Camera, aspect:f32) {
+	half_height := calculate_camera_view_height(camera) / 2
+	mbi.view_culling = View_Culling{enabled = camera.projection == .ORTHOGRAPHIC, half_size = {half_height * aspect, half_height}}
+}
+
+/*
+	Whether the unit quad placed by `model` lies wholly outside the camera's view, so it can be dropped. A dungeon draws
+	every tile and the handhelds see a tenth of them; the ones off screen cost the same queued item and batched quad as
+	the rest. Tested along the view's x and y axes only: the quad's reach along each is its two half sides projected onto
+	it, so a turned sprite is never cut early. Depth is not tested, so near and far keep clipping as they did. Off while
+	shadows are being cast, as a sprite off screen can still throw one onto it
+*/
+@(private)
+is_quad_outside_view :: proc(model:matrix[4, 4]f32) -> bool {
+	if !mbi.view_culling.enabled || mbi.lighting.casting do return false
+	for axis in 0 ..< 2 {
+		// The view's row for this axis, applied to the quad's centre and its two half sides. Written out for the reason
+		// calculate_model_matrix is
+		row := [4]f32{mbi.view[axis, 0], mbi.view[axis, 1], mbi.view[axis, 2], mbi.view[axis, 3]}
+		centre := row.x * model[0, 3] + row.y * model[1, 3] + row.z * model[2, 3] + row.w
+		reach := 0.5 * (abs(row.x * model[0, 0] + row.y * model[1, 0] + row.z * model[2, 0]) + abs(row.x * model[0, 1] + row.y * model[1, 1] + row.z * model[2, 1]))
+		if abs(centre) - reach > mbi.view_culling.half_size[axis] do return true
+	}
+	return false
 }
 
 /*A rotation of `angle` radians around `axis`*/

@@ -1049,6 +1049,7 @@ when !VITA {
 		// A render target is a texture, not a panel on its side: no tilt
 		panel := TILT_TO_PANEL if mbi.render_target_state.is_active == false else linalg.MATRIX4F32_IDENTITY
 		mbi.camera_view_projection = panel * GL_TO_PICA_DEPTH * calculate_camera_projection_gl(used, window.x / window.y) * mbi.view
+		set_view_culling(used, window.x / window.y)
 		set_depth_map(used)
 		// nil after destroy_shader freed the pipeline that was bound: the first draw binds one and sets these then
 		if mbi.bound_pipeline != nil do set_camera_uniforms(mbi.bound_pipeline)

@@ -828,6 +828,7 @@ when VITA {
 		// gfx.set_viewport maps clip z -1..1 onto depth 0..1, so linalg's GL projection goes in
 		// as it is: no remap, unlike D3D and the PICA
 		mbi.camera_view_projection = calculate_camera_projection_gl(used, window.x / window.y) * mbi.view
+		set_view_culling(used, window.x / window.y)
 	}
 
 	/*Sorts and draws everything queued since camera_start*/

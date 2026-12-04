@@ -37,8 +37,8 @@ shape_blend :: proc(color:[4]f32) -> Blend_Mode {
 and that `rotation` (radians, counter-clockwise) turns about*/
 render_rectangle :: proc(position:[3]f32, size:[2]f32, color:[4]f32, rotation:f32 = 0, pivot:[2]f32 = {0.5, 0.5}) {
 	turn := calculate_rotation_axis_angle({0, 0, 1}, rotation)
-	model := calculate_model_matrix(position, turn, {size.x, size.y, 1}) *
-		linalg.matrix4_translate_f32({0.5 - pivot.x, 0.5 - pivot.y, 0})
+	model := calculate_model_matrix_offset(calculate_model_matrix(position, turn, {size.x, size.y, 1}), {0.5 - pivot.x, 0.5 - pivot.y, 0})
+	if is_quad_outside_view(model) do return
 
 	queue_render(mbi.sprite_mesh, model, color, shape_blend(color), .NONE, {}, {0, 0, 1, 1}, 0)
 }

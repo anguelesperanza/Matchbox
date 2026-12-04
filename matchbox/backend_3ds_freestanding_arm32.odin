@@ -172,6 +172,17 @@ when !VITA {
 		o3dx.assertion_failure_proc(prefix, message, location)
 	}
 
+	/*
+		The main thread's stack, in bytes. libctru reads this weak symbol at start-up and carves the stack from the
+		start of the heap; left alone it is 32 KiB. That is too small: Odin's slice.stable_sort_by, which
+		sort_render_queue uses, keeps up to 16 KiB of Render_Items on the stack, so a frame with a few hundred items
+		(a 48x32 tile map, or a menu's text) wrote past 0x08000000 and crashed. The Vita never hit it, as its main
+		thread starts with far more. A loose global because the linker reads it by name: it can't live in mbi.
+		Set here, not in each game's main.c, so no game has to know about it
+	*/
+	@(export, link_name = "__stacksize__")
+	main_stack_size:u32 = 1024 * 1024 // 1 MiB, taken from the heap; a sort's 18 KiB with room for deep call chains
+
 	/*Undoes start_runtime. Called after `main` returns*/
 	stop_runtime :: proc "contextless" () {
 		o3dx.shutdown()

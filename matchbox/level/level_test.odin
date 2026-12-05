@@ -304,8 +304,8 @@ test_an_unknown_enum_name_is_reported_and_read_as_zero :: proc(t: ^testing.T) {
 			"the problem does not say what: %q", problems[0])
 	}
 
-	// What json.unmarshal does with the name, asserted so that a change to it
-	// is noticed: the zero value, silently -- which is why the check exists.
+	// The name is read as the zero value and the rest of the light is kept,
+	// which is why the report is needed: nothing else tells a spot from this.
 	if !testing.expect_value(t, len(level.entities), 1) do return
 	light, has_light := level.entities[0].light.?
 	if testing.expect(t, has_light, "the light was lost") {

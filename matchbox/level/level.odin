@@ -52,6 +52,7 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:math"
 import "core:reflect"
+import "core:slice"
 import "core:strings"
 
 import mb ".."
@@ -460,10 +461,9 @@ marshal_level :: proc(level: Level, instancing := true, allocator := context.all
 
 	What gets reported:
 
-	- **an enum name this build does not have.** json.unmarshal leaves such a
-	  field at its zero value without an error (`unmarshal_string_token`, the
-	  `TODO(bill)` there), so a renamed `Light_Kind` value would otherwise turn
-	  a spot light into a directional one and say nothing
+	- **an enum name this build does not have.** The field is read as its zero
+	  value and the rest of the level loads, so a renamed `Light_Kind` value
+	  turns a spot light into a directional one -- which is why it is reported
 	- **a newer format version**, whose new fields were skipped
 	- **every repair `repair_level` made** -- a missing or repeated id, a
 	  parent that is not there, is the entity itself, or makes a loop
@@ -478,9 +478,29 @@ unmarshal_level :: proc(
 	problems: [dynamic]string,
 	err: json.Unmarshal_Error,
 ) {
-	if err = json.unmarshal(data, &level, allocator = allocator); err != nil {
+	// json.unmarshal stops the whole read at an enum name it does not know (it read it as zero until Odin's
+	// 2026-12 json). Writing `0` over the name in a copy and reading again keeps the rest of the level;
+	// `check_enum_names` below reads the original text, so the name is still reported.
+	text := data
+	defer if raw_data(text) != raw_data(data) do delete(text)
+	for {
+		err = json.unmarshal(text, &level, allocator = allocator)
+		if err == nil do break
 		destroy_level(&level)
-		return {}, nil, err
+		level = {}
+
+		unknown, is_unsupported := err.(json.Unsupported_Type_Error)
+		token := unknown.token
+		end := token.pos.offset + len(token.text)
+		if !is_unsupported || token.kind != .String || !reflect.is_enum(type_info_of(unknown.id)) || end > len(text) {
+			return {}, nil, err
+		}
+		delete(unknown.field, allocator)
+
+		if raw_data(text) == raw_data(data) do text = slice.clone(data)
+		// Padded with spaces to the name's length, so every later offset in the text stays where it was.
+		text[token.pos.offset] = '0'
+		for i in token.pos.offset + 1 ..< end do text[i] = ' '
 	}
 
 	// The second read, as a plain tree, is the only way to see what the typed

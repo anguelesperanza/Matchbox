@@ -281,7 +281,7 @@ pack_vita_element :: proc(destination: []f32, shape: Vita_Type, value: any) -> b
 	case .MATRIX:
 		// Odin's own description of the value, so one path covers every matrix[R,C]f32 the reflection can name
 		if value.id == nil do return false
-		info, is_matrix := runtime.type_info_base(type_info_of(value.id)).variant.(runtime.Type_Info_Matrix)
+		info, is_matrix := runtime.type_info_base(type_info_of(value.id)).variant.(^runtime.Type_Info_Matrix)
 		if is_matrix == false || info.row_count != shape.rows || info.column_count != shape.columns do return false
 		if runtime.type_info_base(info.elem).id != typeid_of(f32) do return false
 		// Column-major, `elem_stride` floats between columns: for the 4x4s and 3x3s the engine uses that is the matrix's

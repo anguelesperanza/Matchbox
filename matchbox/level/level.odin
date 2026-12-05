@@ -681,7 +681,7 @@ check_enum_names :: proc(
 	base := reflect.type_info_base(type)
 
 	#partial switch info in base.variant {
-	case reflect.Type_Info_Enum:
+	case ^reflect.Type_Info_Enum:
 		name, is_name := value.(json.String)
 		if !is_name {
 			append(problems, fmt.aprintf("%s: expected one of %v's names, found %v",
@@ -696,7 +696,7 @@ check_enum_names :: proc(
 		append(problems, fmt.aprintf("%s: %q is not a %v, and was read as its zero value",
 			path, name, type.id, allocator = allocator))
 
-	case reflect.Type_Info_Struct:
+	case ^reflect.Type_Info_Struct:
 		object, is_object := value.(json.Object)
 		if !is_object do return
 
@@ -709,7 +709,7 @@ check_enum_names :: proc(
 			}
 		}
 
-	case reflect.Type_Info_Union:
+	case ^reflect.Type_Info_Union:
 		// A `Maybe`: null is "not there", anything else is its one variant.
 		if len(info.variants) != 1 do return
 
@@ -719,11 +719,11 @@ check_enum_names :: proc(
 			check_enum_names(value, info.variants[0], path, problems, allocator)
 		}
 
-	case reflect.Type_Info_Array:
+	case ^reflect.Type_Info_Array:
 		check_enum_elements(value, info.elem, path, problems, allocator)
-	case reflect.Type_Info_Dynamic_Array:
+	case ^reflect.Type_Info_Dynamic_Array:
 		check_enum_elements(value, info.elem, path, problems, allocator)
-	case reflect.Type_Info_Slice:
+	case ^reflect.Type_Info_Slice:
 		check_enum_elements(value, info.elem, path, problems, allocator)
 	}
 }

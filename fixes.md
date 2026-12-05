@@ -82,8 +82,9 @@ Done: the keypad (`NUMPAD_0`..`NUMPAD_9`, `MULTIPLY`, `ADD`, `SEPARATOR`, `SUBTR
 ## Opt-in game shaders: farlite must copy the shader files into a game when it updates Matchbox
 ## Add spacing and margin to .meta file (for example, using a sprite sheet that has spacing in betweeen each tile)
 ## [c]Add data folder to assets folder to load data related files
-## mbsc doesn't compile
-`odin test tools/mbsc` and `odin build tools/mbsc` both stop at `tools/mbsc/reflection_d3d_windows_test.odin(15:82)`: `d3d11.ID3D11ShaderReflection_UUID` is not declared by the installed Odin's `vendor:directx/d3d11`. Found 2026-12-04; it was already broken before that day's changes. Until it is fixed, a shader can't be regenerated with a freshly built mbsc (a `tools/mbsc/mbsc.exe` built earlier still works)
+## [x] mbsc doesn't compile
+
+Done 2026-12-05: the vendor package renamed `d3d11.ID3D11ShaderReflection_UUID` to `d3d11.IShaderReflection_UUID` (same GUID).
 
 # Nice to haves
 

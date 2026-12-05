@@ -12,7 +12,7 @@ import "vendor:directx/d3d_compiler"
 @(private = "file")
 reflect_blob :: proc(blob: ^d3d11.IBlob) -> ^d3d11.IShaderReflection {
 	reflector: rawptr
-	result := d3d_compiler.Reflect(blob->GetBufferPointer(), blob->GetBufferSize(), d3d11.ID3D11ShaderReflection_UUID, &reflector)
+	result := d3d_compiler.Reflect(blob->GetBufferPointer(), blob->GetBufferSize(), d3d11.IShaderReflection_UUID, &reflector)
 	if result < 0 {
 		return nil
 	}

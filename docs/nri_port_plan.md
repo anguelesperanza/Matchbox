@@ -242,12 +242,42 @@ able only to clear until N4, against "each phase leaves the PC drawing". So NRI 
 - Done when: `model-check`, `line-check`, `clip-check`, `colour-check`, `text-check`, `ui-check` and `shia-test` match their reference images
   on D3D12 (N7 does the full comparison).
 
+**Done 2026-12-07, with two changes to the list.** `line-check` and `colour-check` read the window back for their probes, so
+`read_window_pixels` came forward from N5; `clip-check` and `ui-check` draw into render targets, so they moved to N5's list.
+- **Binding** (`gpu_draw_windows.odin`). One pipeline layout for every shader:
+  - Constant blocks are root descriptors, index = `Block_Kind` = the `b` register (checked as a shader loads). Each draw's
+    blocks are written into the frame's upload memory and bound by offset; each chunk has one constant-buffer view, and is
+    64 KB longer than it hands out, so Vulkan's range never runs past the end.
+  - Textures are descriptor set 0 (space 1), t0..t7: the draw's texture at the shader's first texture, white elsewhere.
+    Samplers are set 1 (space 2), s0..s7. Sets come from per-frame pools; one is made when the texture changes.
+  - **mbsc changed for it** (310d430): under dxc, textures and samplers are in spaces 1 and 2, because Vulkan makes each space
+    a set number and push descriptors cannot share space 0 with a set. A macro leaves fxc's SM5 flat, and the DXBC came out
+    byte-identical. dxc's Vulkan shifts now apply in every space.
+- **Pipelines** are made on first use, keyed on shader, stride, depth, blend, cull, topology, formats and samples.
+- **Shaders.** The built-ins embed all three bytecode formats and use the one for the API in use. Game shaders load
+  `<name>.pc.dxil` / `.dxbc` / `.spv` plus `.pc.refl` (decision 4); `matchbox/optional/shaders/README.md` says to ship all three.
+- **`read_window_pixels`** splits the frame: it submits what was recorded with a copy of the frame target, waits, and carries
+  on drawing with the picture loaded.
+- **`set_graphics_api`** (2f0c2b3) replaced the `MATCHBOX_GRAPHICS_API` define: the user's call, see N2's note.
+- **Checked**, against the N0 references on D3D12:
+  - colour-check is byte-identical. On NRI's D3D11 and Vulkan it is within 1 level.
+  - line-check is within 2 levels (line edges).
+  - model-check, text-check and shia-test differ only where they animate (rotating models, the frame counter, a sprite's
+    frame); the still parts are within a few levels.
+  - The default D3D11 build still matches after `render_item` was split.
+  - `gpu_draw_windows_test.odin` makes a pipeline for each built-in and each optional shader on D3D12/WARP with validation.
+    It found a double destroy of pipelines at shutdown, now fixed.
+  - model-check with `-debug` (validation on) survives resizes, minimise and restore with nothing logged.
+- **Not yet, on NRI:** render targets and internal resolution, the skybox and shadows (all N5). Shadows log a warning once
+  and draw unshadowed; the rest stop with a message.
+
 ### N5: passes
 
 - Render targets with MSAA and resolve, `bind_render_target` / `unbind_render_target` barriers, `read_render_target_pixels` and
   `read_window_pixels` through a read-back buffer.
 - The shadow map (depth target, its pass, the comparison sampler), the skybox (cubemap and panorama), window MSAA through the frame target.
-- Done when: `render-target-check`, `msaa-check`, `skybox-check`, `fog-check`, `level-check` and the lit and skinned models match.
+- Done when: `render-target-check`, `msaa-check`, `skybox-check`, `fog-check`, `level-check`, `clip-check`, `ui-check` and the lit and
+  skinned models match (`clip-check` and `ui-check` moved here from N4: they draw into render targets).
 
 ### N6: tests
 

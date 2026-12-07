@@ -90,6 +90,10 @@ render_shadow_map :: proc() {
 	if mbi.lighting.settings.enabled == false || mbi.screen_pass do return
 	caster := calculate_shadow_caster(mbi.lighting)
 	if caster < 0 do return
+	when NRI {
+		warn_gpu_shadows_missing()
+		return
+	}
 
 	settings := get_shadow_settings(mbi.lighting.settings.shadow)
 	if shadow.texture == nil || shadow.resolution != settings.resolution {

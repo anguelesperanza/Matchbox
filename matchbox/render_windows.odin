@@ -58,6 +58,7 @@ Render_Pipeline :: struct {
 	pixel_shader_blob:^d3d11.IBlob,
 	input_layout:^d3d11.IInputLayout,
 	reflection:Shader_Reflection, // where everything the shader needs is bound, from its .pc.refl
+	gpu:Gpu_Program, // the NRI path's: its bytecode for the API in use (gpu_draw_windows.odin)
 }
 
 // linalg builds OpenGL clip space (depth -1..1); D3D wants 0..1: z_new = 0.5 * z + 0.5 * w
@@ -188,27 +189,16 @@ calculate_render_item_sort_key :: proc(item:Render_Item) -> [2]uintptr {
 /*Issues the draw call for one queued item. The render state is already set*/
 @(private)
 render_item :: proc(item:Render_Item) {
-	// A lit mesh is shaded only while lighting is on. Off, it goes through the unlit shader like everything else,
-	// as models drew before lighting existed: a Lit_Vertex starts with a whole Vertex, so the unlit input layout
-	// reads it unchanged with the longer stride. A separate switch rather than "lit when there are lights", so a
-	// scene whose lights are all removed goes dark instead of flipping back to unlit (light.odin)
-	pipeline := &mbi.pipeline
-	if item.mesh.skinned {
-		// A skinned mesh is never unlit-shaded by the plain shader (it would draw the bind pose): lighting off picks the
-		// skinned unlit one, and per-vertex lighting is drawn per pixel (see Backend_State)
-		pipeline = &mbi.skinned_lit_pipeline if mbi.lighting.settings.enabled else &mbi.skinned_pipeline
-		set_skin_constants(item)
-	} else if item.mesh.lit && mbi.lighting.settings.enabled {
-		switch get_lighting_mode(item.material) {
-		case .PER_PIXEL:  pipeline = &mbi.lit_pipeline
-		case .PER_VERTEX: pipeline = &mbi.vertex_lit_pipeline
-		}
+	when NRI {
+		render_gpu_item(item)
+		return
 	}
+	pipeline, custom := choose_render_pipeline(item)
+	if item.mesh.skinned do set_skin_constants(item)
 
-	// A game shader replaces the built-in for the meshes it has a pipeline for (shader_windows.odin)
+	// A game shader's uniforms, when it is one that draws this (shader_windows.odin)
 	game_buffer := mbi.game_constants
-	if custom := choose_shader(item); custom != nil {
-		pipeline = &custom.skinned if item.mesh.skinned else &custom.plain
+	if custom != nil {
 		game_buffer = custom.game_constants
 		upload_shader_constants(custom)
 	}
@@ -226,7 +216,41 @@ render_item :: proc(item:Render_Item) {
 	mbi.device_context->IASetInputLayout(pipeline.input_layout)
 	mbi.device_context->IASetVertexBuffers(0, 1, &vertex_buffer, &stride, &offset)
 	mbi.device_context->IASetIndexBuffer(item.mesh.index_buffer, .R16_UINT, 0)
+	render_item_with_pipeline(item, pipeline, game_buffer)
+}
 
+/*
+	Which shader draws `item`, on either path: a built-in by its mesh and the lighting, unless a game shader has a
+	variant for it, which is then returned in `custom` too
+*/
+@(private)
+choose_render_pipeline :: proc(item:Render_Item) -> (pipeline:^Render_Pipeline, custom:^Shader_Data) {
+	// A lit mesh is shaded only while lighting is on. Off, it goes through the unlit shader like everything else,
+	// as models drew before lighting existed: a Lit_Vertex starts with a whole Vertex, so the unlit input layout
+	// reads it unchanged with the longer stride. A separate switch rather than "lit when there are lights", so a
+	// scene whose lights are all removed goes dark instead of flipping back to unlit (light.odin)
+	pipeline = &mbi.pipeline
+	if item.mesh.skinned {
+		// A skinned mesh is never unlit-shaded by the plain shader (it would draw the bind pose): lighting off picks the
+		// skinned unlit one, and per-vertex lighting is drawn per pixel (see Backend_State)
+		pipeline = &mbi.skinned_lit_pipeline if mbi.lighting.settings.enabled else &mbi.skinned_pipeline
+	} else if item.mesh.lit && mbi.lighting.settings.enabled {
+		switch get_lighting_mode(item.material) {
+		case .PER_PIXEL:  pipeline = &mbi.lit_pipeline
+		case .PER_VERTEX: pipeline = &mbi.vertex_lit_pipeline
+		}
+	}
+
+	// A game shader replaces the built-in for the meshes it has a pipeline for (shader_windows.odin)
+	if custom = choose_shader(item); custom != nil {
+		pipeline = &custom.skinned if item.mesh.skinned else &custom.plain
+	}
+	return
+}
+
+/*The rest of render_item on D3D11: shaders, blocks, texture and sampler, then the draw*/
+@(private = "file")
+render_item_with_pipeline :: proc(item:Render_Item, pipeline:^Render_Pipeline, game_buffer:^d3d11.IBuffer) {
 	mbi.device_context->VSSetShader(pipeline.vertex_shader, nil, 0)
 	mbi.device_context->PSSetShader(pipeline.pixel_shader, nil, 0)
 
@@ -395,6 +419,10 @@ destroy_states :: proc() {
 
 @(private)
 set_render_state :: proc(depth:Depth_Mode, blend:Blend_Mode, cull:Cull_Mode) {
+	when NRI {
+		mbi.gpu.draw.depth, mbi.gpu.draw.blend, mbi.gpu.draw.cull = depth, blend, cull
+		return
+	}
 	blend_factor := [4]f32{0, 0, 0, 0}
 
 	mbi.device_context->OMSetDepthStencilState(mbi.depth_states[depth], 0)
@@ -432,6 +460,10 @@ set_frame_constants :: proc(view_projection:matrix[4, 4]f32, view:matrix[4, 4]f3
 	seconds := f32(get_time())
 
 	constants := Frame_Constants{view_projection = view_projection, time = seconds, view = view}
+	when NRI {
+		if mbi.gpu.recording.active do mbi.gpu.draw.constants[.FRAME] = write_gpu_constants(&constants, size_of(Frame_Constants))
+		return
+	}
 	if mbi.frame_constants != nil do update_buffer(mbi.frame_constants, &constants, size_of(Frame_Constants))
 }
 
@@ -463,10 +495,17 @@ set_render_constants :: proc(item:Render_Item) {
 */
 @(private)
 set_lights_constants :: proc() {
-	if mbi.lights_constants == nil || mbi.lighting.settings.enabled == false do return
+	when !NRI do if mbi.lights_constants == nil do return
+	if mbi.lighting.settings.enabled == false do return
 	block := calculate_lights_block(mbi.lighting, mbi.view)
 	// A screen pass draws no shadow map (render_shadow_map), so a lit mesh in one is not shadowed by whatever the last world camera left
 	if mbi.screen_pass do block.shadow_parameters = {-1, 0, 0, 0}
+	when NRI {
+		// No shadow map until N5 (render_shadow_map): a shadow block pointing at none would sample nothing
+		block.shadow_parameters = {-1, 0, 0, 0}
+		if mbi.gpu.recording.active do mbi.gpu.draw.constants[.LIGHTS] = write_gpu_constants(&block, size_of(Lights_Block))
+		return
+	}
 	update_buffer(mbi.lights_constants, &block, size_of(Lights_Block))
 }
 

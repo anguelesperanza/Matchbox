@@ -1,0 +1,556 @@
+#+build windows
+
+package matchbox
+
+/*
+	GPU drawing (PC, through NRI)
+	=============================
+	render_item on NRI: N4 of docs/nri_port_plan.md. What the D3D11 path set as separate states (depth, blend,
+	rasterizer, input layout, shaders) is one pipeline here, made the first time a combination is drawn and kept.
+
+	**Binding.** One pipeline layout serves every shader, built-in and game:
+	- the constant blocks are root descriptors, root index = Block_Kind = the `b` register mbsc gives each block
+	  (checked as each shader is loaded). Each draw's blocks are written into the frame's upload memory and bound by
+	  offset, so no per-draw buffer or view is made
+	- textures are descriptor set 0 (register space 1), t0..t7: the draw's texture at the shader's first texture, the
+	  white texture everywhere else, as the D3D11 path left white in every other slot
+	- samplers are descriptor set 1 (register space 2), s0..s7, all the draw's Filter_Mode
+	The spaces are what tools/mbsc/hlsl.odin's REGISTER_SPACES gives under dxc; fxc's DXBC has none and the D3D11
+	backend reads flat registers, which is the same layout.
+
+	**Descriptor sets** come from pools kept per frame in flight, reset when the frame comes round again, as the upload
+	memory is. Sorting puts a texture's draws together, so a set is made when the texture changes, not per draw.
+	A D3D12 descriptor pool is the descriptor heap the GPU reads, and only one can be bound, so each pool holds its
+	own two sampler sets rather than one shared pool holding them.
+*/
+
+import "core:encoding/endian"
+import "core:log"
+import "core:mem"
+import "core:strings"
+
+import nri "nri"
+
+// t0..t7 and s0..s7: the shadow map is t7 / s7 (shadow_windows.odin), so eight covers every register a shader uses
+MAX_GPU_TEXTURE_REGISTERS :: 8
+
+// The compiled stages of one shader for the API in use, and what meshes it draws. Part of Render_Pipeline
+Gpu_Program :: struct {
+	vertex: []u8,
+	fragment: []u8,
+	vertex_entry: cstring,
+	fragment_entry: cstring,
+	file: []u8, // a game shader's bytecode file, which `vertex` and `fragment` point into; nil for the embedded built-ins
+	lit: bool,
+	skinned: bool,
+}
+
+// Everything that makes one NRI pipeline differ from another
+Gpu_Pipeline_Key :: struct {
+	program: ^Render_Pipeline,
+	vertex_stride: u32,
+	depth: Depth_Mode,
+	blend: Blend_Mode,
+	cull: Cull_Mode,
+	lines: bool,
+	color_format: nri.Format,
+	depth_format: nri.Format,
+	samples: u32,
+}
+
+// Where a constant block was written this frame, for CmdSetRootDescriptor
+Gpu_Constant_Binding :: struct {
+	view: ^nri.Descriptor,
+	offset: u32,
+	frame: u64, // the frame_index it was written in: upload memory is reused after that, so an older one is stale
+}
+
+Gpu_Descriptor_Pool :: struct {
+	pool: ^nri.DescriptorPool,
+	texture_sets_used: u32,
+	sampler_sets: [Filter_Mode]^nri.DescriptorSet,
+}
+
+// What the draw path keeps, under mbi.gpu.draw
+Gpu_Draw_State :: struct {
+	layout: ^nri.PipelineLayout,
+	pipelines: map[Gpu_Pipeline_Key]^nri.Pipeline,
+	depth: Depth_Mode, // set_render_state's, for the next draw
+	blend: Blend_Mode,
+	cull: Cull_Mode,
+	bound_pipeline: ^nri.Pipeline, // reset each frame
+	constants: [Block_Kind]Gpu_Constant_Binding, // FRAME and LIGHTS per camera; RENDER, SKIN and the built-in's GAME per draw
+	texture_set: ^nri.DescriptorSet, // the last one made, reused while the texture stays the same
+	texture_set_view: ^nri.Descriptor,
+	texture_set_slot: int,
+	pool_index: int, // into the frame's pools; -1 before the frame's first set
+	shadow_warned: bool, // render_shadow_map said once that shadows wait for N5
+}
+
+/*The layout, the built-in shaders and the descriptor pools' first set; made with the device*/
+@(private)
+create_gpu_draw_state :: proc() {
+	gpu := &mbi.gpu
+	stages := nri.StageBits{.VERTEX_SHADER, .FRAGMENT_SHADER}
+	root_descriptors: [Block_Kind]nri.RootDescriptorDesc
+	for &root, kind in root_descriptors do root = {registerIndex = u32(kind), descriptorType = .CONSTANT_BUFFER, shaderStages = stages}
+	texture_range := nri.DescriptorRangeDesc{baseRegisterIndex = 0, descriptorNum = MAX_GPU_TEXTURE_REGISTERS, descriptorType = .TEXTURE, shaderStages = stages}
+	sampler_range := nri.DescriptorRangeDesc{baseRegisterIndex = 0, descriptorNum = MAX_GPU_TEXTURE_REGISTERS, descriptorType = .SAMPLER, shaderStages = stages}
+	sets := [2]nri.DescriptorSetDesc{
+		{registerSpace = 1, ranges = &texture_range, rangeNum = 1},
+		{registerSpace = 2, ranges = &sampler_range, rangeNum = 1},
+	}
+	layout := nri.PipelineLayoutDesc{
+		rootRegisterSpace = 0,
+		rootDescriptors = &root_descriptors[Block_Kind(0)],
+		rootDescriptorNum = len(Block_Kind),
+		descriptorSets = &sets[0],
+		descriptorSetNum = len(sets),
+		shaderStages = stages,
+	}
+	ensure(gpu.core.CreatePipelineLayout(gpu.device, &layout, &gpu.draw.layout) == .SUCCESS, "Create pipeline layout failed")
+	gpu.draw.pool_index = -1
+	create_gpu_built_in_programs()
+}
+
+@(private)
+destroy_gpu_draw_state :: proc() {
+	gpu := &mbi.gpu
+	// The built-ins first: destroying a program takes its pipelines out of the map, so what is left is game shaders'
+	destroy_gpu_built_in_programs()
+	for _, pipeline in gpu.draw.pipelines do gpu.core.DestroyPipeline(pipeline)
+	delete(gpu.draw.pipelines)
+	for &frame in gpu.frames {
+		for pool in frame.descriptor_pools do gpu.core.DestroyDescriptorPool(pool.pool)
+		delete(frame.descriptor_pools)
+	}
+	if gpu.draw.layout != nil do gpu.core.DestroyPipelineLayout(gpu.draw.layout)
+	gpu.draw = {}
+}
+
+/*
+	The five built-in shaders, from the bytecode mbsc writes next to each .pc.hlsl (decision 4). All three formats are
+	embedded and the one for the API init got is used: which that is is only known at run time
+*/
+@(private = "file")
+create_gpu_built_in_programs :: proc() {
+	Built_In :: struct {
+		pipeline: ^Render_Pipeline,
+		reflection: string,
+		bytecode: [3][]u8, // DXIL, DXBC, SPIR-V
+		lit: bool,
+		skinned: bool,
+	}
+	built_ins := [?]Built_In{
+		{&mbi.pipeline, #load("shaders/mesh.pc.refl", string), {#load("shaders/mesh.pc.dxil"), #load("shaders/mesh.pc.dxbc"), #load("shaders/mesh.pc.spv")}, false, false},
+		{&mbi.lit_pipeline, #load("shaders/mesh_lit.pc.refl", string), {#load("shaders/mesh_lit.pc.dxil"), #load("shaders/mesh_lit.pc.dxbc"), #load("shaders/mesh_lit.pc.spv")}, true, false},
+		{&mbi.vertex_lit_pipeline, #load("shaders/mesh_vertex_lit.pc.refl", string), {#load("shaders/mesh_vertex_lit.pc.dxil"), #load("shaders/mesh_vertex_lit.pc.dxbc"), #load("shaders/mesh_vertex_lit.pc.spv")}, true, false},
+		{&mbi.skinned_pipeline, #load("shaders/mesh_skinned.pc.refl", string), {#load("shaders/mesh_skinned.pc.dxil"), #load("shaders/mesh_skinned.pc.dxbc"), #load("shaders/mesh_skinned.pc.spv")}, true, true},
+		{&mbi.skinned_lit_pipeline, #load("shaders/mesh_skinned_lit.pc.refl", string), {#load("shaders/mesh_skinned_lit.pc.dxil"), #load("shaders/mesh_skinned_lit.pc.dxbc"), #load("shaders/mesh_skinned_lit.pc.spv")}, true, true},
+	}
+	format := get_gpu_bytecode_format()
+	for built_in in built_ins {
+		message := create_gpu_program(built_in.pipeline, built_in.reflection, built_in.bytecode[format - 1], built_in.lit, built_in.skinned)
+		ensure(message == "", message)
+	}
+	// As create_pipeline: the game block is mesh.mbs's alone, set by set_shader_value
+	ensure(!mbi.lit_pipeline.reflection.blocks[.GAME].present, "mesh_lit.mbs declares game uniforms, which set_shader_value can't reach")
+	ensure(!mbi.vertex_lit_pipeline.reflection.blocks[.GAME].present, "mesh_vertex_lit.mbs declares game uniforms, which set_shader_value can't reach")
+	if game := mbi.pipeline.reflection.blocks[.GAME]; game.present {
+		mbi.game_shadow = make([]byte, game.size)
+		mbi.game_dirty = true
+	}
+}
+
+@(private = "file")
+destroy_gpu_built_in_programs :: proc() {
+	for pipeline in ([?]^Render_Pipeline{&mbi.pipeline, &mbi.lit_pipeline, &mbi.vertex_lit_pipeline, &mbi.skinned_pipeline, &mbi.skinned_lit_pipeline}) {
+		destroy_gpu_program(pipeline)
+	}
+	delete(mbi.game_shadow)
+	mbi.game_shadow = nil
+}
+
+/*The MBBC format number (tools/mbsc/bytecode.odin) the API in use reads: 1 DXIL, 2 DXBC, 3 SPIR-V*/
+@(private)
+get_gpu_bytecode_format :: proc() -> int {
+	#partial switch mbi.gpu.api {
+	case .D3D12: return 1
+	case .D3D11: return 2
+	case .VK: return 3
+	}
+	panic("no bytecode for this graphics API")
+}
+
+/*The bytecode file's extension for the API in use, for a game shader's file*/
+@(private)
+get_gpu_bytecode_extension :: proc() -> string {
+	extensions := [3]string{".pc.dxil", ".pc.dxbc", ".pc.spv"}
+	return extensions[get_gpu_bytecode_format() - 1]
+}
+
+/*
+	Fills `pipeline` from a reflection and an MBBC file. The file is read in place: `pipeline.gpu.vertex` and
+	`fragment` point into `bytecode`, which must outlive it. `message` is empty, or what is wrong
+*/
+@(private)
+create_gpu_program :: proc(pipeline: ^Render_Pipeline, reflection_text: string, bytecode: []u8, lit, skinned: bool) -> (message: string) {
+	ok: bool
+	pipeline.reflection, ok, message = parse_reflection(reflection_text)
+	if !ok do return
+	message = check_engine_blocks(&pipeline.reflection)
+	if message != "" {
+		destroy_reflection(&pipeline.reflection)
+		return
+	}
+	for block, kind in pipeline.reflection.blocks {
+		if block.present && block.register != int(kind) {
+			destroy_reflection(&pipeline.reflection)
+			return "the shader's blocks are not at the registers the engine binds them to: generate it again with this mbsc"
+		}
+	}
+	for texture in pipeline.reflection.textures {
+		if texture.slot >= MAX_GPU_TEXTURE_REGISTERS {
+			destroy_reflection(&pipeline.reflection)
+			return "the shader declares more textures than the engine binds"
+		}
+	}
+	vertex_name, fragment_name: string
+	pipeline.gpu.vertex, pipeline.gpu.fragment, vertex_name, fragment_name, message = decode_gpu_bytecode(bytecode)
+	if message != "" {
+		destroy_reflection(&pipeline.reflection)
+		return
+	}
+	pipeline.gpu.vertex_entry = strings.clone_to_cstring(vertex_name)
+	pipeline.gpu.fragment_entry = strings.clone_to_cstring(fragment_name)
+	pipeline.gpu.lit = lit
+	pipeline.gpu.skinned = skinned
+	return ""
+}
+
+/*Frees a program and retires every pipeline made from it*/
+@(private)
+destroy_gpu_program :: proc(pipeline: ^Render_Pipeline) {
+	gpu := &mbi.gpu
+	for key, made in gpu.draw.pipelines {
+		if key.program == pipeline {
+			retire_gpu_object({object = made})
+			delete_key(&gpu.draw.pipelines, key)
+		}
+	}
+	destroy_reflection(&pipeline.reflection)
+	delete(pipeline.gpu.vertex_entry)
+	delete(pipeline.gpu.fragment_entry)
+	delete(pipeline.gpu.file)
+	pipeline^ = {}
+}
+
+/*
+	The vertex and fragment stages of an MBBC file (tools/mbsc/bytecode.odin writes it): "MBBC", version, format, the
+	four Vulkan shifts, then the entries. The format has to be the API's and, for SPIR-V, the shifts the ones the device
+	was made with, or the shader would read its resources from the wrong bindings
+*/
+@(private)
+decode_gpu_bytecode :: proc(data: []u8) -> (vertex, fragment: []u8, vertex_name, fragment_name: string, message: string) {
+	position := 0
+	read :: proc(data: []u8, position: ^int) -> (value: u32, ok: bool) {
+		if position^ + 4 > len(data) do return 0, false
+		value = endian.unchecked_get_u32le(data[position^:])
+		position^ += 4
+		return value, true
+	}
+	if len(data) < 4 || string(data[:4]) != "MBBC" do return nil, nil, "", "", "not a bytecode file (mbsc --emit-bytecode writes one)"
+	position = 4
+	header: [7]u32
+	for &word in header {
+		ok: bool
+		if word, ok = read(data, &position); !ok do return nil, nil, "", "", "the bytecode file is cut short"
+	}
+	if header[0] != 1 do return nil, nil, "", "", "the bytecode file is a version this engine does not read"
+	if int(header[1]) != get_gpu_bytecode_format() do return nil, nil, "", "", "the bytecode is for another graphics API"
+	if header[1] == 3 {
+		offsets := mbi.gpu_settings.vulkan_binding_offsets
+		if header[2] != offsets.sRegister || header[3] != offsets.tRegister || header[4] != offsets.bRegister || header[5] != offsets.uRegister {
+			return nil, nil, "", "", "the SPIR-V was compiled with Vulkan binding shifts other than the engine's"
+		}
+	}
+	for _ in 0 ..< header[6] {
+		stage, name_length, code_size: u32
+		ok: bool
+		if stage, ok = read(data, &position); !ok do break
+		if name_length, ok = read(data, &position); !ok do break
+		if position + int(name_length) > len(data) do break
+		name := string(data[position:][:name_length])
+		position += (int(name_length) + 3) / 4 * 4
+		if code_size, ok = read(data, &position); !ok do break
+		if position + int(code_size) > len(data) do break
+		code := data[position:][:code_size]
+		position += (int(code_size) + 3) / 4 * 4
+		switch stage {
+		case 1: vertex, vertex_name = code, name
+		case 2: fragment, fragment_name = code, name
+		}
+	}
+	if vertex == nil || fragment == nil do return nil, nil, "", "", "the bytecode file lacks a vertex or a fragment stage"
+	return
+}
+
+/*The pipeline for `key`, made on first use*/
+@(private)
+get_gpu_pipeline :: proc(key: Gpu_Pipeline_Key) -> ^nri.Pipeline {
+	gpu := &mbi.gpu
+	if made, found := gpu.draw.pipelines[key]; found do return made
+	program := &key.program.gpu
+	reflection := &key.program.reflection
+
+	attributes := make([]nri.VertexAttributeDesc, len(reflection.attributes), context.temp_allocator)
+	for attribute, index in reflection.attributes {
+		found, message := find_vertex_attribute(attribute, program.lit, program.skinned)
+		ensure(message == "", message)
+		attributes[index] = {
+			// The semantic is the attribute's name, as mbsc writes it; Vulkan's location is its place in the input struct,
+			// which is the reflection's order
+			d3d = {semanticName = strings.clone_to_cstring(attribute.name, context.temp_allocator)},
+			vk = {location = u32(index)},
+			offset = found.offset,
+			format = nri.ConvertDXGIFormatToNRI(u32(found.format)),
+		}
+	}
+	stream := nri.VertexStreamDesc{bindingSlot = 0, stepRate = .PER_VERTEX, stride = u16(key.vertex_stride)}
+	vertex_input := nri.VertexInputDesc{attributes = raw_data(attributes), attributeNum = u8(len(attributes)), streams = &stream, streamNum = 1}
+
+	color := nri.ColorAttachmentDesc{format = key.color_format, colorWriteMask = nri.COLORWRITEBITS_RGBA}
+	if key.blend == .ALPHA {
+		color.blendEnabled = true
+		color.colorBlend = {srcFactor = .SRC_ALPHA, dstFactor = .ONE_MINUS_SRC_ALPHA, op = .ADD}
+		color.alphaBlend = {srcFactor = .ONE, dstFactor = .ONE_MINUS_SRC_ALPHA, op = .ADD}
+	}
+	depth := [Depth_Mode]nri.DepthAttachmentDesc{
+		.OPAQUE = {compareOp = .LESS, write = true},
+		.TRANSPARENT = {compareOp = .LESS, write = false},
+		.DISABLED = {compareOp = .ALWAYS, write = false},
+	}
+	multisample := nri.MultisampleDesc{sampleMask = max(u32), sampleNum = nri.Sample_t(key.samples)}
+	shaders := [2]nri.ShaderDesc{
+		{stage = {.VERTEX_SHADER}, bytecode = raw_data(program.vertex), size = u64(len(program.vertex)), entryPointName = program.vertex_entry},
+		{stage = {.FRAGMENT_SHADER}, bytecode = raw_data(program.fragment), size = u64(len(program.fragment)), entryPointName = program.fragment_entry},
+	}
+	description := nri.GraphicsPipelineDesc{
+		pipelineLayout = gpu.draw.layout,
+		vertexInput = &vertex_input,
+		inputAssembly = {topology = .LINE_LIST if key.lines else .TRIANGLE_LIST},
+		// Counter-clockwise is the front, as the D3D11 path's FrontCounterClockwise
+		rasterization = {fillMode = .SOLID, cullMode = .BACK if key.cull == .BACK else .NONE, frontCounterClockwise = true},
+		multisample = &multisample,
+		outputMerger = {colors = &color, colorNum = 1, depth = depth[key.depth], depthStencilFormat = key.depth_format},
+		shaders = &shaders[0],
+		shaderNum = len(shaders),
+	}
+	made: ^nri.Pipeline
+	ensure(gpu.core.CreateGraphicsPipeline(gpu.device, &description, &made) == .SUCCESS, "Create pipeline failed")
+	gpu.draw.pipelines[key] = made
+	return made
+}
+
+/*Called by begin_gpu_frame once drawing has begun: the layout, the whole-target viewport, and a fresh start for the frame's descriptor sets*/
+@(private)
+begin_gpu_draws :: proc(frame: ^Gpu_Frame, size: [2]u32) {
+	gpu := &mbi.gpu
+	for pool in frame.descriptor_pools do gpu.core.ResetDescriptorPool(pool.pool)
+	for &pool in frame.descriptor_pools {
+		pool.texture_sets_used = 0
+		allocate_gpu_sampler_sets(&pool)
+	}
+	gpu.draw.pool_index = -1
+	gpu.draw.texture_set = nil
+	gpu.draw.bound_pipeline = nil
+	command_buffer := gpu.recording.command_buffer
+	gpu.core.CmdSetPipelineLayout(command_buffer, .GRAPHICS, gpu.draw.layout)
+	viewport := nri.Viewport{width = f32(size[0]), height = f32(size[1]), depthMax = 1}
+	gpu.core.CmdSetViewports(command_buffer, &viewport, 1)
+	scissor := nri.Rect{width = nri.Dim_t(size[0]), height = nri.Dim_t(size[1])}
+	gpu.core.CmdSetScissors(command_buffer, &scissor, 1)
+}
+
+/*
+	After read_gpu_frame_pixels started a new command buffer mid-frame: the layout, viewport and descriptor pool again.
+	The frame's descriptor sets and upload memory are kept, so what camera_start wrote is still bound by its offset
+*/
+@(private)
+resume_gpu_draws :: proc() {
+	gpu := &mbi.gpu
+	command_buffer := gpu.recording.command_buffer
+	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]
+	gpu.draw.bound_pipeline = nil
+	gpu.core.CmdSetPipelineLayout(command_buffer, .GRAPHICS, gpu.draw.layout)
+	if gpu.draw.pool_index >= 0 do gpu.core.CmdSetDescriptorPool(command_buffer, frame.descriptor_pools[gpu.draw.pool_index].pool)
+	size := gpu.swapchain.size
+	viewport := nri.Viewport{width = f32(size[0]), height = f32(size[1]), depthMax = 1}
+	gpu.core.CmdSetViewports(command_buffer, &viewport, 1)
+	scissor := nri.Rect{width = nri.Dim_t(size[0]), height = nri.Dim_t(size[1])}
+	gpu.core.CmdSetScissors(command_buffer, &scissor, 1)
+}
+
+/*N5 brings the shadow map; until then lit shaders are told there is none (set_lights_constants), and this says so once*/
+@(private)
+warn_gpu_shadows_missing :: proc() {
+	if !mbi.gpu.draw.shadow_warned do log.warn("matchbox: NRI port: shadows arrive in N5; drawing without them")
+	mbi.gpu.draw.shadow_warned = true
+}
+
+/*Writes `size` bytes into the frame's upload memory, where a constant buffer may start, and says where for binding*/
+@(private)
+write_gpu_constants :: proc(data: rawptr, size: int) -> Gpu_Constant_Binding {
+	gpu := &mbi.gpu
+	allocation := allocate_gpu_upload(&gpu.frames[gpu.frame_index % MAX_GPU_FRAMES].upload, u64(size))
+	mem.copy(allocation.memory, data, size)
+	return {view = allocation.view, offset = u32(allocation.offset), frame = gpu.frame_index}
+}
+
+/*set_scissor on NRI*/
+@(private)
+set_gpu_scissor :: proc(rectangle: [4]i32) {
+	gpu := &mbi.gpu
+	if !gpu.recording.active do return
+	scissor := nri.Rect{x = i16(rectangle[0]), y = i16(rectangle[1]), width = nri.Dim_t(max(rectangle[2] - rectangle[0], 0)), height = nri.Dim_t(max(rectangle[3] - rectangle[1], 0))}
+	gpu.core.CmdSetScissors(gpu.recording.command_buffer, &scissor, 1)
+}
+
+/*render_item on NRI: the same choice of shader as D3D11's, then one pipeline, the blocks, the texture and the draw*/
+@(private)
+render_gpu_item :: proc(item: Render_Item) {
+	gpu := &mbi.gpu
+	if !gpu.recording.active do return
+	command_buffer := gpu.recording.command_buffer
+	pipeline, custom := choose_render_pipeline(item)
+
+	stride: u32 = size_of(Lit_Vertex) if item.mesh.lit else size_of(Vertex)
+	if item.mesh.skinned do stride = size_of(Skinned_Vertex)
+	target := &gpu.frame_target
+	key := Gpu_Pipeline_Key{
+		program = pipeline,
+		vertex_stride = stride,
+		depth = gpu.draw.depth,
+		blend = gpu.draw.blend,
+		cull = gpu.draw.cull,
+		lines = item.mesh.lines,
+		color_format = get_frame_format(),
+		depth_format = mbi.gpu_settings.depth_format,
+		samples = target.samples,
+	}
+	made := get_gpu_pipeline(key)
+	if made != gpu.draw.bound_pipeline {
+		gpu.core.CmdSetPipeline(command_buffer, made)
+		gpu.draw.bound_pipeline = made
+	}
+
+	// The blocks this draw writes; FRAME and LIGHTS were written for the camera
+	constants := &gpu.draw.constants
+	render := Render_Constants{
+		model = item.model,
+		tint = item.tint,
+		uv_rectangle = item.uv_rectangle,
+		alpha_cutoff = item.alpha_cutoff,
+		shininess = item.material.shininess,
+		specular_strength = item.material.specular_strength,
+	}
+	if pipeline.reflection.blocks[.RENDER].present do constants[.RENDER] = write_gpu_constants(&render, size_of(Render_Constants))
+	if item.mesh.skinned && pipeline.reflection.blocks[.SKIN].present {
+		rows := get_skin_rows(item)
+		constants[.SKIN] = write_gpu_constants(raw_data(rows), len(rows) * size_of([4]f32))
+	}
+	if pipeline.reflection.blocks[.GAME].present {
+		if custom != nil {
+			if custom.game_dirty || custom.gpu_game_constants.frame != gpu.frame_index || custom.gpu_game_constants.view == nil {
+				custom.gpu_game_constants = write_gpu_constants(raw_data(custom.game_shadow), len(custom.game_shadow))
+				custom.game_dirty = false
+			}
+			constants[.GAME] = custom.gpu_game_constants
+		} else {
+			if mbi.game_dirty || mbi.gpu_game_constants.frame != gpu.frame_index || mbi.gpu_game_constants.view == nil {
+				mbi.gpu_game_constants = write_gpu_constants(raw_data(mbi.game_shadow), len(mbi.game_shadow))
+				mbi.game_dirty = false
+			}
+			constants[.GAME] = mbi.gpu_game_constants
+		}
+	}
+	for block, kind in pipeline.reflection.blocks {
+		if !block.present do continue
+		binding := constants[kind]
+		ensure(binding.view != nil && binding.frame == gpu.frame_index, "A shader reads a constant block nothing wrote this frame")
+		gpu.core.CmdSetRootDescriptor(command_buffer, &{rootDescriptorIndex = u32(kind), descriptor = binding.view, offset = binding.offset, bindPoint = .GRAPHICS})
+	}
+
+	// The draw's texture at the shader's first texture register; white wherever else
+	texture_view := item.texture.gpu_view if item.texture.gpu_view != nil else gpu.white_texture.gpu_view
+	slot := pipeline.reflection.textures[0].slot if len(pipeline.reflection.textures) > 0 else 0
+	pool := get_gpu_texture_set(texture_view, slot)
+	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 0, descriptorSet = gpu.draw.texture_set, bindPoint = .GRAPHICS})
+	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = pool.sampler_sets[item.texture.filter], bindPoint = .GRAPHICS})
+
+	vertex_buffer := nri.VertexBufferDesc{buffer = item.mesh.gpu_vertex_buffer, stride = stride}
+	gpu.core.CmdSetVertexBuffers(command_buffer, 0, &vertex_buffer, 1)
+	gpu.core.CmdSetIndexBuffer(command_buffer, item.mesh.gpu_index_buffer, 0, .UINT16)
+	gpu.core.CmdDrawIndexed(command_buffer, &{indexNum = item.mesh.index_count, instanceNum = 1})
+	mbi.draw_count += 1
+}
+
+/*
+	Leaves gpu.draw.texture_set holding `view` at `slot` and white elsewhere, making one if the last one differs, and
+	returns the pool it came from (whose sampler sets go with it)
+*/
+@(private = "file")
+get_gpu_texture_set :: proc(view: ^nri.Descriptor, slot: int) -> ^Gpu_Descriptor_Pool {
+	gpu := &mbi.gpu
+	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]
+	if gpu.draw.texture_set != nil && gpu.draw.texture_set_view == view && gpu.draw.texture_set_slot == slot {
+		return &frame.descriptor_pools[gpu.draw.pool_index]
+	}
+	capacity := mbi.gpu_settings.texture_sets_per_pool
+	if gpu.draw.pool_index < 0 || frame.descriptor_pools[gpu.draw.pool_index].texture_sets_used == capacity {
+		gpu.draw.pool_index += 1
+		if gpu.draw.pool_index == len(frame.descriptor_pools) do append(&frame.descriptor_pools, create_gpu_descriptor_pool())
+		// The pool is the heap the GPU reads descriptors from (D3D12), so a new one has to be bound
+		gpu.core.CmdSetDescriptorPool(gpu.recording.command_buffer, frame.descriptor_pools[gpu.draw.pool_index].pool)
+	}
+	pool := &frame.descriptor_pools[gpu.draw.pool_index]
+	set: ^nri.DescriptorSet
+	ensure(gpu.core.AllocateDescriptorSets(pool.pool, gpu.draw.layout, 0, &set, 1, 0) == .SUCCESS, "Allocate texture descriptor set failed")
+	pool.texture_sets_used += 1
+	views: [MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor
+	for &each in views do each = gpu.white_texture.gpu_view
+	views[slot] = view
+	update := nri.UpdateDescriptorRangeDesc{descriptorSet = set, rangeIndex = 0, descriptors = &views[0], descriptorNum = len(views)}
+	gpu.core.UpdateDescriptorRanges(&update, 1)
+	gpu.draw.texture_set = set
+	gpu.draw.texture_set_view = view
+	gpu.draw.texture_set_slot = slot
+	return pool
+}
+
+@(private = "file")
+create_gpu_descriptor_pool :: proc() -> (pool: Gpu_Descriptor_Pool) {
+	gpu := &mbi.gpu
+	sets := mbi.gpu_settings.texture_sets_per_pool
+	description := nri.DescriptorPoolDesc{
+		descriptorSetMaxNum = sets + len(Filter_Mode),
+		samplerMaxNum = len(Filter_Mode) * MAX_GPU_TEXTURE_REGISTERS,
+		textureMaxNum = sets * MAX_GPU_TEXTURE_REGISTERS,
+	}
+	ensure(gpu.core.CreateDescriptorPool(gpu.device, &description, &pool.pool) == .SUCCESS, "Create descriptor pool failed")
+	allocate_gpu_sampler_sets(&pool)
+	return
+}
+
+/*A pool's two sampler sets, every register the one Filter_Mode's sampler. Again after each reset, which frees them*/
+@(private = "file")
+allocate_gpu_sampler_sets :: proc(pool: ^Gpu_Descriptor_Pool) {
+	gpu := &mbi.gpu
+	for mode in Filter_Mode {
+		ensure(gpu.core.AllocateDescriptorSets(pool.pool, gpu.draw.layout, 1, &pool.sampler_sets[mode], 1, 0) == .SUCCESS, "Allocate sampler descriptor set failed")
+		samplers: [MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor
+		for &each in samplers do each = gpu.samplers[mode]
+		update := nri.UpdateDescriptorRangeDesc{descriptorSet = pool.sampler_sets[mode], rangeIndex = 0, descriptors = &samplers[0], descriptorNum = len(samplers)}
+		gpu.core.UpdateDescriptorRanges(&update, 1)
+	}
+}

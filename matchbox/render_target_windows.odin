@@ -37,6 +37,7 @@ get_supported_sample_count :: proc(format:dxgi.FORMAT, wanted:i32) -> i32 {
 
 @(private)
 allocate_render_target :: proc(target:^Render_Target, filter:Filter_Mode) {
+	when NRI do panic("NRI port: render targets and reading pixels back arrive in N5")
 	target.samples = get_supported_sample_count(.R8G8B8A8_UNORM_SRGB, target.samples)
 	multisampled := target.samples > 1
 
@@ -145,6 +146,7 @@ bind_screen :: proc() {
 	for the GPU: not for every frame. The sRGB colour is as stored (what the screen would show), not decoded
 */
 read_render_target_pixels :: proc(target:Render_Target, allocator := context.allocator) -> []u8 {
+	when NRI do panic("NRI port: render targets and reading pixels back arrive in N5")
 	pixels, _ := read_texture_pixels(target.texture.texture, allocator)
 	return pixels
 }
@@ -158,6 +160,7 @@ read_render_target_pixels :: proc(target:Render_Target, allocator := context.all
 	Waits for the GPU, like read_render_target_pixels
 */
 read_window_pixels :: proc(allocator := context.allocator) -> (pixels:[]u8, size:[2]i32) {
+	when NRI do return read_gpu_frame_pixels(allocator)
 	return read_texture_pixels(mbi.framebuffer, allocator)
 }
 

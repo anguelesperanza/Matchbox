@@ -54,6 +54,7 @@ Gpu_State :: struct {
 	samplers: [Filter_Mode]^nri.Descriptor,
 	white_texture: Texture, // the 1x1 white a draw with no texture samples
 	constant_buffer_alignment: u32, // where a constant buffer may start in upload memory
+	draw: Gpu_Draw_State, // pipelines, the layout and what the next draw binds (gpu_draw_windows.odin)
 	callback_context: runtime.Context, // init's context, with the game's logger, for NRI's messages
 }
 
@@ -61,6 +62,7 @@ Gpu_Frame :: struct {
 	command_allocator: ^nri.CommandAllocator,
 	command_buffer: ^nri.CommandBuffer,
 	upload: Gpu_Upload_Memory, // this frame's constants (gpu_resource_windows.odin)
+	descriptor_pools: [dynamic]Gpu_Descriptor_Pool, // this frame's texture and sampler sets (gpu_draw_windows.odin)
 }
 
 Gpu_Swapchain :: struct {
@@ -108,6 +110,7 @@ Gpu_Settings :: struct {
 	// the same numbers and writes them in every .pc.spv (tools/mbsc/bytecode.odin), so the two must change together
 	vulkan_binding_offsets: nri.VKBindingOffsets,
 	upload_chunk_size: u64, // the least a frame's upload memory grows by (gpu_resource_windows.odin)
+	texture_sets_per_pool: u32, // texture descriptor sets one descriptor pool holds; a frame that needs more adds a pool
 }
 
 /*
@@ -151,6 +154,7 @@ create_gpu_queue_and_frames :: proc() {
 	}
 	ensure(gpu.core.CreateFence(gpu.device, &{initialValue = 0}, &gpu.frame_fence) == .SUCCESS, "Create frame fence failed")
 	create_gpu_shared_resources()
+	create_gpu_draw_state()
 }
 
 /*
@@ -401,9 +405,96 @@ begin_gpu_frame :: proc() {
 		{texture = target.depth.texture, before = {layout = .UNDEFINED, stages = nri.STAGEBITS_NONE}, after = {access = nri.ACCESSBITS_DEPTH_STENCIL_ATTACHMENT, layout = .DEPTH_STENCIL_ATTACHMENT, stages = {.DEPTH_STENCIL_ATTACHMENT}}},
 	}
 	gpu.core.CmdBarrier(recording.command_buffer, &{textures = &barriers[0], textureNum = len(barriers)})
-	color := nri.AttachmentDesc{descriptor = target.color.view, loadOp = .CLEAR, storeOp = .STORE, clearValue = {color = {f = {w = 1}}}}
-	depth := nri.AttachmentDesc{descriptor = target.depth.view, loadOp = .CLEAR, storeOp = .STORE, clearValue = {depthStencil = {depth = 1}}}
-	gpu.core.CmdBeginRendering(recording.command_buffer, &{colors = &color, colorNum = 1, depth = depth})
+	begin_frame_target_rendering(.CLEAR)
+	begin_gpu_draws(frame, gpu.swapchain.size)
+}
+
+/*Starts drawing into the frame target: cleared at the frame's start, loaded after read_gpu_frame_pixels split it*/
+@(private = "file")
+begin_frame_target_rendering :: proc(load: nri.LoadOp) {
+	gpu := &mbi.gpu
+	target := &gpu.frame_target
+	color := nri.AttachmentDesc{descriptor = target.color.view, loadOp = load, storeOp = .STORE, clearValue = {color = {f = {w = 1}}}}
+	depth := nri.AttachmentDesc{descriptor = target.depth.view, loadOp = load, storeOp = .STORE, clearValue = {depthStencil = {depth = 1}}}
+	gpu.core.CmdBeginRendering(gpu.recording.command_buffer, &{colors = &color, colorNum = 1, depth = depth})
+}
+
+/*
+	read_window_pixels on NRI: the frame so far, as RGBA bytes, `width * 4` a row, top row first. The picture is only
+	on the GPU once the frame's commands have run, so the frame is split: what was recorded is submitted with a copy of
+	the frame target at its end, waited for, and recording carries on in the same frame with the picture loaded rather
+	than cleared. The frame target is what the window will show (it is copied into the swapchain as it is), so this is
+	the same picture D3D11 read from its swapchain buffer
+*/
+@(private)
+read_gpu_frame_pixels :: proc(allocator := context.allocator) -> (pixels: []u8, size: [2]i32) {
+	gpu := &mbi.gpu
+	if !gpu.recording.active do return nil, {}
+	command_buffer := gpu.recording.command_buffer
+	target := &gpu.frame_target
+	width, height := gpu.swapchain.size[0], gpu.swapchain.size[1]
+	gpu.core.CmdEndRendering(command_buffer)
+
+	drawn := nri.AccessLayoutStage{access = nri.ACCESSBITS_COLOR_ATTACHMENT, layout = .COLOR_ATTACHMENT, stages = {.COLOR_ATTACHMENT}}
+	copy_from := nri.AccessLayoutStage{access = {.COPY_SOURCE}, layout = .COPY_SOURCE, stages = {.COPY}}
+	source := target.color.texture
+	if target.samples > 1 {
+		to_resolve := [2]nri.TextureBarrierDesc{
+			{texture = target.color.texture, before = drawn, after = {access = {.RESOLVE_SOURCE}, layout = .RESOLVE_SOURCE, stages = {.RESOLVE}}},
+			{texture = target.resolved.texture, before = {layout = .UNDEFINED, stages = nri.STAGEBITS_NONE}, after = {access = {.RESOLVE_DESTINATION}, layout = .RESOLVE_DESTINATION, stages = {.RESOLVE}}},
+		}
+		gpu.core.CmdBarrier(command_buffer, &{textures = &to_resolve[0], textureNum = len(to_resolve)})
+		gpu.core.CmdResolveTexture(command_buffer, target.resolved.texture, nil, target.color.texture, nil, .AVERAGE)
+		barriers := [2]nri.TextureBarrierDesc{
+			{texture = target.resolved.texture, before = to_resolve[1].after, after = copy_from},
+			{texture = target.color.texture, before = to_resolve[0].after, after = drawn},
+		}
+		gpu.core.CmdBarrier(command_buffer, &{textures = &barriers[0], textureNum = len(barriers)})
+		source = target.resolved.texture
+	} else {
+		barrier := nri.TextureBarrierDesc{texture = source, before = drawn, after = copy_from}
+		gpu.core.CmdBarrier(command_buffer, &{textures = &barrier, textureNum = 1})
+	}
+
+	alignment := gpu.core.GetDeviceDesc(gpu.device).memoryAlignment.uploadBufferTextureRow
+	row_pitch := (width * 4 + alignment - 1) / alignment * alignment
+	buffer_size := u64(row_pitch) * u64(height)
+	readback: ^nri.Buffer
+	description := nri.BufferDesc{size = buffer_size}
+	ensure(gpu.core.CreatePlacedBuffer(gpu.device, nil, u64(nri.MemoryLocation.HOST_READBACK), &description, &readback) == .SUCCESS, "Create read-back buffer failed")
+	defer gpu.core.DestroyBuffer(readback)
+	layout := nri.TextureDataLayoutDesc{rowPitch = row_pitch, slicePitch = row_pitch * height}
+	region := nri.TextureRegionDesc{width = nri.Dim_t(width), height = nri.Dim_t(height), depth = 1, planes = {.COLOR}}
+	gpu.core.CmdReadbackTextureToBuffer(command_buffer, readback, &layout, source, &region)
+	if target.samples == 1 {
+		barrier := nri.TextureBarrierDesc{texture = source, before = copy_from, after = drawn}
+		gpu.core.CmdBarrier(command_buffer, &{textures = &barrier, textureNum = 1})
+	}
+
+	// The commands so far run now. Nothing in them touches the swapchain, so the acquire wait stays on render_end's submit
+	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]
+	ensure(gpu.core.EndCommandBuffer(command_buffer) == .SUCCESS, "EndCommandBuffer failed")
+	unmap_gpu_upload_memory(&frame.upload)
+	submit := nri.QueueSubmitDesc{commandBuffers = &command_buffer, commandBufferNum = 1}
+	ensure(gpu.core.QueueSubmit(gpu.queue, &submit) == .SUCCESS, "QueueSubmit failed")
+	ensure(gpu.core.QueueWaitIdle(gpu.queue) == .SUCCESS, "QueueWaitIdle failed")
+
+	row_bytes := int(width) * 4
+	pixels = make([]u8, row_bytes * int(height), allocator)
+	mapped := ([^]u8)(gpu.core.MapBuffer(readback, 0, buffer_size))
+	for row in 0 ..< int(height) do copy(pixels[row * row_bytes:][:row_bytes], mapped[row * int(row_pitch):][:row_bytes])
+	gpu.core.UnmapBuffer(readback)
+	// A BGRA frame target (get_frame_format) is blue first; a screenshot is red first like every other picture here
+	if get_frame_format() == .BGRA8_SRGB {
+		for index := 0; index < len(pixels); index += 4 do pixels[index], pixels[index + 2] = pixels[index + 2], pixels[index]
+	}
+
+	// The GPU is idle, so the command memory can be reused; the frame carries on drawing over what it had
+	gpu.core.ResetCommandAllocator(frame.command_allocator)
+	ensure(gpu.core.BeginCommandBuffer(command_buffer, nil) == .SUCCESS, "BeginCommandBuffer failed")
+	begin_frame_target_rendering(.LOAD)
+	resume_gpu_draws()
+	return pixels, {i32(width), i32(height)}
 }
 
 /*clear_background on NRI: `color` is sRGB, the frame target stores sRGB, and a clear writes linear values, so it is decoded first, as on D3D11*/
@@ -484,6 +575,7 @@ destroy_gpu :: proc() {
 	gpu.core.QueueWaitIdle(gpu.queue)
 	destroy_frame_target()
 	destroy_gpu_swapchain()
+	destroy_gpu_draw_state()
 	destroy_gpu_shared_resources()
 	release_retired_gpu_objects(max(u64))
 	delete(gpu.retired)

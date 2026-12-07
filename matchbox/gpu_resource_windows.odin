@@ -33,6 +33,7 @@ Gpu_Retired_Object :: struct {
 		^nri.Buffer,
 		^nri.Texture,
 		^nri.Descriptor,
+		^nri.Pipeline,
 	},
 	fence_value: u64, // released once mbi.gpu.frame_fence reaches this
 }
@@ -45,13 +46,19 @@ Gpu_Upload_Memory :: struct {
 
 Gpu_Upload_Chunk :: struct {
 	buffer: ^nri.Buffer,
-	size: u64,
+	size: u64, // what is handed out; the buffer is GPU_CONSTANT_VIEW_SIZE longer (create_gpu_upload_chunk)
 	memory: [^]u8, // where the CPU writes it while mapped
+	view: ^nri.Descriptor, // a constant buffer view of the start, which a draw binds at an offset
 }
+
+// The most of a constant buffer a shader can read past its offset: 64 KB, D3D's limit on one constant buffer and
+// Vulkan's least maxUniformBufferRange on the PC's GPUs
+GPU_CONSTANT_VIEW_SIZE :: 65536
 
 // Where an allocation from upload memory landed: what to bind and where to write
 Gpu_Upload_Allocation :: struct {
 	buffer: ^nri.Buffer,
+	view: ^nri.Descriptor,
 	offset: u64,
 	memory: [^]u8,
 }
@@ -123,6 +130,7 @@ release_gpu_object :: proc(object: Gpu_Retired_Object) {
 	case ^nri.Buffer: gpu.core.DestroyBuffer(handle)
 	case ^nri.Texture: gpu.core.DestroyTexture(handle)
 	case ^nri.Descriptor: gpu.core.DestroyDescriptor(handle)
+	case ^nri.Pipeline: gpu.core.DestroyPipeline(handle)
 	}
 }
 
@@ -213,15 +221,22 @@ allocate_gpu_upload :: proc(upload: ^Gpu_Upload_Memory, size: u64) -> (allocatio
 	}
 	chunk := upload.chunks[len(upload.chunks) - 1]
 	upload.used = offset + size
-	return {buffer = chunk.buffer, offset = offset, memory = chunk.memory[offset:]}
+	return {buffer = chunk.buffer, view = chunk.view, offset = offset, memory = chunk.memory[offset:]}
 }
 
+/*
+	The view is GPU_CONSTANT_VIEW_SIZE long whatever the offset a draw binds it at, and Vulkan refuses a binding that runs
+	past the buffer's end; so the buffer is that much longer than what is handed out, and a block at the last offset
+	still has a whole view behind it
+*/
 @(private = "file")
 create_gpu_upload_chunk :: proc(size: u64) -> (chunk: Gpu_Upload_Chunk) {
 	gpu := &mbi.gpu
 	chunk.size = size
-	description := nri.BufferDesc{size = size, usage = {.CONSTANT}}
+	description := nri.BufferDesc{size = size + GPU_CONSTANT_VIEW_SIZE, usage = {.CONSTANT}}
 	ensure(gpu.core.CreatePlacedBuffer(gpu.device, nil, u64(nri.MemoryLocation.HOST_UPLOAD), &description, &chunk.buffer) == .SUCCESS, "Create upload memory failed")
+	view := nri.BufferViewDesc{buffer = chunk.buffer, type = .CONSTANT_BUFFER, size = GPU_CONSTANT_VIEW_SIZE}
+	ensure(gpu.core.CreateBufferView(&view, &chunk.view) == .SUCCESS, "Create upload memory view failed")
 	return
 }
 
@@ -261,6 +276,7 @@ reset_gpu_upload_memory :: proc(upload: ^Gpu_Upload_Memory) {
 		total: u64 = 0
 		for chunk in upload.chunks {
 			total += chunk.size
+			mbi.gpu.core.DestroyDescriptor(chunk.view)
 			mbi.gpu.core.DestroyBuffer(chunk.buffer)
 		}
 		clear(&upload.chunks)
@@ -272,7 +288,10 @@ reset_gpu_upload_memory :: proc(upload: ^Gpu_Upload_Memory) {
 @(private)
 destroy_gpu_upload_memory :: proc(upload: ^Gpu_Upload_Memory) {
 	unmap_gpu_upload_memory(upload)
-	for chunk in upload.chunks do mbi.gpu.core.DestroyBuffer(chunk.buffer)
+	for chunk in upload.chunks {
+		mbi.gpu.core.DestroyDescriptor(chunk.view)
+		mbi.gpu.core.DestroyBuffer(chunk.buffer)
+	}
 	delete(upload.chunks)
 	upload^ = {}
 }

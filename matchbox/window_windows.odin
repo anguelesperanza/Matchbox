@@ -239,6 +239,10 @@ cleanup :: proc() {
 	when NRI {
 		destroy_built_in_meshes()
 		destroy_gpu()
+		// What destroy_pipeline frees on D3D11, besides its GPU objects
+		delete(mbi.opaque_items)
+		delete(mbi.transparent_items)
+		delete(mbi.skin_state.rows)
 	} else {
 		destroy_d3d11()
 	}

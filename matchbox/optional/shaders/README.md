@@ -7,9 +7,13 @@ To use one, copy its files, then load it by name:
 
 | Target | Copy to | Files |
 |---|---|---|
-| PC | `assets/pc/shaders/` | `<name>.pc.hlsl`, `<name>.pc.refl` |
+| PC | `assets/pc/shaders/` | `<name>.pc.refl`, plus `<name>.pc.hlsl` (D3D11 today) or `<name>.pc.dxil`, `.pc.dxbc` and `.pc.spv` (the NRI build, `-define:MATCHBOX_NRI=true`) |
 | 3DS | `assets/3ds/shaders/` | `<name>.3ds.shbin`, `<name>.3ds.tev`, `<name>.3ds.refl` |
 | Vita | `assets/vita/shaders/` | `<name>_v.gxp`, `<name>_f.gxp`, `<name>.vita.refl` |
+
+The NRI build loads the bytecode for the graphics API it started (D3D12, D3D11 or Vulkan) and never compiles HLSL, so a
+game copies all three: it cannot know which API a player's PC will get. Once the port is done (docs/nri_port_plan.md, N7)
+the `.pc.hlsl` is no longer shipped.
 
 `build_shaders.bat` regenerates those files after a `.mbs` is edited. The comments in each `.mbs` say what the game has to
 set with `mb.set_shader_value`. A uniform nobody set is zero.

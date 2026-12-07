@@ -51,6 +51,7 @@ Skybox_Constants :: struct {
 	same image drawn as a sprite show the same colour
 */
 create_skybox_cubemap :: proc(faces:[6]rawptr, face_size:i32) -> (skybox:Skybox) {
+	when NRI do panic("NRI port: the skybox arrives in N5")
 	ensure(face_size > 0, "A skybox face needs a size")
 	make_skybox_state()
 
@@ -86,6 +87,7 @@ create_skybox_cubemap :: proc(faces:[6]rawptr, face_size:i32) -> (skybox:Skybox)
 /*A panorama from RGBA pixels (8 bits a channel, `width * 4` bytes a row) of an equirectangular picture, normally 2:1. The
 caller owns the pixels and can free them afterwards*/
 create_skybox_panorama :: proc(pixels:rawptr, width, height:i32) -> (skybox:Skybox) {
+	when NRI do panic("NRI port: the skybox arrives in N5")
 	make_skybox_state()
 	description := d3d11.TEXTURE2D_DESC {
 		Width = u32(width),

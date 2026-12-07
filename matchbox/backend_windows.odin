@@ -116,6 +116,7 @@ Backend_State :: struct {
 	game_constants:^d3d11.IBuffer, // the game's own uniforms, set by name with set_shader_value (mesh.mbs's)
 	game_shadow:[]byte, // what game_constants holds, kept on the CPU so one value can change
 	game_dirty:bool,
+	gpu_game_constants:Gpu_Constant_Binding, // where NRI last wrote game_shadow (gpu_draw_windows.odin)
 	lights_constants:^d3d11.IBuffer, // the lights block, filled from mbi.lighting at camera_end (light.odin)
 
 	// The sky (skybox_windows.odin): its shader, and the one render_skybox recorded for the camera being drawn
@@ -146,6 +147,7 @@ BACKEND_DEFAULTS :: Backend_State {
 		swapchain_texture_count = MAX_GPU_FRAMES + 1, // one being shown, one waiting, one being drawn
 		vulkan_binding_offsets = {sRegister = 100, tRegister = 200, bRegister = 300, uRegister = 400},
 		upload_chunk_size = 256 * 1024, // a frame's constants in a small scene fit several times over
+		texture_sets_per_pool = 1024, // a set is made when the texture changes, and sorting groups a texture's draws
 	},
 	shader_format = {
 		reflection_version = 1,

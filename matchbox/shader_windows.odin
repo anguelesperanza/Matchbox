@@ -24,6 +24,7 @@ Shader_Data :: struct {
 	game_constants:   ^d3d11.IBuffer,
 	game_shadow:      []byte,
 	game_dirty:       bool,
+	gpu_game_constants: Gpu_Constant_Binding, // where NRI last wrote game_shadow (gpu_draw_windows.odin)
 }
 
 /*
@@ -52,7 +53,9 @@ load_shader_checked :: proc(name: string) -> (shader: Shader, ok: bool) {
 	}
 	// Optional: a shader that leaves it out draws skinned meshes with the built-in
 	skinned_name := strings.concatenate({name, "_skinned"}, context.temp_allocator)
-	if skinned_path, found := find_shader_file(skinned_name, ".pc.hlsl"); found {
+	skinned_extension := ".pc.hlsl"
+	when NRI do skinned_extension = get_gpu_bytecode_extension()
+	if skinned_path, found := find_shader_file(skinned_name, skinned_extension); found {
 		delete(skinned_path)
 		if load_shader_variant(data, skinned_name, true) == false {
 			free_shader_data(data)
@@ -70,7 +73,7 @@ load_shader_checked :: proc(name: string) -> (shader: Shader, ok: bool) {
 	reflection := &data.plain.reflection if data.has_plain else &data.skinned.reflection
 	if reflection.blocks[.GAME].present && reflection.blocks[.GAME].size > 0 {
 		data.game_shadow = make([]byte, reflection.blocks[.GAME].size)
-		data.game_constants = create_constant_buffer(u32(len(data.game_shadow)))
+		when !NRI do data.game_constants = create_constant_buffer(u32(len(data.game_shadow)))
 		data.game_dirty = true
 	}
 	return Shader{data = data}, true
@@ -79,6 +82,7 @@ load_shader_checked :: proc(name: string) -> (shader: Shader, ok: bool) {
 /*Reads one `.pc.hlsl` and `.pc.refl` pair and makes its pipeline in `data`*/
 @(private = "file")
 load_shader_variant :: proc(data: ^Shader_Data, name: string, skinned: bool) -> bool {
+	when NRI do return load_gpu_shader_variant(data, name, skinned)
 	hlsl_path, hlsl_found := find_shader_file(name, ".pc.hlsl")
 	if hlsl_found == false {
 		print("No such shader file:", name)
@@ -130,6 +134,57 @@ load_shader_variant :: proc(data: ^Shader_Data, name: string, skinned: bool) -> 
 	return true
 }
 
+/*
+	load_shader_variant on NRI: the bytecode mbsc --emit-bytecode writes for the API in use (`<name>.pc.dxil`, `.pc.dxbc` or
+	`.pc.spv`) with the `.pc.refl`, rather than the HLSL compiled at load (decision 4): a game ships all three, as it
+	cannot know which API the player's PC will start
+*/
+@(private = "file")
+load_gpu_shader_variant :: proc(data: ^Shader_Data, name: string, skinned: bool) -> bool {
+	extension := get_gpu_bytecode_extension()
+	bytecode_path, bytecode_found := find_shader_file(name, extension)
+	if bytecode_found == false {
+		print("No", extension, "file for shader (build it with mbsc --emit-bytecode):", name)
+		return false
+	}
+	defer delete(bytecode_path)
+	refl_path, refl_found := find_shader_file(name, ".pc.refl")
+	if refl_found == false {
+		print("No reflection file for shader (build it with mbsc --emit-reflection):", name)
+		return false
+	}
+	defer delete(refl_path)
+	bytecode, bytecode_error := os.read_entire_file(bytecode_path, context.allocator)
+	if bytecode_error != nil {
+		print("Could not read shader", bytecode_path)
+		return false
+	}
+	refl_bytes, refl_error := os.read_entire_file(refl_path, context.allocator)
+	if refl_error != nil {
+		delete(bytecode)
+		print("Could not read shader reflection", refl_path)
+		return false
+	}
+	// Kept: the reflection's strings point into the text, and the stages into the bytecode
+	data.reflection_texts[1 if skinned else 0] = string(refl_bytes)
+	pipeline := &data.skinned if skinned else &data.plain
+	if message := create_gpu_program(pipeline, string(refl_bytes), bytecode, lit = true, skinned = skinned); message != "" {
+		delete(bytecode)
+		print("Shader", name, ":", message)
+		return false
+	}
+	pipeline.gpu.file = bytecode
+	if skinned {
+		data.has_skinned = true
+	} else {
+		data.has_plain = true
+		for attribute in pipeline.reflection.attributes {
+			if attribute.name == "normal" do data.reads_normal = true
+		}
+	}
+	return true
+}
+
 /*Finds `<name><extension>` in assets/pc/shaders and then assets/shaders. The caller deletes the path*/
 @(private = "file")
 find_shader_file :: proc(name, extension: string) -> (path: string, found: bool) {
@@ -139,8 +194,13 @@ find_shader_file :: proc(name, extension: string) -> (path: string, found: bool)
 
 @(private = "file")
 free_shader_data :: proc(data: ^Shader_Data) {
-	if data.has_plain do destroy_render_pipeline(&data.plain)
-	if data.has_skinned do destroy_render_pipeline(&data.skinned)
+	when NRI {
+		if data.has_plain do destroy_gpu_program(&data.plain)
+		if data.has_skinned do destroy_gpu_program(&data.skinned)
+	} else {
+		if data.has_plain do destroy_render_pipeline(&data.plain)
+		if data.has_skinned do destroy_render_pipeline(&data.skinned)
+	}
 	if data.game_constants != nil do data.game_constants->Release()
 	for text in data.reflection_texts do delete(text)
 	delete(data.game_shadow)

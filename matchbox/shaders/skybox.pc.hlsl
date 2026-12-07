@@ -7,6 +7,15 @@
 // screen. It hands the pixel stage a direction, the camera's basis already scaled by the field of view, so the ray
 // through a pixel is the sum of the three: the projection undone without inverting anything.
 
+// Textures and samplers in spaces 1 and 2 under dxc, flat under fxc, as mbsc writes them (tools/mbsc/hlsl.odin, REGISTER_SPACES)
+#if __SHADER_TARGET_MAJOR >= 6
+#define MBS_TEXTURE_SPACE , space1
+#define MBS_SAMPLER_SPACE , space2
+#else
+#define MBS_TEXTURE_SPACE
+#define MBS_SAMPLER_SPACE
+#endif
+
 cbuffer skybox_block : register(b0) {
     float4 ray_right;   // the camera's right, scaled by tan(fov / 2) * aspect
     float4 ray_up;      // the camera's up, scaled by tan(fov / 2)
@@ -33,9 +42,9 @@ Varying vertex_main(uint id : SV_VertexID) {
     return output;
 }
 
-TextureCube<float4> cube_sky : register(t0);
-Texture2D<float4> panorama_sky : register(t0);
-SamplerState sky_sampler : register(s0); // linear; wraps across u (the panorama's seam), clamps down v
+TextureCube<float4> cube_sky : register(t0 MBS_TEXTURE_SPACE);
+Texture2D<float4> panorama_sky : register(t0 MBS_TEXTURE_SPACE);
+SamplerState sky_sampler : register(s0 MBS_SAMPLER_SPACE); // linear; wraps across u (the panorama's seam), clamps down v
 
 float4 fragment_cubemap(Varying v) : SV_TARGET {
     float3 d = normalize(v.direction);

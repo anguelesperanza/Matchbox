@@ -194,8 +194,8 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 @(private = "file")
 write_light_shadow :: proc(builder: ^strings.Builder) {
 	fmt.sbprint(builder, `
-Texture2D<float> mbs_shadow_map : register(t7);
-SamplerComparisonState mbs_shadow_sampler : register(s7);
+Texture2D<float> mbs_shadow_map : register(t7 MBS_TEXTURE_SPACE);
+SamplerComparisonState mbs_shadow_sampler : register(s7 MBS_SAMPLER_SPACE);
 
 float mbs_light_shadow(int i, float3 position, float3 n) {
     if (abs(lights_shadow_params.x - (float)i) > 0.5) return 1.0;

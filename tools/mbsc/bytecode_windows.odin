@@ -128,10 +128,11 @@ compile_dxc :: proc(
 		// dx-layout: the engine fills cbuffers by D3D's packing rules (the .pc.refl offsets), not std140's.
 		// No -fvk-invert-y: NRI already flips Vulkan's viewport, so clip space is D3D's on every backend
 		append(&arguments, "-spirv", "-fspv-target-env=vulkan1.2", "-fvk-use-dx-layout")
-		append(&arguments, "-fvk-s-shift", fmt.tprint(shift.sampler), "0")
-		append(&arguments, "-fvk-t-shift", fmt.tprint(shift.texture), "0")
-		append(&arguments, "-fvk-b-shift", fmt.tprint(shift.constant), "0")
-		append(&arguments, "-fvk-u-shift", fmt.tprint(shift.storage), "0")
+		// In every space, as NRI applies its VKBindingOffsets to every descriptor set (textures and samplers are in spaces 1 and 2: hlsl.odin's REGISTER_SPACES)
+		append(&arguments, "-fvk-s-shift", fmt.tprint(shift.sampler), "all")
+		append(&arguments, "-fvk-t-shift", fmt.tprint(shift.texture), "all")
+		append(&arguments, "-fvk-b-shift", fmt.tprint(shift.constant), "all")
+		append(&arguments, "-fvk-u-shift", fmt.tprint(shift.storage), "all")
 	} else {
 		// NRI takes everything it needs from the pipeline layout, so the reflection and debug parts are dead weight
 		append(&arguments, "-Qstrip_debug", "-Qstrip_reflect")

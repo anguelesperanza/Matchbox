@@ -148,9 +148,9 @@ textures_get_their_slots_and_share_one_sampler :: proc(t: ^testing.T) {
 
 	text, _ := generate(t, shader("\toutput.color.x = 1.0"))
 	expect_compiles(t, text)
-	expect_has(t, text, "Texture2D tex : register(t0);")
-	expect_has(t, text, "Texture2D mask : register(t1);")
-	expect_has(t, text, "SamplerState mbs_sampler : register(s0);")
+	expect_has(t, text, "Texture2D tex : register(t0 MBS_TEXTURE_SPACE);")
+	expect_has(t, text, "Texture2D mask : register(t1 MBS_TEXTURE_SPACE);")
+	expect_has(t, text, "SamplerState mbs_sampler : register(s0 MBS_SAMPLER_SPACE);")
 	expect_has(t, text, "tex.Sample(mbs_sampler, v.uv)")
 }
 

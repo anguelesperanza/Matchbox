@@ -33,6 +33,13 @@ Saved_Device :: struct {
 start_device :: proc() -> (saved:Saved_Device, ok:bool) {
 	sync.mutex_lock(&render_queue_lock)
 	saved = {mbi.backend, mbi.opaque_items, mbi.transparent_items, mbi.sprite_mesh, mbi.camera_active, mbi.render_target_state}
+	when NRI {
+		// The NRI path, with what the D3D11 setup below resets (gpu_test_device_windows_test.odin)
+		if !start_test_gpu() do return saved, false
+		mbi.opaque_items = {}
+		mbi.transparent_items = {}
+		return saved, true
+	}
 
 	device:^d3d11.IDevice
 	device_context:^d3d11.IDeviceContext
@@ -56,6 +63,7 @@ start_device :: proc() -> (saved:Saved_Device, ok:bool) {
 
 @(private="file")
 stop_device :: proc(saved:Saved_Device) {
+	when NRI do stop_test_gpu()
 	if mbi.device != nil {
 		device := mbi.device
 		device_context := mbi.device_context
@@ -214,19 +222,24 @@ a_frame_with_an_internal_resolution_reaches_the_screen_scaled :: proc(t:^testing
 	defer stop_device(saved)
 	if ok == false do return
 
-	// A 16x8 "screen" standing in for the swapchain's buffer
-	description := d3d11.TEXTURE2D_DESC {
-		Width = 16, Height = 8, MipLevels = 1, ArraySize = 1,
-		Format = .R8G8B8A8_UNORM_SRGB,
-		SampleDesc = {Count = 1},
-		Usage = .DEFAULT,
-		BindFlags = {.RENDER_TARGET},
+	// A 16x8 "screen": on NRI the windowless frame's own target, on D3D11 a texture standing in for the swapchain's buffer
+	when NRI {
+		end_gpu_windowless_frame()
+		begin_gpu_windowless_frame({16, 8})
+	} else {
+		description := d3d11.TEXTURE2D_DESC {
+			Width = 16, Height = 8, MipLevels = 1, ArraySize = 1,
+			Format = .R8G8B8A8_UNORM_SRGB,
+			SampleDesc = {Count = 1},
+			Usage = .DEFAULT,
+			BindFlags = {.RENDER_TARGET},
+		}
+		screen:^d3d11.ITexture2D
+		mbi.device->CreateTexture2D(&description, nil, &screen)
+		defer screen->Release()
+		mbi.device->CreateRenderTargetView(screen, nil, &mbi.framebuffer_view)
+		defer mbi.framebuffer_view->Release()
 	}
-	screen:^d3d11.ITexture2D
-	mbi.device->CreateTexture2D(&description, nil, &screen)
-	defer screen->Release()
-	mbi.device->CreateRenderTargetView(screen, nil, &mbi.framebuffer_view)
-	defer mbi.framebuffer_view->Release()
 
 	sync.mutex_lock(&mbi_lock)
 	defer sync.mutex_unlock(&mbi_lock)
@@ -244,7 +257,11 @@ a_frame_with_an_internal_resolution_reaches_the_screen_scaled :: proc(t:^testing
 	end_internal_frame()
 	testing.expect_value(t, mbi.render_target_state.is_active, false)
 
-	pixels := read_target(Render_Target{texture = {texture = screen}, width = 16, height = 8})
+	when NRI {
+		pixels, _ := read_window_pixels(context.temp_allocator)
+	} else {
+		pixels := read_target(Render_Target{texture = {texture = screen}, width = 16, height = 8})
+	}
 	testing.expect_value(t, pixel_at(pixels, 16, 0, 0), [4]u8{255, 0, 0, 255})
 	testing.expect_value(t, pixel_at(pixels, 16, 7, 3), [4]u8{255, 0, 0, 255}) // the last pixel of the red quarter
 	testing.expect_value(t, pixel_at(pixels, 16, 8, 0), [4]u8{0, 0, 0, 255}) // beside it: the clear colour
@@ -302,33 +319,47 @@ the_window_screenshot_is_red_first_and_the_right_size :: proc(t:^testing.T) {
 	defer stop_device(saved)
 	if ok == false do return
 
-	// A 4x2 stand-in for the swapchain's buffer, blue first like the real one, cleared to orange
-	description := d3d11.TEXTURE2D_DESC {
-		Width = 4, Height = 2, MipLevels = 1, ArraySize = 1,
-		Format = .B8G8R8A8_UNORM,
-		SampleDesc = {Count = 1},
-		Usage = .DEFAULT,
-		BindFlags = {.RENDER_TARGET},
+	when NRI {
+		// A 4x2 frame target, blue first as it is with a BGRA swapchain (get_frame_format), cleared to orange. The
+		// clear goes through the sRGB encode, so the half comes back as either neighbour of 127.5
+		end_gpu_windowless_frame()
+		mbi.gpu.swapchain.format = .BGRA8_UNORM
+		begin_gpu_windowless_frame({4, 2})
+		clear_background({1, 0.5, 0, 1})
+		pixels, size := read_window_pixels(context.temp_allocator)
+		testing.expect_value(t, size, [2]i32{4, 2})
+		testing.expect_value(t, len(pixels), 4 * 2 * 4)
+		corner := pixel_at(pixels, 4, 3, 1)
+		testing.expectf(t, corner.r == 255 && corner.b == 0 && corner.a == 255 && (corner.g == 127 || corner.g == 128), "red first, not blue first: %v", corner)
+	} else {
+		// A 4x2 stand-in for the swapchain's buffer, blue first like the real one, cleared to orange
+		description := d3d11.TEXTURE2D_DESC {
+			Width = 4, Height = 2, MipLevels = 1, ArraySize = 1,
+			Format = .B8G8R8A8_UNORM,
+			SampleDesc = {Count = 1},
+			Usage = .DEFAULT,
+			BindFlags = {.RENDER_TARGET},
+		}
+		screen:^d3d11.ITexture2D
+		mbi.device->CreateTexture2D(&description, nil, &screen)
+		defer screen->Release()
+		view:^d3d11.IRenderTargetView
+		mbi.device->CreateRenderTargetView(screen, nil, &view)
+		defer view->Release()
+		orange := [4]f32{1, 0.5, 0, 1}
+		mbi.device_context->ClearRenderTargetView(view, &orange)
+
+		sync.mutex_lock(&mbi_lock)
+		defer sync.mutex_unlock(&mbi_lock)
+		saved_framebuffer := mbi.framebuffer
+		defer mbi.framebuffer = saved_framebuffer
+		mbi.framebuffer = screen
+
+		pixels, size := read_window_pixels(context.temp_allocator)
+		testing.expect_value(t, size, [2]i32{4, 2})
+		testing.expect_value(t, len(pixels), 4 * 2 * 4)
+		testing.expect_value(t, pixel_at(pixels, 4, 3, 1), [4]u8{255, 128, 0, 255}) // red first, not blue first
 	}
-	screen:^d3d11.ITexture2D
-	mbi.device->CreateTexture2D(&description, nil, &screen)
-	defer screen->Release()
-	view:^d3d11.IRenderTargetView
-	mbi.device->CreateRenderTargetView(screen, nil, &view)
-	defer view->Release()
-	orange := [4]f32{1, 0.5, 0, 1}
-	mbi.device_context->ClearRenderTargetView(view, &orange)
-
-	sync.mutex_lock(&mbi_lock)
-	defer sync.mutex_unlock(&mbi_lock)
-	saved_framebuffer := mbi.framebuffer
-	defer mbi.framebuffer = saved_framebuffer
-	mbi.framebuffer = screen
-
-	pixels, size := read_window_pixels(context.temp_allocator)
-	testing.expect_value(t, size, [2]i32{4, 2})
-	testing.expect_value(t, len(pixels), 4 * 2 * 4)
-	testing.expect_value(t, pixel_at(pixels, 4, 3, 1), [4]u8{255, 128, 0, 255}) // red first, not blue first
 }
 
 @(test)

@@ -496,6 +496,15 @@ set_render_constants :: proc(item:Render_Item) {
 @(private)
 set_lights_constants :: proc() {
 	when !NRI do if mbi.lights_constants == nil do return
+	when NRI {
+		// A lit game shader still reads the block with lighting off. D3D11 had a buffer bound anyway, zero until lighting
+		// first filled it; NRI binds only what was written this frame, so an empty block is written: no lights, no shadow
+		if mbi.lighting.settings.enabled == false {
+			empty := Lights_Block{shadow_parameters = {-1, 0, 0, 0}}
+			if mbi.gpu.recording.active do mbi.gpu.draw.constants[.LIGHTS] = write_gpu_constants(&empty, size_of(Lights_Block))
+			return
+		}
+	}
 	if mbi.lighting.settings.enabled == false do return
 	block := calculate_lights_block(mbi.lighting, mbi.view)
 	// A screen pass draws no shadow map (render_shadow_map), so a lit mesh in one is not shadowed by whatever the last world camera left

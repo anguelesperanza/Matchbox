@@ -1,12 +1,17 @@
 package mbsc
 
+import "base:runtime"
 import "core:fmt"
-import win "core:sys/windows"
+import "core:mem"
+import "core:strings"
+import "core:sync"
 import "vendor:directx/d3d11"
 import "vendor:directx/d3d_compiler"
 
-// A small renderer for the tests: it draws one mesh with a pair of HLSL entry points through Direct3D 11's software
-// device (WARP), so it needs no GPU, and gives back the pixels as floats. It follows the engine's pipeline:
+import nri "../../matchbox/nri"
+
+// A small renderer for the tests: it draws one mesh with a pair of HLSL entry points through NRI's D3D12 backend on
+// the software device (WARP), so it needs no GPU, and gives back the pixels as floats. It follows the engine's pipeline:
 // the same input layout, constant buffers at b0 (frame), b1 (render), b2 (the game's uniforms) and b3 (the lights), a texture at t0
 // and a sampler at s0. Blending and depth are off, so the result is exactly what the pixel shader returns.
 
@@ -79,217 +84,266 @@ padded_constants :: proc(values: []f32) -> []f32 {
 }
 
 @(private = "file")
-make_buffer :: proc(device: ^d3d11.IDevice, data: rawptr, size: u32, bind: d3d11.BIND_FLAGS) -> ^d3d11.IBuffer {
-	desc := d3d11.BUFFER_DESC {
-		ByteWidth = size,
-		Usage     = .DEFAULT,
-		BindFlags = bind,
-	}
-	initial := d3d11.SUBRESOURCE_DATA {
-		pSysMem = data,
-	}
-	buffer: ^d3d11.IBuffer
-	result := device->CreateBuffer(&desc, &initial, &buffer)
-	if win.SUCCEEDED(result) == false {
-		return nil
-	}
-	return buffer
+gpu_render_lock: sync.Mutex
+
+/*
+	The one WARP device every render shares, made by the first and kept until the process ends. A device per render took
+	the tests from 4 seconds to over 2 minutes: making a D3D12 device on WARP is most of a render's cost
+*/
+@(private = "file")
+Gpu_Test_Device :: struct {
+	device: ^nri.Device,
+	core: nri.CoreInterface,
+	helper: nri.HelperInterface,
+	queue: ^nri.Queue,
+	messages: Gpu_Messages, // reset by each render
 }
 
-// gpu_render draws the job and returns width * height * 4 floats (RGBA, row by row, top row first). When it can't,
-// `message` says why and `pixels` is empty.
+@(private = "file")
+gpu_test_device: Gpu_Test_Device
+
+@(private = "file")
+create_gpu_test_device :: proc() -> (message: string) {
+	shared := &gpu_test_device
+	adapters: [8]nri.AdapterDesc
+	adapter_count := u32(len(adapters))
+	if nri.EnumerateAdapters(&adapters[0], &adapter_count, {.D3D12}) != .SUCCESS do return "no D3D12 adapters"
+	warp := -1
+	for index in 0 ..< int(adapter_count) do if adapters[index].architecture == .SOFTWARE do warp = index
+	if warp < 0 do return "no WARP adapter"
+	description := nri.DeviceCreationDesc{
+		graphicsAPI = {.D3D12},
+		adapterDesc = &adapters[warp],
+		callbackInterface = {MessageCallback = on_gpu_message, AbortExecution = on_gpu_abort, userArg = &shared.messages},
+		enableNRIValidation = true,
+	}
+	if nri.CreateDevice(&description, &shared.device) != .SUCCESS {
+		shared.device = nil
+		return "can't create a D3D12 WARP device"
+	}
+	nri.GetInterface(shared.device, "NriCoreInterface", size_of(shared.core), &shared.core)
+	nri.GetInterface(shared.device, "NriHelperInterface", size_of(shared.helper), &shared.helper)
+	shared.core.GetQueue(shared.device, .GRAPHICS, 0, &shared.queue)
+	return ""
+}
+
+// What NRI's messages land in: an error from its validation fails the render rather than stopping the test runner
+@(private = "file")
+Gpu_Messages :: struct {
+	callback_context: runtime.Context,
+	error: string,
+}
+
+@(private = "file")
+on_gpu_message :: proc "c" (level: nri.Message, file: cstring, line: u32, message: cstring, user: rawptr) {
+	messages := (^Gpu_Messages)(user)
+	context = messages.callback_context
+	if level == .ERROR && messages.error == "" do messages.error = strings.clone(string(message), context.temp_allocator)
+}
+
+@(private = "file")
+on_gpu_abort :: proc "c" (user: rawptr) {}
+
+/*
+	gpu_render draws the job and returns width * height * 4 floats (RGBA, row by row, top row first). When it can't,
+	`message` says why and `pixels` is empty.
+
+	Through NRI's D3D12 backend on WARP, as the engine draws (docs/nri_port_plan.md, N6), with the HLSL compiled to DXIL
+	by dxc as `--emit-bytecode` does. The layout is the engine's: b0..b3 root constant buffers in space 0, the texture
+	t0 in space 1 and the sampler s0 in space 2 (hlsl.odin's REGISTER_SPACES). It was D3D11 on WARP with fxc until N6
+*/
 gpu_render :: proc(job: Gpu_Job) -> (pixels: []f32, message: string) {
-	device: ^d3d11.IDevice
-	context_: ^d3d11.IDeviceContext
-	result := d3d11.CreateDevice(nil, .WARP, nil, {}, nil, 0, d3d11.SDK_VERSION, &device, nil, &context_)
-	if win.SUCCEEDED(result) == false {
-		return nil, "can't create a Direct3D 11 software device"
-	}
-	defer device->Release()
-	defer context_->Release()
+	// One render at a time: devices made side by side on WARP crashed the test runner (a segmentation fault in
+	// the_scene_settings_do_what_they_say, 2026-12-07), which D3D11's did not
+	sync.mutex_lock(&gpu_render_lock)
+	defer sync.mutex_unlock(&gpu_render_lock)
+	library, library_message := load_dxc()
+	if library_message != "" do return nil, library_message
+	vertex_code, vertex_message := compile_dxc(library, job.hlsl, "gpu_test.hlsl", {stage = .VERTEX, name = string(job.vertex_entry)}, .DXIL, {})
+	if vertex_message != "" do return nil, fmt.tprintf("vertex shader: %s", vertex_message)
+	defer delete(vertex_code)
+	pixel_code, pixel_message := compile_dxc(library, job.hlsl, "gpu_test.hlsl", {stage = .FRAGMENT, name = string(job.pixel_entry)}, .DXIL, {})
+	if pixel_message != "" do return nil, fmt.tprintf("pixel shader: %s", pixel_message)
+	defer delete(pixel_code)
 
-	vertex_code, vertex_message := compile_blob(job.hlsl, job.vertex_entry, "vs_5_0")
-	if vertex_code == nil {
-		return nil, fmt.aprintf("vertex shader: %s", vertex_message, allocator = context.temp_allocator)
+	if gpu_test_device.device == nil {
+		if device_message := create_gpu_test_device(); device_message != "" do return nil, device_message
 	}
-	defer vertex_code->Release()
-	pixel_code, pixel_message := compile_blob(job.hlsl, job.pixel_entry, "ps_5_0")
-	if pixel_code == nil {
-		return nil, fmt.aprintf("pixel shader: %s", pixel_message, allocator = context.temp_allocator)
-	}
-	defer pixel_code->Release()
+	shared := &gpu_test_device
+	shared.messages = {callback_context = context}
+	messages := &shared.messages
+	device, core, helper, queue := shared.device, &shared.core, &shared.helper, shared.queue
 
-	vertex_shader: ^d3d11.IVertexShader
-	pixel_shader: ^d3d11.IPixelShader
-	device->CreateVertexShader(vertex_code->GetBufferPointer(), vertex_code->GetBufferSize(), nil, &vertex_shader)
-	device->CreatePixelShader(pixel_code->GetBufferPointer(), pixel_code->GetBufferSize(), nil, &pixel_shader)
-	if vertex_shader == nil || pixel_shader == nil {
-		return nil, "can't create the shaders"
-	}
-	defer vertex_shader->Release()
-	defer pixel_shader->Release()
-
-	// the engine's input layout (create_pipeline in render_windows.odin)
-	elements := []d3d11.INPUT_ELEMENT_DESC {
-		{SemanticName = "position", Format = .R32G32B32_FLOAT, AlignedByteOffset = 0, InputSlotClass = .VERTEX_DATA},
-		{SemanticName = "texcoord", Format = .R32G32_FLOAT, AlignedByteOffset = d3d11.APPEND_ALIGNED_ELEMENT, InputSlotClass = .VERTEX_DATA},
-		{SemanticName = "color", Format = .R32G32B32A32_FLOAT, AlignedByteOffset = d3d11.APPEND_ALIGNED_ELEMENT, InputSlotClass = .VERTEX_DATA},
-	}
-	layout: ^d3d11.IInputLayout
-	result = device->CreateInputLayout(raw_data(elements), u32(len(elements)), vertex_code->GetBufferPointer(), vertex_code->GetBufferSize(), &layout)
-	if win.SUCCEEDED(result) == false {
-		return nil, "the vertex shader doesn't take the engine's vertex layout (position, texcoord, color)"
-	}
-	defer layout->Release()
-
-	vertex_buffer := make_buffer(device, raw_data(job.vertices), u32(len(job.vertices) * size_of(f32)), {.VERTEX_BUFFER})
-	index_buffer := make_buffer(device, raw_data(job.indices), u32(len(job.indices) * size_of(u16)), {.INDEX_BUFFER})
-	if vertex_buffer == nil || index_buffer == nil {
-		return nil, "can't create the mesh buffers"
-	}
-	defer vertex_buffer->Release()
-	defer index_buffer->Release()
-
-	constants: [4]^d3d11.IBuffer
+	// Buffers: the mesh, and the four blocks one after another at the constant buffer alignment
+	alignment := u64(core.GetDeviceDesc(device).memoryAlignment.constantBufferOffset)
 	contents := [4][]f32{padded_constants(job.frame), padded_constants(job.draw), padded_constants(job.game), padded_constants(job.lights)}
+	offsets: [4]u64
+	constants_size: u64
 	for values, slot in contents {
-		constants[slot] = make_buffer(device, raw_data(values), u32(len(values) * size_of(f32)), {.CONSTANT_BUFFER})
-		if constants[slot] == nil {
-			return nil, "can't create a constant buffer"
-		}
+		offsets[slot] = constants_size
+		constants_size += (u64(len(values) * size_of(f32)) + alignment - 1) / alignment * alignment
 	}
-	defer for buffer in constants {
-		buffer->Release()
+	constant_bytes := make([]u8, constants_size, context.temp_allocator)
+	for values, slot in contents do mem.copy(&constant_bytes[offsets[slot]], raw_data(values), len(values) * size_of(f32))
+	make_buffer :: proc(core: ^nri.CoreInterface, helper: ^nri.HelperInterface, device: ^nri.Device, queue: ^nri.Queue, data: []u8, usage: nri.BufferUsageBits, after: nri.AccessStage) -> (buffer: ^nri.Buffer) {
+		description := nri.BufferDesc{size = u64(len(data)), usage = usage}
+		if core.CreatePlacedBuffer(device, nil, u64(nri.MemoryLocation.DEVICE), &description, &buffer) != .SUCCESS do return nil
+		upload := nri.BufferUploadDesc{data = raw_data(data), buffer = buffer, after = after}
+		helper.UploadData(queue, nil, 0, &upload, 1)
+		return
 	}
+	vertex_buffer := make_buffer(core, helper, device, queue, mem.slice_to_bytes(job.vertices), {.VERTEX}, {access = {.VERTEX_BUFFER}, stages = {.VERTEX_SHADER}})
+	index_buffer := make_buffer(core, helper, device, queue, mem.slice_to_bytes(job.indices), {.INDEX}, {access = {.INDEX_BUFFER}, stages = {.INDEX_INPUT}})
+	constant_buffer := make_buffer(core, helper, device, queue, constant_bytes, {.CONSTANT}, {access = {.CONSTANT_BUFFER}, stages = {.VERTEX_SHADER, .FRAGMENT_SHADER}})
+	if vertex_buffer == nil || index_buffer == nil || constant_buffer == nil do return nil, "can't create the buffers"
+	defer core.DestroyBuffer(vertex_buffer)
+	defer core.DestroyBuffer(index_buffer)
+	defer core.DestroyBuffer(constant_buffer)
+	// A view per block, at the block's offset: a root descriptor's own offset may not run past its view's size
+	constant_views: [4]^nri.Descriptor
+	for &view, slot in constant_views {
+		view_description := nri.BufferViewDesc{buffer = constant_buffer, type = .CONSTANT_BUFFER, offset = offsets[slot], size = (u64(len(contents[slot]) * size_of(f32)) + alignment - 1) / alignment * alignment} // D3D12 views whole 256-byte steps
+		core.CreateBufferView(&view_description, &view)
+	}
+	defer for view in constant_views do core.DestroyDescriptor(view)
 
-	// the texture, when there is one
-	texture_view: ^d3d11.IShaderResourceView
-	sampler: ^d3d11.ISamplerState
-	if input, has_texture := job.texture.?; has_texture {
-		texture_desc := d3d11.TEXTURE2D_DESC {
-			Width      = input.width,
-			Height     = input.height,
-			MipLevels  = 1,
-			ArraySize  = 1,
-			Format     = .R8G8B8A8_UNORM,
-			Usage      = .IMMUTABLE,
-			BindFlags  = {.SHADER_RESOURCE},
-			SampleDesc = {Count = 1},
-		}
-		texture_data := d3d11.SUBRESOURCE_DATA {
-			pSysMem     = raw_data(input.rgba),
-			SysMemPitch = input.width * 4,
-		}
-		texture: ^d3d11.ITexture2D
-		if win.SUCCEEDED(device->CreateTexture2D(&texture_desc, &texture_data, &texture)) == false {
-			return nil, "can't create the texture"
-		}
-		defer texture->Release()
-		device->CreateShaderResourceView(texture, nil, &texture_view)
+	// The texture, when there is one: white otherwise, so the slot holds something
+	white := Gpu_Texture{width = 1, height = 1, rgba = {255, 255, 255, 255}}
+	input := job.texture.? or_else white
+	texture_description := nri.TextureDesc{type = .TEXTURE_2D, usage = {.SHADER_RESOURCE}, format = .RGBA8_UNORM, width = nri.Dim_t(input.width), height = nri.Dim_t(input.height), depth = 1, mipNum = 1, layerNum = 1, sampleNum = 1}
+	texture: ^nri.Texture
+	if core.CreatePlacedTexture(device, nil, u64(nri.MemoryLocation.DEVICE), &texture_description, &texture) != .SUCCESS do return nil, fmt.tprintf("can't create the texture: %s", messages.error)
+	defer core.DestroyTexture(texture)
+	subresource := nri.TextureSubresourceUploadDesc{slices = raw_data(input.rgba), sliceNum = 1, rowPitch = input.width * 4, slicePitch = input.width * 4 * input.height}
+	texture_upload := nri.TextureUploadDesc{subresources = &subresource, texture = texture, after = {access = {.SHADER_RESOURCE}, layout = .SHADER_RESOURCE, stages = {.FRAGMENT_SHADER}}, planes = {.COLOR}}
+	helper.UploadData(queue, &texture_upload, 1, nil, 0)
+	texture_view: ^nri.Descriptor
+	core.CreateTextureView(&{texture = texture, type = .TEXTURE, format = .RGBA8_UNORM}, &texture_view)
+	defer core.DestroyDescriptor(texture_view)
+	filter := nri.Filter.LINEAR if input.linear else .NEAREST
+	sampler: ^nri.Descriptor
+	core.CreateSampler(device, &{filters = {min = filter, mag = filter, mip = filter}, mipMax = 16, addressModes = {u = .CLAMP_TO_EDGE, v = .CLAMP_TO_EDGE, w = .CLAMP_TO_EDGE}}, &sampler)
+	defer core.DestroyDescriptor(sampler)
 
-		sampler_desc := d3d11.SAMPLER_DESC {
-			Filter         = .MIN_MAG_MIP_LINEAR if input.linear else .MIN_MAG_MIP_POINT,
-			AddressU       = .CLAMP,
-			AddressV       = .CLAMP,
-			AddressW       = .CLAMP,
-			ComparisonFunc = .NEVER,
-			MaxLOD         = d3d11.FLOAT32_MAX,
-		}
-		device->CreateSamplerState(&sampler_desc, &sampler)
-	}
-	defer if texture_view != nil {
-		texture_view->Release()
-	}
-	defer if sampler != nil {
-		sampler->Release()
-	}
+	// The target: 32-bit floats, so nothing is rounded
+	target_description := nri.TextureDesc{type = .TEXTURE_2D, usage = {.COLOR_ATTACHMENT}, format = .RGBA32_SFLOAT, width = nri.Dim_t(job.width), height = nri.Dim_t(job.height), depth = 1, mipNum = 1, layerNum = 1, sampleNum = 1}
+	target: ^nri.Texture
+	if core.CreatePlacedTexture(device, nil, u64(nri.MemoryLocation.DEVICE), &target_description, &target) != .SUCCESS do return nil, "can't create the render target"
+	defer core.DestroyTexture(target)
+	target_view: ^nri.Descriptor
+	core.CreateTextureView(&{texture = target, type = .COLOR_ATTACHMENT, format = .RGBA32_SFLOAT}, &target_view)
+	defer core.DestroyDescriptor(target_view)
 
-	// the target: 32-bit floats, so nothing is rounded
-	target_desc := d3d11.TEXTURE2D_DESC {
-		Width      = job.width,
-		Height     = job.height,
-		MipLevels  = 1,
-		ArraySize  = 1,
-		Format     = .R32G32B32A32_FLOAT,
-		Usage      = .DEFAULT,
-		BindFlags  = {.RENDER_TARGET},
-		SampleDesc = {Count = 1},
+	// The layout and the pipeline
+	stages := nri.StageBits{.VERTEX_SHADER, .FRAGMENT_SHADER}
+	root_descriptors: [4]nri.RootDescriptorDesc
+	for &root, slot in root_descriptors do root = {registerIndex = u32(slot), descriptorType = .CONSTANT_BUFFER, shaderStages = stages}
+	// Eight of each, as the engine's: a lit shader declares the shadow map at t7 / s7 even when it reads none
+	texture_range := nri.DescriptorRangeDesc{descriptorNum = 8, descriptorType = .TEXTURE, shaderStages = stages}
+	sampler_range := nri.DescriptorRangeDesc{descriptorNum = 8, descriptorType = .SAMPLER, shaderStages = stages}
+	sets := [2]nri.DescriptorSetDesc{{registerSpace = 1, ranges = &texture_range, rangeNum = 1}, {registerSpace = 2, ranges = &sampler_range, rangeNum = 1}}
+	layout_description := nri.PipelineLayoutDesc{rootDescriptors = &root_descriptors[0], rootDescriptorNum = len(root_descriptors), descriptorSets = &sets[0], descriptorSetNum = len(sets), shaderStages = stages}
+	layout: ^nri.PipelineLayout
+	if core.CreatePipelineLayout(device, &layout_description, &layout) != .SUCCESS do return nil, "can't create the pipeline layout"
+	defer core.DestroyPipelineLayout(layout)
+	// The engine's vertex: position, texcoord, color
+	attributes := [3]nri.VertexAttributeDesc{
+		{d3d = {semanticName = "position"}, vk = {location = 0}, offset = 0, format = .RGB32_SFLOAT},
+		{d3d = {semanticName = "texcoord"}, vk = {location = 1}, offset = 12, format = .RG32_SFLOAT},
+		{d3d = {semanticName = "color"}, vk = {location = 2}, offset = 20, format = .RGBA32_SFLOAT},
 	}
-	target: ^d3d11.ITexture2D
-	if win.SUCCEEDED(device->CreateTexture2D(&target_desc, nil, &target)) == false {
-		return nil, "can't create the render target"
+	stream := nri.VertexStreamDesc{stride = 9 * size_of(f32), stepRate = .PER_VERTEX}
+	vertex_input := nri.VertexInputDesc{attributes = &attributes[0], attributeNum = len(attributes), streams = &stream, streamNum = 1}
+	color := nri.ColorAttachmentDesc{format = .RGBA32_SFLOAT, colorWriteMask = nri.COLORWRITEBITS_RGBA}
+	multisample := nri.MultisampleDesc{sampleMask = max(u32), sampleNum = 1}
+	shaders := [2]nri.ShaderDesc{
+		{stage = {.VERTEX_SHADER}, bytecode = raw_data(vertex_code), size = u64(len(vertex_code)), entryPointName = job.vertex_entry},
+		{stage = {.FRAGMENT_SHADER}, bytecode = raw_data(pixel_code), size = u64(len(pixel_code)), entryPointName = job.pixel_entry},
 	}
-	defer target->Release()
-	target_view: ^d3d11.IRenderTargetView
-	device->CreateRenderTargetView(target, nil, &target_view)
-	if target_view == nil {
-		return nil, "can't create the render target view"
+	pipeline_description := nri.GraphicsPipelineDesc{
+		pipelineLayout = layout,
+		vertexInput = &vertex_input,
+		inputAssembly = {topology = .TRIANGLE_LIST},
+		rasterization = {fillMode = .SOLID, cullMode = .NONE},
+		multisample = &multisample,
+		outputMerger = {colors = &color, colorNum = 1},
+		shaders = &shaders[0],
+		shaderNum = len(shaders),
 	}
-	defer target_view->Release()
+	pipeline: ^nri.Pipeline
+	if core.CreateGraphicsPipeline(device, &pipeline_description, &pipeline) != .SUCCESS do return nil, fmt.tprintf("can't create the pipeline: %s", messages.error)
+	defer core.DestroyPipeline(pipeline)
 
-	raster_desc := d3d11.RASTERIZER_DESC {
-		FillMode        = .SOLID,
-		CullMode        = .NONE,
-		DepthClipEnable = true,
+	pool: ^nri.DescriptorPool
+	pool_description := nri.DescriptorPoolDesc{descriptorSetMaxNum = 2, textureMaxNum = 8, samplerMaxNum = 8}
+	core.CreateDescriptorPool(device, &pool_description, &pool)
+	defer core.DestroyDescriptorPool(pool)
+	descriptor_sets: [2]^nri.DescriptorSet
+	core.AllocateDescriptorSets(pool, layout, 0, &descriptor_sets[0], 1, 0)
+	core.AllocateDescriptorSets(pool, layout, 1, &descriptor_sets[1], 1, 0)
+	texture_views := [8]^nri.Descriptor{0 ..< 8 = texture_view}
+	samplers := [8]^nri.Descriptor{0 ..< 8 = sampler}
+	updates := [2]nri.UpdateDescriptorRangeDesc{
+		{descriptorSet = descriptor_sets[0], rangeIndex = 0, descriptors = &texture_views[0], descriptorNum = 8},
+		{descriptorSet = descriptor_sets[1], rangeIndex = 0, descriptors = &samplers[0], descriptorNum = 8},
 	}
-	raster: ^d3d11.IRasterizerState
-	device->CreateRasterizerState(&raster_desc, &raster)
-	defer if raster != nil {
-		raster->Release()
-	}
+	core.UpdateDescriptorRanges(&updates[0], len(updates))
 
-	clear_color := [4]f32{UNWRITTEN, UNWRITTEN, UNWRITTEN, UNWRITTEN}
-	context_->ClearRenderTargetView(target_view, &clear_color)
-	view := target_view
-	context_->OMSetRenderTargets(1, &view, nil)
-	viewport := d3d11.VIEWPORT {
-		Width    = f32(job.width),
-		Height   = f32(job.height),
-		MaxDepth = 1,
-	}
-	context_->RSSetViewports(1, &viewport)
-	context_->RSSetState(raster)
+	// Read-back buffer, rows padded as the device wants
+	row_alignment := core.GetDeviceDesc(device).memoryAlignment.uploadBufferTextureRow
+	row_pitch := (job.width * 16 + row_alignment - 1) / row_alignment * row_alignment
+	readback_description := nri.BufferDesc{size = u64(row_pitch) * u64(job.height)}
+	readback: ^nri.Buffer
+	if core.CreatePlacedBuffer(device, nil, u64(nri.MemoryLocation.HOST_READBACK), &readback_description, &readback) != .SUCCESS do return nil, "can't create the read-back buffer"
+	defer core.DestroyBuffer(readback)
 
-	stride: u32 = 9 * size_of(f32)
-	offset: u32 = 0
-	vertex_buffer_ptr := vertex_buffer
-	context_->IASetPrimitiveTopology(.TRIANGLELIST)
-	context_->IASetInputLayout(layout)
-	context_->IASetVertexBuffers(0, 1, &vertex_buffer_ptr, &stride, &offset)
-	context_->IASetIndexBuffer(index_buffer, .R16_UINT, 0)
-	context_->VSSetShader(vertex_shader, nil, 0)
-	context_->PSSetShader(pixel_shader, nil, 0)
-	context_->VSSetConstantBuffers(0, 4, &constants[0])
-	context_->PSSetConstantBuffers(0, 4, &constants[0])
-	if texture_view != nil {
-		context_->PSSetShaderResources(0, 1, &texture_view)
-		context_->PSSetSamplers(0, 1, &sampler)
+	// Record, submit, wait
+	allocator: ^nri.CommandAllocator
+	command_buffer: ^nri.CommandBuffer
+	core.CreateCommandAllocator(queue, &allocator)
+	defer core.DestroyCommandAllocator(allocator)
+	core.CreateCommandBuffer(allocator, &command_buffer)
+	defer core.DestroyCommandBuffer(command_buffer)
+	core.BeginCommandBuffer(command_buffer, nil)
+	to_draw := nri.TextureBarrierDesc{texture = target, before = {layout = .UNDEFINED, stages = nri.STAGEBITS_NONE}, after = {access = nri.ACCESSBITS_COLOR_ATTACHMENT, layout = .COLOR_ATTACHMENT, stages = {.COLOR_ATTACHMENT}}}
+	core.CmdBarrier(command_buffer, &{textures = &to_draw, textureNum = 1})
+	attachment := nri.AttachmentDesc{descriptor = target_view, loadOp = .CLEAR, storeOp = .STORE, clearValue = {color = {f = {x = UNWRITTEN, y = UNWRITTEN, z = UNWRITTEN, w = UNWRITTEN}}}}
+	core.CmdBeginRendering(command_buffer, &{colors = &attachment, colorNum = 1})
+	viewport := nri.Viewport{width = f32(job.width), height = f32(job.height), depthMax = 1}
+	core.CmdSetViewports(command_buffer, &viewport, 1)
+	scissor := nri.Rect{width = nri.Dim_t(job.width), height = nri.Dim_t(job.height)}
+	core.CmdSetScissors(command_buffer, &scissor, 1)
+	core.CmdSetDescriptorPool(command_buffer, pool)
+	core.CmdSetPipelineLayout(command_buffer, .GRAPHICS, layout)
+	core.CmdSetPipeline(command_buffer, pipeline)
+	for slot in 0 ..< 4 {
+		core.CmdSetRootDescriptor(command_buffer, &{rootDescriptorIndex = u32(slot), descriptor = constant_views[slot], bindPoint = .GRAPHICS})
 	}
-	context_->DrawIndexed(u32(len(job.indices)), 0, 0)
-
-	// read the target back through a staging texture
-	staging_desc := target_desc
-	staging_desc.Usage = .STAGING
-	staging_desc.BindFlags = {}
-	staging_desc.CPUAccessFlags = {.READ}
-	staging: ^d3d11.ITexture2D
-	if win.SUCCEEDED(device->CreateTexture2D(&staging_desc, nil, &staging)) == false {
-		return nil, "can't create the staging texture"
-	}
-	defer staging->Release()
-	context_->CopyResource(staging, target)
-
-	mapped: d3d11.MAPPED_SUBRESOURCE
-	if win.SUCCEEDED(context_->Map(staging, 0, .READ, {}, &mapped)) == false {
-		return nil, "can't read the render target"
-	}
-	defer context_->Unmap(staging, 0)
+	core.CmdSetDescriptorSet(command_buffer, &{setIndex = 0, descriptorSet = descriptor_sets[0], bindPoint = .GRAPHICS})
+	core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = descriptor_sets[1], bindPoint = .GRAPHICS})
+	vertex_binding := nri.VertexBufferDesc{buffer = vertex_buffer, stride = 9 * size_of(f32)}
+	core.CmdSetVertexBuffers(command_buffer, 0, &vertex_binding, 1)
+	core.CmdSetIndexBuffer(command_buffer, index_buffer, 0, .UINT16)
+	core.CmdDrawIndexed(command_buffer, &{indexNum = u32(len(job.indices)), instanceNum = 1})
+	core.CmdEndRendering(command_buffer)
+	to_copy := nri.TextureBarrierDesc{texture = target, before = to_draw.after, after = {access = {.COPY_SOURCE}, layout = .COPY_SOURCE, stages = {.COPY}}}
+	core.CmdBarrier(command_buffer, &{textures = &to_copy, textureNum = 1})
+	data_layout := nri.TextureDataLayoutDesc{rowPitch = row_pitch, slicePitch = row_pitch * job.height}
+	region := nri.TextureRegionDesc{width = nri.Dim_t(job.width), height = nri.Dim_t(job.height), depth = 1, planes = {.COLOR}}
+	core.CmdReadbackTextureToBuffer(command_buffer, readback, &data_layout, target, &region)
+	core.EndCommandBuffer(command_buffer)
+	submit := nri.QueueSubmitDesc{commandBuffers = &command_buffer, commandBufferNum = 1}
+	core.QueueSubmit(queue, &submit)
+	core.QueueWaitIdle(queue)
+	if messages.error != "" do return nil, fmt.tprintf("NRI: %s", messages.error)
 
 	pixels = make([]f32, int(job.width * job.height * 4), context.temp_allocator)
+	mapped := ([^]u8)(core.MapBuffer(readback, 0, readback_description.size))
 	for row in 0 ..< int(job.height) {
-		source := ([^]f32)(rawptr(uintptr(mapped.pData) + uintptr(row) * uintptr(mapped.RowPitch)))
+		source := ([^]f32)(&mapped[row * int(row_pitch)])
 		copy(pixels[row * int(job.width) * 4:(row + 1) * int(job.width) * 4], source[:int(job.width) * 4])
 	}
+	core.UnmapBuffer(readback)
 	return pixels, ""
 }
 

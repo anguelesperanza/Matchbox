@@ -365,13 +365,7 @@ begin_gpu_frame :: proc() {
 		mbi.did_resize = false
 	}
 
-	// The frame that last used this slot must be done before its commands and its upload memory are reused
-	if gpu.frame_index >= MAX_GPU_FRAMES do gpu.core.Wait(gpu.frame_fence, 1 + gpu.frame_index - MAX_GPU_FRAMES)
-	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]
-	gpu.core.ResetCommandAllocator(frame.command_allocator)
-	reset_gpu_upload_memory(&frame.upload)
-	release_retired_gpu_objects(gpu.core.GetFenceValue(gpu.frame_fence))
-
+	frame := reuse_gpu_frame_slot()
 	swapchain := &gpu.swapchain
 	recording := Gpu_Recording{command_buffer = frame.command_buffer}
 	recording.acquire_semaphore = swapchain.textures[gpu.frame_index % u64(swapchain.texture_count)].acquire_semaphore
@@ -381,6 +375,26 @@ begin_gpu_frame :: proc() {
 		return
 	}
 	ensure(result == .SUCCESS, "AcquireNextTexture failed")
+	begin_gpu_recording(frame, recording)
+}
+
+/*The slot the next frame records into, once the GPU has finished the frame that last used it; its commands, upload memory and the objects retired by then are let go*/
+@(private = "file")
+reuse_gpu_frame_slot :: proc() -> ^Gpu_Frame {
+	gpu := &mbi.gpu
+	if gpu.frame_index >= MAX_GPU_FRAMES do gpu.core.Wait(gpu.frame_fence, 1 + gpu.frame_index - MAX_GPU_FRAMES)
+	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]
+	gpu.core.ResetCommandAllocator(frame.command_allocator)
+	reset_gpu_upload_memory(&frame.upload)
+	release_retired_gpu_objects(gpu.core.GetFenceValue(gpu.frame_fence))
+	return frame
+}
+
+/*Begins recording into `frame`'s command buffer with the frame target's pass open and cleared*/
+@(private = "file")
+begin_gpu_recording :: proc(frame: ^Gpu_Frame, recording: Gpu_Recording) {
+	gpu := &mbi.gpu
+	recording := recording
 	ensure(gpu.core.BeginCommandBuffer(recording.command_buffer, nil) == .SUCCESS, "BeginCommandBuffer failed")
 	recording.active = true
 	gpu.recording = recording
@@ -394,6 +408,42 @@ begin_gpu_frame :: proc() {
 	gpu.core.CmdBarrier(recording.command_buffer, &{textures = &barriers[0], textureNum = len(barriers)})
 	begin_gpu_draws(frame)
 	begin_gpu_pass(get_gpu_frame_pass(), [4]f32{0, 0, 0, 1})
+}
+
+/*
+	A frame with no window, for the pixel tests: everything a frame has but the swapchain, so what render_start makes
+	possible works between this and end_gpu_windowless_frame. The frame target is `size`, which read_window_pixels reads
+*/
+@(private)
+begin_gpu_windowless_frame :: proc(size: [2]u32) {
+	gpu := &mbi.gpu
+	ensure(gpu.swapchain.handle == nil, "A windowless frame is for a device made without a window")
+	if gpu.frame_target.color.texture == nil || gpu.swapchain.size != size {
+		gpu.core.QueueWaitIdle(gpu.queue)
+		destroy_frame_target()
+		gpu.swapchain.size = size // what the frame pass and read_window_pixels measure, with no swapchain to say it
+		create_frame_target(size, 1)
+	}
+	frame := reuse_gpu_frame_slot()
+	begin_gpu_recording(frame, {command_buffer = frame.command_buffer})
+}
+
+/*Submits the windowless frame and waits for it, so its results and anything destroyed in it are settled*/
+@(private)
+end_gpu_windowless_frame :: proc() {
+	gpu := &mbi.gpu
+	if !gpu.recording.active do return
+	end_gpu_pass()
+	command_buffer := gpu.recording.command_buffer
+	gpu.recording = {}
+	ensure(gpu.core.EndCommandBuffer(command_buffer) == .SUCCESS, "EndCommandBuffer failed")
+	unmap_gpu_upload_memory(&gpu.frames[gpu.frame_index % MAX_GPU_FRAMES].upload)
+	signal := nri.FenceSubmitDesc{fence = gpu.frame_fence, value = 1 + gpu.frame_index, stages = nri.STAGEBITS_ALL}
+	submit := nri.QueueSubmitDesc{commandBuffers = &command_buffer, commandBufferNum = 1, signalFences = &signal, signalFenceNum = 1}
+	ensure(gpu.core.QueueSubmit(gpu.queue, &submit) == .SUCCESS, "QueueSubmit failed")
+	gpu.frame_index += 1
+	gpu.core.Wait(gpu.frame_fence, gpu.frame_index)
+	release_retired_gpu_objects(gpu.frame_index)
 }
 
 /*render_end on NRI: the frame target goes into the swapchain texture, which is presented*/

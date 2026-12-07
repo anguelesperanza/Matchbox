@@ -310,6 +310,24 @@ able only to clear until N4, against "each phase leaves the PC drawing". So NRI 
   caught here and not by eye.
 - Done when: `odin test matchbox` and `odin test tools/mbsc` pass at today's counts or higher.
 
+**N6 done (2026-12-07).** What was built:
+- The pixel tests (render_target_, screen_pass_, shader_ and skybox_windows_test.odin) check NRI when run as
+  `odin test matchbox -define:MATCHBOX_NRI=true`, and D3D11 in the default build, with the same numbers. Their device is
+  D3D12 on WARP with NRI's validation on (`gpu_test_device_windows_test.odin`), and a test runs inside a windowless frame
+  (`begin_gpu_windowless_frame`: a frame target with no swapchain, submitted without a present).
+- `every_graphics_api_draws_the_same_frame` draws one frame (an MSAA target, a lit cube with its shadow, a skybox, 2D
+  shapes, the target drawn back) on D3D12 and D3D11 on WARP and Vulkan on the GPU, and compares each with the first.
+  A pixel passes when it is within the reference's 3x3 neighbourhood: WARP and a GPU put edges a pixel apart. Measured:
+  D3D11 matches D3D12 byte for byte; Vulkan is within 1 level.
+- mbsc's GPU tests draw through NRI's D3D12 on WARP with DXIL from dxc, on one device shared by the process under a lock
+  (one device each took 2 min 17 s; shared, 5 s). `mesh_handwritten.hlsl` moved its texture and sampler to spaces 1 and 2,
+  where the layout has them.
+- Fixed on the way: with lighting off, NRI writes an empty LIGHTS block (a lit game shader still reads it), and the
+  collision test turns off view culling a camera test had left on (it failed single-threaded on D3D11 too).
+
+**Checked:** 307 tests pass on NRI and on D3D11, 147 in mbsc, no leaks; check and vet clean on both builds apart from the
+vendored NRI bindings; shia-test and the demo build; the 3DS and Vita checks are clean.
+
 ### N7: switch-over and clean-up
 
 - The full reference comparison from N0, on D3D12, D3D11 and Vulkan.

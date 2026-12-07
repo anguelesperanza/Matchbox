@@ -1,5 +1,6 @@
-Texture2D tex : register(t0);
-SamplerState smp : register(s0);
+// Spaces 1 and 2: where the engine's layout puts textures and samplers under dxc (hlsl.odin's REGISTER_SPACES)
+Texture2D tex : register(t0, space1);
+SamplerState smp : register(s0, space2);
 
 
 cbuffer Frame : register(b0){

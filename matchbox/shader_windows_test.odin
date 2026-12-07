@@ -33,6 +33,16 @@ Saved_Device :: struct {
 start_device :: proc(assets := TEST_ASSETS) -> (saved: Saved_Device, ok: bool) {
 	sync.mutex_lock(&render_queue_lock)
 	saved = {mbi.backend, mbi.opaque_items, mbi.transparent_items, mbi.sprite_mesh, mbi.camera_active, mbi.render_target_state, mbi.shader_state, mbi.asset_path, mbi.target_asset_path}
+	when NRI {
+		// The NRI path, with what the D3D11 setup below resets (gpu_test_device_windows_test.odin)
+		if !start_test_gpu() do return saved, false
+		mbi.opaque_items = {}
+		mbi.transparent_items = {}
+		mbi.shader_state = {}
+		mbi.target_asset_path = ""
+		mbi.asset_path = assets
+		return saved, true
+	}
 
 	device: ^d3d11.IDevice
 	device_context: ^d3d11.IDeviceContext
@@ -59,6 +69,7 @@ start_device :: proc(assets := TEST_ASSETS) -> (saved: Saved_Device, ok: bool) {
 
 @(private = "file")
 stop_device :: proc(saved: Saved_Device) {
+	when NRI do stop_test_gpu()
 	if mbi.device != nil {
 		device := mbi.device
 		device_context := mbi.device_context
@@ -172,9 +183,14 @@ a_game_shader_does_not_touch_the_built_ins_uniforms :: proc(t: ^testing.T) {
 
 	// mesh.mbs declares no game uniform, so a name that only the game shader has is refused for the built-in. Its message
 	// is what write_shader_value says, which the reflection tests cover; here the two blocks must be separate
-	testing.expect(t, mbi.game_constants == nil, "mesh.mbs has no game block, so a game shader's is not the built-in's")
 	data := (^Shader_Data)(shader.data)
-	testing.expect(t, data.game_constants != nil, "solid.mbs declares `paint`, so its block exists")
+	when NRI {
+		// NRI keeps no buffer per block: a block is its CPU copy, written into the frame's upload memory when drawn
+		testing.expect(t, mbi.game_shadow == nil, "mesh.mbs has no game block, so a game shader's is not the built-in's")
+	} else {
+		testing.expect(t, mbi.game_constants == nil, "mesh.mbs has no game block, so a game shader's is not the built-in's")
+		testing.expect(t, data.game_constants != nil, "solid.mbs declares `paint`, so its block exists")
+	}
 	testing.expect_value(t, len(data.game_shadow), 16)
 }
 
@@ -249,8 +265,12 @@ the_sky_and_game_shaders_cost_nothing_until_a_game_asks :: proc(t: ^testing.T) {
 	if ok == false do return
 
 	// Startup made the five built-in pipelines and nothing else: no sky shaders, no current game shader
-	testing.expect(t, mbi.skybox.constants == nil, "the sky's shaders are compiled by the first sky, not at startup")
-	testing.expect(t, mbi.skybox.cubemap_shader == nil && mbi.skybox.panorama_shader == nil)
+	when NRI {
+		testing.expect(t, !mbi.skybox.gpu_ready, "the sky's programs are made by the first sky, not at startup")
+	} else {
+		testing.expect(t, mbi.skybox.constants == nil, "the sky's shaders are compiled by the first sky, not at startup")
+		testing.expect(t, mbi.skybox.cubemap_shader == nil && mbi.skybox.panorama_shader == nil)
+	}
 	testing.expect(t, mbi.shader_state.current.data == nil)
 
 	faces: [6][16][4]u8
@@ -258,7 +278,11 @@ the_sky_and_game_shaders_cost_nothing_until_a_game_asks :: proc(t: ^testing.T) {
 	for &face, index in faces do pointers[index] = &face
 	sky := create_skybox_cubemap(pointers, 4)
 	defer destroy_skybox(sky)
-	testing.expect(t, mbi.skybox.constants != nil && mbi.skybox.cubemap_shader != nil, "the first sky makes them")
+	when NRI {
+		testing.expect(t, mbi.skybox.gpu_ready && mbi.skybox.gpu_cubemap.gpu.fragment != nil, "the first sky makes them")
+	} else {
+		testing.expect(t, mbi.skybox.constants != nil && mbi.skybox.cubemap_shader != nil, "the first sky makes them")
+	}
 }
 
 // ---------------------------------------------------------------------------

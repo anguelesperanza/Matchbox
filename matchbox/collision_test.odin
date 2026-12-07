@@ -115,12 +115,14 @@ outline_is_four_strips_inside_the_box :: proc(t:^testing.T) {
 	defer sync.mutex_unlock(&render_queue_lock)
 	defer free_all(context.temp_allocator)
 
-	saved_active, saved_items := mbi.camera_active, mbi.opaque_items
+	saved_active, saved_items, saved_culling := mbi.camera_active, mbi.opaque_items, mbi.view_culling
 	mbi.camera_active = true
 	mbi.opaque_items = make([dynamic]Render_Item, context.temp_allocator)
+	mbi.view_culling = {} // the last test's camera may have left its culling on, which would drop strips outside its view
 	defer {
 		mbi.camera_active = saved_active
 		mbi.opaque_items = saved_items
+		mbi.view_culling = saved_culling
 	}
 
 	// A box from (0,0) to (4,2), sides 0.5 thick

@@ -28,6 +28,13 @@ Saved_Device :: struct {
 start_device :: proc() -> (saved:Saved_Device, ok:bool) {
 	sync.mutex_lock(&render_queue_lock)
 	saved = {mbi.backend, mbi.opaque_items, mbi.transparent_items, mbi.sprite_mesh, mbi.camera_active, mbi.render_target_state}
+	when NRI {
+		// The NRI path, with what the D3D11 setup below resets (gpu_test_device_windows_test.odin)
+		if !start_test_gpu() do return saved, false
+		mbi.opaque_items = {}
+		mbi.transparent_items = {}
+		return saved, true
+	}
 
 	device:^d3d11.IDevice
 	device_context:^d3d11.IDeviceContext
@@ -51,6 +58,7 @@ start_device :: proc() -> (saved:Saved_Device, ok:bool) {
 
 @(private="file")
 stop_device :: proc(saved:Saved_Device) {
+	when NRI do stop_test_gpu()
 	if mbi.device != nil {
 		device := mbi.device
 		device_context := mbi.device_context

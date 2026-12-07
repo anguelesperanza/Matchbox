@@ -2,6 +2,9 @@
 
 Written 2026-12-07. Status: **all seven decisions made 2026-12-07. Ready to start at N0.**
 
+Rollback point: the tag `d3d11-backend` and the branch `d3d11-backend-snapshot` (both commit `38b9ddf`) are `full-rewrite` with the
+D3D11 backend complete, before any port work. `git checkout d3d11-backend -- matchbox/` brings the old files back into a working tree.
+
 Why: ray tracing (D3D11 can't do it) and Android (NRI's Vulkan backend). Order agreed 2026-12-07: PC is finished on NRI before
 the 3DS and the Vita are touched again, and Android comes after PC. Plain Vulkan was ruled out: a friend's Intel GPU and past Vulkan
 shader-extension trouble mean NRI's ability to switch between D3D12, Vulkan and D3D11 is the point.

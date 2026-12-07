@@ -173,6 +173,30 @@ Each phase ends with the PC check list from CLAUDE.md passing, and leaves the PC
 - `clear_background` and an empty frame only. No meshes yet.
 - Done when: every API shows the clear colour, survives resize and minimise, and `set_window_samples` changes nothing visible yet.
 
+**Done 2026-12-07, with one change of approach.** Removing the D3D11 fields here, as written above, would have left the PC
+able only to clear until N4, against "each phase leaves the PC drawing". So NRI is built beside D3D11 instead:
+- **The switch.** `-define:MATCHBOX_NRI=true` builds the NRI path. Without it the PC is D3D11, exactly as before.
+  `-define:MATCHBOX_GRAPHICS_API=d3d12|d3d11|vulkan` forces one API; it stands in for decision 1's public setting until that is
+  agreed. Both are in `target.odin`, and both go in N7, with the D3D11 code.
+- **The code.**
+  - `gpu_windows.odin` has the device (D3D12, then D3D11, never WARP), the swapchain, two frames in flight and the frame
+    target from decision 5: `RGBA8_SRGB` plus `D32_SFLOAT`, multisampled when `set_window_samples` asks, and resolved at the
+    end.
+  - The last step is a copy rather than a shader pass: the frame target matches the swapchain's size and channel order, and
+    sRGB and UNORM of one layout copy as bytes. A shader pass waits for a reason to exist (a tonemap, a different size).
+  - `init`, `cleanup`, `render_start`, `render_end`, `set_window_samples` and `clear_background` branch on the switch.
+  - NRI's messages go to the game's logger, and in debug builds a validation error stops the program, as D3D11's debug layer did.
+- **Checked.** `examples/frame-check` clears to a fixed sRGB {0.2, 0.4, 0.6}. Captured, it reads (51, 102, 153) on D3D11 today
+  and on NRI's D3D12, D3D11 and Vulkan.
+  - A scripted run on all four: sample counts 4, 8, 2, 1, 4, then four resizes with 4× on, then minimise, restore and Escape.
+    Every build survives and quits cleanly, NRI logs nothing above INFO, and the window is filled at its new size.
+- **Found on the way.**
+  - D3D11 today spins while minimised: 3.5 s of CPU in 2 s. The NRI path sleeps instead.
+  - With `-debug`, building against the NRI libraries prints a "Fatal Exception 0xc000001d" from the step that turns the PDB
+    into `.rdi` debug info. The `.exe` is written and runs; only that converter crashes.
+- **Not done yet.** Render targets and internal resolution stop with a message on the NRI path until N5, and `read_window_pixels`
+  until then too. Anything that draws a mesh needs N3 and N4.
+
 ### N3: resources
 
 - Meshes: device-local vertex and index buffers through `UploadData`. Textures: `load_texture`, `create_texture_from_pixels`, the white

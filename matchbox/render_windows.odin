@@ -475,6 +475,11 @@ get_gpu_times :: proc() -> [2]f32 {
 
 /*Starts a frame. Call once per frame before drawing anything*/
 render_start :: proc() {
+	when NRI {
+		ensure(is_internal_resolution_on() == false, "NRI port: internal resolution draws into a render target, which arrives in N5")
+		begin_gpu_frame()
+		return
+	}
 	if mbi.did_resize {
 		mbi.device_context->OMSetRenderTargets(0, nil, nil)
 		mbi.framebuffer_view->Release()
@@ -503,6 +508,10 @@ render_start :: proc() {
 render_end :: proc() {
 	ensure(mbi.camera_active == false, "camera_end was not called before render_end")
 	ensure(mbi.render_target_state.is_active == false || mbi.render_target_state.internal_frame, "render_target_end was not called before render_end")
+	when NRI {
+		end_gpu_frame()
+		return
+	}
 	end_internal_frame()
 	mbi.swapchain->Present(1, {})
 }
@@ -514,6 +523,7 @@ render_end :: proc() {
 	to the count, so 4 is the usual choice. A render target is separate: it asks for its own in Render_Target_Settings
 */
 set_window_samples :: proc(samples:i32) -> i32 {
+	when NRI do return set_gpu_window_samples(samples)
 	count := get_supported_sample_count(mbi.swapchain_description.Format, samples)
 	if count == mbi.window_samples do return count
 
@@ -540,6 +550,11 @@ set_window_samples :: proc(samples:i32) -> i32 {
 
 /*Fills the whole window with `color`*/
 clear_background :: proc(color:[4]f32) {
+	when NRI {
+		ensure(mbi.render_target_state.is_active == false, "NRI port: render targets arrive in N5")
+		clear_gpu_frame(color)
+		return
+	}
 	linear := calculate_linear_color(color) // the sRGB view encodes a clear as it does a draw, so it too wants linear
 	view := mbi.framebuffer_view
 	if mbi.render_target_state.is_active do view = mbi.render_target_state.active.color_view

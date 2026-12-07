@@ -83,6 +83,32 @@ init :: proc(title:string, width:i32, height:i32) {
 	// Files dragged from Explorer onto the window arrive as WM_DROPFILES (get_dropped_files)
 	win.DragAcceptFiles(mbi.window, win.TRUE)
 
+	when NRI {
+		create_gpu()
+	} else {
+		create_d3d11()
+	}
+
+	// The frame clock counts from here (clock.odin)
+	frequency, counter:win.LARGE_INTEGER
+	win.QueryPerformanceFrequency(&frequency)
+	win.QueryPerformanceCounter(&counter)
+	start_clock(&mbi.clock, u64(counter), u64(frequency))
+
+
+	result := gi.Create(&mbi.input)
+	if win.SUCCEEDED(result) == false {
+	}
+
+
+
+	// win.ShowWindow(mbi.window, win.SW_SHOW)
+
+}
+
+/*The D3D11 device, swapchain, shaders and built-in meshes: the PC's drawing until the NRI port replaces it (gpu_windows.odin)*/
+@(private)
+create_d3d11 :: proc() {
 	// Setup D3D11
 	{
 		feature_levels := []d3d11.FEATURE_LEVEL {d3d11.FEATURE_LEVEL._11_0}
@@ -206,22 +232,6 @@ init :: proc(title:string, width:i32, height:i32) {
 	}
 
 	create_white_texture()
-	
-	// The frame clock counts from here (clock.odin)
-	frequency, counter:win.LARGE_INTEGER
-	win.QueryPerformanceFrequency(&frequency)
-	win.QueryPerformanceCounter(&counter)
-	start_clock(&mbi.clock, u64(counter), u64(frequency))
-
-
-	result := gi.Create(&mbi.input)
-	if win.SUCCEEDED(result) == false {
-	}
-
-
-
-	// win.ShowWindow(mbi.window, win.SW_SHOW)
-
 }
 
 /*Returns true if the window is running; other returns fale -> Almost always will return true*/
@@ -244,8 +254,15 @@ cleanup :: proc() {
 	if mbi.gamepad != nil do mbi.gamepad->Release()
 	if mbi.input != nil do mbi.input->Release() // -> Left commented out as something causes this to wait for 8 seconds and not sure what
 
-	// D3D11
+	when NRI {
+		destroy_gpu()
+	} else {
+		destroy_d3d11()
+	}
+}
 
+@(private)
+destroy_d3d11 :: proc() {
 	destroy_mesh(mbi.triangle_mesh)
 	destroy_mesh(mbi.circle_mesh)
 	destroy_mesh(mbi.line_mesh)

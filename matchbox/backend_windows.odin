@@ -122,6 +122,10 @@ Backend_State :: struct {
 	// Fixed values the PC backend works with
 	shader_format:Shader_Format,
 	skin_settings:Skin_Settings,
+
+	// NRI (gpu_windows.odin): empty unless built with -define:MATCHBOX_NRI=true, while the port from D3D11 is under way
+	gpu:Gpu_State,
+	gpu_settings:Gpu_Settings,
 }
 
 /*
@@ -134,6 +138,12 @@ BACKEND_DEFAULTS :: Backend_State {
 	// at the cost of models that no longer compile to the other targets. It is a setting rather than shared code so
 	// that raising it is this number and the shaders' JOINT_SLOT_COUNT (tools/mbsc/lighting.odin get_max_joints)
 	skin_settings = {joint_limit = 256, layer_limit = 4},
+	gpu_settings = {
+		frame_format = .RGBA8_SRGB,
+		depth_format = .D32_SFLOAT, // what D3D11's depth buffer is
+		swapchain_texture_count = MAX_GPU_FRAMES + 1, // one being shown, one waiting, one being drawn
+		vulkan_binding_offsets = {sRegister = 100, tRegister = 200, bRegister = 300, uRegister = 400},
+	},
 	shader_format = {
 		reflection_version = 1,
 		vertex_attributes = {

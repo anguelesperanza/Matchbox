@@ -50,12 +50,17 @@ Gpu_State :: struct {
 	frame_fence: ^nri.Fence, // signalled with frame_index + 1 when a frame's commands are done
 	frame_index: u64, // frames submitted so far
 	recording: Gpu_Recording, // the frame between render_start and render_end; zero while none is
+	retired: [dynamic]Gpu_Retired_Object, // destroyed by the game, waiting for the GPU to finish with them
+	samplers: [Filter_Mode]^nri.Descriptor,
+	white_texture: Texture, // the 1x1 white a draw with no texture samples
+	constant_buffer_alignment: u32, // where a constant buffer may start in upload memory
 	callback_context: runtime.Context, // init's context, with the game's logger, for NRI's messages
 }
 
 Gpu_Frame :: struct {
 	command_allocator: ^nri.CommandAllocator,
 	command_buffer: ^nri.CommandBuffer,
+	upload: Gpu_Upload_Memory, // this frame's constants (gpu_resource_windows.odin)
 }
 
 Gpu_Swapchain :: struct {
@@ -102,6 +107,7 @@ Gpu_Settings :: struct {
 	// Where Vulkan finds HLSL's registers: binding = register + shift, for s, t, b and u. mbsc compiles the SPIR-V with
 	// the same numbers and writes them in every .pc.spv (tools/mbsc/bytecode.odin), so the two must change together
 	vulkan_binding_offsets: nri.VKBindingOffsets,
+	upload_chunk_size: u64, // the least a frame's upload memory grows by (gpu_resource_windows.odin)
 }
 
 /*
@@ -126,7 +132,21 @@ create_gpu :: proc() {
 		if create_gpu_device(api) do break
 	}
 	ensure(gpu.device != nil, "No graphics API would start: tried D3D12, then D3D11 (or the one MATCHBOX_GRAPHICS_API names)")
+	create_gpu_queue_and_frames()
 
+	mbi.window_samples = 1
+	size := get_client_size()
+	create_gpu_swapchain(size)
+	create_frame_target(size, 1)
+}
+
+/*
+	Everything after the device that does not need a window: interfaces, queue, the frames in flight, and the resources
+	every draw shares (samplers, the white texture). The tests start here, on WARP, with no swapchain
+*/
+@(private)
+create_gpu_queue_and_frames :: proc() {
+	gpu := &mbi.gpu
 	ensure(nri.GetInterface(gpu.device, "NriCoreInterface", size_of(gpu.core), &gpu.core) == .SUCCESS, "NRI core interface missing")
 	ensure(nri.GetInterface(gpu.device, "NriSwapChainInterface", size_of(gpu.swapchain_interface), &gpu.swapchain_interface) == .SUCCESS, "NRI swapchain interface missing")
 	ensure(nri.GetInterface(gpu.device, "NriHelperInterface", size_of(gpu.helper), &gpu.helper) == .SUCCESS, "NRI helper interface missing")
@@ -136,26 +156,23 @@ create_gpu :: proc() {
 		ensure(gpu.core.CreateCommandBuffer(frame.command_allocator, &frame.command_buffer) == .SUCCESS, "Create command buffer failed")
 	}
 	ensure(gpu.core.CreateFence(gpu.device, &{initialValue = 0}, &gpu.frame_fence) == .SUCCESS, "Create frame fence failed")
-
-	mbi.window_samples = 1
-	size := get_client_size()
-	create_gpu_swapchain(size)
-	create_frame_target(size, 1)
+	create_gpu_shared_resources()
 }
 
 /*
 	One API's device on its first hardware adapter, or false. WARP (NRI's SOFTWARE adapter) is never picked for a game:
-	a machine whose only adapter is WARP is better told so than drawn at a few frames a second
+	a machine whose only adapter is WARP is better told so than drawn at a few frames a second. The tests ask for it
+	with `software`, as the one adapter every Windows machine has
 */
 @(private)
-create_gpu_device :: proc(api: nri.GraphicsAPIEnum) -> bool {
+create_gpu_device :: proc(api: nri.GraphicsAPIEnum, software := false, validation := ODIN_DEBUG) -> bool {
 	gpu := &mbi.gpu
 	adapters: [8]nri.AdapterDesc
 	adapter_count := u32(len(adapters))
 	if nri.EnumerateAdapters(&adapters[0], &adapter_count, {api}) != .SUCCESS do return false
 	chosen := -1
 	for i in 0 ..< int(adapter_count) {
-		if adapters[i].architecture != .SOFTWARE {
+		if (adapters[i].architecture == .SOFTWARE) == software {
 			chosen = i
 			break
 		}
@@ -173,7 +190,7 @@ create_gpu_device :: proc(api: nri.GraphicsAPIEnum) -> bool {
 		// NRI's own checks in debug builds, as the D3D11 path turned on D3D11's debug layer. The APIs' own layers stay off:
 		// D3D12's needs the Graphics Tools feature installed, and the Vulkan SDK's here is older than the driver and
 		// reports its newer structures as errors (N0)
-		enableNRIValidation = ODIN_DEBUG,
+		enableNRIValidation = validation, // the tests turn it on in every build
 	}
 	if nri.CreateDevice(&description, &gpu.device) != .SUCCESS {
 		log.warnf("matchbox: %v would not start on %s", api, cstring(rawptr(&adapters[chosen].name[0])))
@@ -363,10 +380,12 @@ begin_gpu_frame :: proc() {
 		mbi.did_resize = false
 	}
 
-	// The frame that last used this slot must be done before its commands are thrown away
+	// The frame that last used this slot must be done before its commands and its upload memory are reused
 	if gpu.frame_index >= MAX_GPU_FRAMES do gpu.core.Wait(gpu.frame_fence, 1 + gpu.frame_index - MAX_GPU_FRAMES)
 	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]
 	gpu.core.ResetCommandAllocator(frame.command_allocator)
+	reset_gpu_upload_memory(&frame.upload)
+	release_retired_gpu_objects(gpu.core.GetFenceValue(gpu.frame_fence))
 
 	swapchain := &gpu.swapchain
 	recording := Gpu_Recording{command_buffer = frame.command_buffer}
@@ -442,6 +461,7 @@ end_gpu_frame :: proc() {
 	to_present := nri.TextureBarrierDesc{texture = swapchain_texture.texture, before = to_destination.after, after = {layout = .PRESENT, stages = nri.STAGEBITS_NONE}}
 	gpu.core.CmdBarrier(command_buffer, &{textures = &to_present, textureNum = 1})
 	ensure(gpu.core.EndCommandBuffer(command_buffer) == .SUCCESS, "EndCommandBuffer failed")
+	unmap_gpu_upload_memory(&gpu.frames[gpu.frame_index % MAX_GPU_FRAMES].upload)
 
 	wait := nri.FenceSubmitDesc{fence = recording.acquire_semaphore, stages = {.COPY}}
 	signals := [2]nri.FenceSubmitDesc{
@@ -470,7 +490,11 @@ destroy_gpu :: proc() {
 	gpu.core.QueueWaitIdle(gpu.queue)
 	destroy_frame_target()
 	destroy_gpu_swapchain()
-	for frame in gpu.frames {
+	destroy_gpu_shared_resources()
+	release_retired_gpu_objects(max(u64))
+	delete(gpu.retired)
+	for &frame in gpu.frames {
+		destroy_gpu_upload_memory(&frame.upload)
 		gpu.core.DestroyCommandBuffer(frame.command_buffer)
 		gpu.core.DestroyCommandAllocator(frame.command_allocator)
 	}

@@ -21,6 +21,8 @@ import "core:strings"
 import "vendor:directx/d3d11"
 import "vendor:directx/d3d_compiler"
 
+import nri "nri"
+
 Frame_Constants :: struct {
 	view_projection:matrix[4,4]f32,
 	time:f32, // seconds; the shader language's frame.time. Not filled in yet, so it is 0
@@ -73,6 +75,8 @@ GL_TO_D3D_DEPTH :: matrix[4, 4]f32 {
 Mesh :: struct {
 	vertex_buffer:^d3d11.IBuffer,
 	index_buffer:^d3d11.IBuffer,
+	gpu_vertex_buffer:^nri.Buffer, // the NRI path's (MATCHBOX_NRI); the D3D11 two go in N7
+	gpu_index_buffer:^nri.Buffer,
 	index_count:u32,
 	lit:bool, // made by create_lit_mesh: Lit_Vertex, 48 bytes a vertex, with normals
 	skinned:bool, // made by create_skinned_mesh: Skinned_Vertex, 56 bytes a vertex, with joints and weights (also lit)
@@ -136,6 +140,7 @@ create_skinned_mesh_from_linear :: proc(vertices:[]Skinned_Vertex, indices:[]u16
 create_mesh_from_bytes :: proc(vertex_bytes:[]u8, vertex_count:int, indices:[]u16) -> (mesh:Mesh) {
 	assert(vertex_count > 0 && len(indices) > 0, "A mesh needs vertices and indices")
 	assert(vertex_count <= 65536, "A mesh with 16-bit indices can have at most 65536 vertices")
+	when NRI do return create_gpu_mesh(vertex_bytes, indices)
 
 	vertex_description := d3d11.BUFFER_DESC {
 		ByteWidth = u32(len(vertex_bytes)),
@@ -162,6 +167,10 @@ create_mesh_from_bytes :: proc(vertex_bytes:[]u8, vertex_count:int, indices:[]u1
 }
 
 destroy_mesh :: proc(mesh:Mesh) {
+	when NRI {
+		destroy_gpu_mesh(mesh)
+		return
+	}
 	if mesh.index_buffer != nil do mesh.index_buffer->Release()
 	if mesh.vertex_buffer != nil do mesh.vertex_buffer->Release()
 }
@@ -172,6 +181,7 @@ destroy_mesh :: proc(mesh:Mesh) {
 GPU objects are bound back to back*/
 @(private)
 calculate_render_item_sort_key :: proc(item:Render_Item) -> [2]uintptr {
+	when NRI do return {uintptr(item.texture.gpu_view), uintptr(item.mesh.gpu_vertex_buffer)}
 	return {uintptr(item.texture.view), uintptr(item.mesh.vertex_buffer)}
 }
 

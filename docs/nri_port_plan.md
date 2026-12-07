@@ -205,6 +205,31 @@ able only to clear until N4, against "each phase leaves the PC drawing". So NRI 
 - Done when: the unit tests that build meshes and textures pass, and nothing leaks across 1,000 create/destroy cycles under NRI's
   validation.
 
+**Done 2026-12-07.**
+- **The code.** `gpu_resource_windows.odin`, called by `create_mesh`, `create_texture_from_pixels` (so `load_texture`),
+  `destroy_mesh` and `destroy_texture` under the switch. `Mesh` and `Backend_Texture` hold NRI handles beside the D3D11 ones
+  until N7.
+  - Buffers and textures are placed with no memory given, so NRI places them through VMA on D3D12 and Vulkan and makes them
+    committed on D3D11. Data goes up through `UploadData`, which waits.
+  - Destroying is deferred: an object a frame in flight may use is retired with the fence value that frame signals, and
+    released at a later frame's start. With no frame in flight it goes at once.
+  - Upload memory: one chunk list per frame in flight, in `HOST_UPLOAD`, aligned to `constantBufferOffset`. A full chunk adds
+    another (at least `gpu_settings.upload_chunk_size`, 256 KB); the slot's next frame merges them into one. Chunks are mapped
+    from the first write until submit, because D3D11 has no persistent mapping. Nothing writes constants until N4.
+  - Samplers per `Filter_Mode` (clamped) and the white texture are made with the device. The built-in meshes moved out of
+    the D3D11 setup into `create_built_in_meshes`, which both paths call.
+- **Checked.** `gpu_resource_windows_test.odin`, five tests on D3D12/WARP with NRI's validation on, in the default build:
+  - A mesh's vertex and index buffers and a 3 × 2 texture are read back from the GPU and match byte for byte.
+  - Upload memory gives aligned offsets, grows to two chunks, and resets to one of twice the size.
+  - 1,000 mesh-and-texture cycles leave `QueryVideoMemoryInfo`'s usage unchanged. The resources are 256 KB each on purpose:
+    1,000 leaked 16 × 16 textures fit in a block VMA already holds and went unseen. With 256 KB, leaving out
+    `destroy_gpu_mesh` or `destroy_gpu_texture` fails the test (to 4.5 GB and 331 MB).
+  - frame-check, which now uploads the built-in meshes at init, gets through the scripted run on NRI's D3D12, D3D11 and
+    Vulkan with nothing above INFO.
+- **Found on the way.** NRI's validation checks parameters, not resource states: a zero-size buffer stops the program, but a
+  missing barrier or an unaligned readback row pitch passes silently on WARP. State mistakes will show as wrong pixels, so N4's
+  pixel tests are the check for those.
+
 ### N4: the draw path
 
 - The pipeline cache: key = shader pipeline + depth mode + blend + cull + topology + colour format + depth format + samples. The input

@@ -85,6 +85,7 @@ init :: proc(title:string, width:i32, height:i32) {
 
 	when NRI {
 		create_gpu()
+		create_built_in_meshes()
 	} else {
 		create_d3d11()
 	}
@@ -209,26 +210,7 @@ create_d3d11 :: proc() {
 		create_depth_buffer()
 		create_pipeline()
 
-		sprite_vertices, sprite_indices := create_quad_geometry()
-		mbi.sprite_mesh = create_mesh(sprite_vertices, sprite_indices)
-		delete(sprite_vertices)
-		delete(sprite_indices)
-
-
-		triangle_vertices, triangle_indices := create_triangle_geometry()
-		mbi.triangle_mesh = create_mesh(triangle_vertices, triangle_indices)
-		delete(triangle_vertices)
-		delete(triangle_indices)
-
-		line_vertices, line_indices := create_line_geometry()
-		mbi.line_mesh = create_line_mesh(line_vertices, line_indices)
-		delete(line_vertices)
-		delete(line_indices)
-
-		circle_vertices, circle_indices := create_circle_geometry()
-		mbi.circle_mesh = create_mesh(circle_vertices, circle_indices)
-		delete(circle_vertices)
-		delete(circle_indices)		
+		create_built_in_meshes()
 	}
 
 	create_white_texture()
@@ -255,18 +237,48 @@ cleanup :: proc() {
 	if mbi.input != nil do mbi.input->Release() // -> Left commented out as something causes this to wait for 8 seconds and not sure what
 
 	when NRI {
+		destroy_built_in_meshes()
 		destroy_gpu()
 	} else {
 		destroy_d3d11()
 	}
 }
 
+/*The quad, triangle, line and circle every render_ shape draws, on either path*/
 @(private)
-destroy_d3d11 :: proc() {
+create_built_in_meshes :: proc() {
+	sprite_vertices, sprite_indices := create_quad_geometry()
+	mbi.sprite_mesh = create_mesh(sprite_vertices, sprite_indices)
+	delete(sprite_vertices)
+	delete(sprite_indices)
+
+	triangle_vertices, triangle_indices := create_triangle_geometry()
+	mbi.triangle_mesh = create_mesh(triangle_vertices, triangle_indices)
+	delete(triangle_vertices)
+	delete(triangle_indices)
+
+	line_vertices, line_indices := create_line_geometry()
+	mbi.line_mesh = create_line_mesh(line_vertices, line_indices)
+	delete(line_vertices)
+	delete(line_indices)
+
+	circle_vertices, circle_indices := create_circle_geometry()
+	mbi.circle_mesh = create_mesh(circle_vertices, circle_indices)
+	delete(circle_vertices)
+	delete(circle_indices)
+}
+
+@(private)
+destroy_built_in_meshes :: proc() {
 	destroy_mesh(mbi.triangle_mesh)
 	destroy_mesh(mbi.circle_mesh)
 	destroy_mesh(mbi.line_mesh)
 	destroy_mesh(mbi.sprite_mesh)
+}
+
+@(private)
+destroy_d3d11 :: proc() {
+	destroy_built_in_meshes()
 	destroy_pipeline()
 	// mbi.blend_state->Release()
 	mbi.white_texture_view->Release()

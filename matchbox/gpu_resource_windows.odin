@@ -1,0 +1,278 @@
+#+build windows
+
+package matchbox
+
+/*
+	GPU resources (PC, through NRI)
+	===============================
+	Meshes, textures, samplers and the per-frame memory constants are written into: N3 of docs/nri_port_plan.md. The
+	public procs (create_mesh, create_texture_from_pixels, destroy_mesh, destroy_texture) call these when built with
+	MATCHBOX_NRI; the tests call them directly, on a WARP device, in the default build.
+
+	**Memory.** Buffers and textures are placed resources with no memory of their own given: NRI then places them
+	through VMA on D3D12 and Vulkan, and makes a committed resource on D3D11, which has no placement. One allocation per
+	resource, as D3D11's CreateBuffer was, would run into Windows' limit on allocations long before a game ran out of
+	memory; VMA packs them into large blocks.
+
+	**Destroying.** D3D11 kept a released object alive until the GPU was done with it. D3D12 and Vulkan do not, so a mesh
+	destroyed while a frame that draws it is in flight goes on `retired` with the frame fence value that frame signals,
+	and is released at the start of a later frame once the fence has reached it.
+
+	**Constants** go into the frame's upload memory: chunks of CPU-written, GPU-read memory, one list per frame in
+	flight, so this frame's writes never touch what the GPU is still reading for the last one. A frame that runs out
+	adds a chunk; at the start of the slot's next frame the chunks become one the size of everything it used, so a
+	game settles on one chunk per frame after its busiest one.
+*/
+
+import "core:mem"
+
+import nri "nri"
+
+Gpu_Retired_Object :: struct {
+	object: union {
+		^nri.Buffer,
+		^nri.Texture,
+		^nri.Descriptor,
+	},
+	fence_value: u64, // released once mbi.gpu.frame_fence reaches this
+}
+
+Gpu_Upload_Memory :: struct {
+	chunks: [dynamic]Gpu_Upload_Chunk,
+	used: u64, // bytes handed out of the last chunk
+	mapped: bool, // the chunks are mapped (between reset and unmap); D3D11 cannot draw from a mapped buffer
+}
+
+Gpu_Upload_Chunk :: struct {
+	buffer: ^nri.Buffer,
+	size: u64,
+	memory: [^]u8, // where the CPU writes it while mapped
+}
+
+// Where an allocation from upload memory landed: what to bind and where to write
+Gpu_Upload_Allocation :: struct {
+	buffer: ^nri.Buffer,
+	offset: u64,
+	memory: [^]u8,
+}
+
+/*Samplers for each Filter_Mode and the white texture: made once with the device*/
+@(private)
+create_gpu_shared_resources :: proc() {
+	gpu := &mbi.gpu
+	gpu.constant_buffer_alignment = gpu.core.GetDeviceDesc(gpu.device).memoryAlignment.constantBufferOffset
+	filters := [Filter_Mode]nri.Filter{.POINT = .NEAREST, .LINEAR = .LINEAR}
+	for filter, mode in filters {
+		// Clamped, as the D3D11 path's: a sprite sheet's frame must not bleed in the neighbouring frame's edge
+		description := nri.SamplerDesc{
+			filters = {min = filter, mag = filter, mip = filter},
+			mipMax = 16,
+			addressModes = {u = .CLAMP_TO_EDGE, v = .CLAMP_TO_EDGE, w = .CLAMP_TO_EDGE},
+		}
+		ensure(gpu.core.CreateSampler(gpu.device, &description, &gpu.samplers[mode]) == .SUCCESS, "Create sampler failed")
+	}
+	white := [4]u8{255, 255, 255, 255}
+	gpu.white_texture = create_gpu_texture(&white, 1, 1, .POINT)
+}
+
+@(private)
+destroy_gpu_shared_resources :: proc() {
+	gpu := &mbi.gpu
+	destroy_gpu_texture(gpu.white_texture)
+	gpu.white_texture = {}
+	for sampler in gpu.samplers do if sampler != nil do gpu.core.DestroyDescriptor(sampler)
+	gpu.samplers = {}
+}
+
+/*
+	Puts an object on the retired list, or releases it now when no frame that could use it is in flight: none is being
+	recorded and the fence has reached the last one submitted
+*/
+@(private)
+retire_gpu_object :: proc(object: Gpu_Retired_Object) {
+	gpu := &mbi.gpu
+	object := object
+	object.fence_value = gpu.frame_index + (gpu.recording.active ? 1 : 0)
+	if gpu.core.GetFenceValue(gpu.frame_fence) >= object.fence_value {
+		release_gpu_object(object)
+		return
+	}
+	append(&gpu.retired, object)
+}
+
+/*Releases every retired object whose frame the GPU has finished: `completed` is the frame fence's value*/
+@(private)
+release_retired_gpu_objects :: proc(completed: u64) {
+	gpu := &mbi.gpu
+	kept := 0
+	for object in gpu.retired {
+		if object.fence_value <= completed {
+			release_gpu_object(object)
+		} else {
+			gpu.retired[kept] = object
+			kept += 1
+		}
+	}
+	resize(&gpu.retired, kept)
+}
+
+@(private = "file")
+release_gpu_object :: proc(object: Gpu_Retired_Object) {
+	gpu := &mbi.gpu
+	switch handle in object.object {
+	case ^nri.Buffer: gpu.core.DestroyBuffer(handle)
+	case ^nri.Texture: gpu.core.DestroyTexture(handle)
+	case ^nri.Descriptor: gpu.core.DestroyDescriptor(handle)
+	}
+}
+
+/*A buffer in GPU memory holding `data`, ready to be read as `after` says. Waits for the copy*/
+@(private = "file")
+create_gpu_buffer :: proc(data: []u8, usage: nri.BufferUsageBits, after: nri.AccessStage) -> (buffer: ^nri.Buffer) {
+	gpu := &mbi.gpu
+	description := nri.BufferDesc{size = u64(len(data)), usage = usage}
+	ensure(gpu.core.CreatePlacedBuffer(gpu.device, nil, u64(nri.MemoryLocation.DEVICE), &description, &buffer) == .SUCCESS, "Create buffer failed")
+	upload := nri.BufferUploadDesc{data = raw_data(data), buffer = buffer, after = after}
+	ensure(gpu.helper.UploadData(gpu.queue, nil, 0, &upload, 1) == .SUCCESS, "Upload buffer failed")
+	return
+}
+
+/*create_mesh_from_bytes on NRI: the vertex and index buffers in GPU memory, uploaded and waited for*/
+@(private)
+create_gpu_mesh :: proc(vertex_bytes: []u8, indices: []u16) -> (mesh: Mesh) {
+	mesh.gpu_vertex_buffer = create_gpu_buffer(vertex_bytes, {.VERTEX}, {access = {.VERTEX_BUFFER}, stages = {.VERTEX_SHADER}})
+	mesh.gpu_index_buffer = create_gpu_buffer(mem.slice_to_bytes(indices), {.INDEX}, {access = {.INDEX_BUFFER}, stages = {.INDEX_INPUT}})
+	mesh.index_count = u32(len(indices))
+	return
+}
+
+@(private)
+destroy_gpu_mesh :: proc(mesh: Mesh) {
+	if mesh.gpu_vertex_buffer != nil do retire_gpu_object({object = mesh.gpu_vertex_buffer})
+	if mesh.gpu_index_buffer != nil do retire_gpu_object({object = mesh.gpu_index_buffer})
+}
+
+/*
+	create_texture_from_pixels on NRI: RGBA8 sRGB, as the D3D11 path's R8G8B8A8_UNORM_SRGB, so sampling decodes to
+	linear light. One mip, uploaded and waited for
+*/
+@(private)
+create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mode) -> (texture: Texture) {
+	gpu := &mbi.gpu
+	description := nri.TextureDesc{
+		type = .TEXTURE_2D,
+		usage = {.SHADER_RESOURCE},
+		format = .RGBA8_SRGB,
+		width = nri.Dim_t(width),
+		height = nri.Dim_t(height),
+		depth = 1,
+		mipNum = 1,
+		layerNum = 1,
+		sampleNum = 1,
+	}
+	ensure(gpu.core.CreatePlacedTexture(gpu.device, nil, u64(nri.MemoryLocation.DEVICE), &description, &texture.gpu_texture) == .SUCCESS, "Create texture failed")
+	row := u32(width) * 4
+	subresource := nri.TextureSubresourceUploadDesc{slices = ([^]u8)(pixels), sliceNum = 1, rowPitch = row, slicePitch = row * u32(height)}
+	upload := nri.TextureUploadDesc{
+		subresources = &subresource,
+		texture = texture.gpu_texture,
+		after = {access = {.SHADER_RESOURCE}, layout = .SHADER_RESOURCE, stages = {.FRAGMENT_SHADER}},
+		planes = {.COLOR},
+	}
+	ensure(gpu.helper.UploadData(gpu.queue, &upload, 1, nil, 0) == .SUCCESS, "Upload texture failed")
+	view := nri.TextureViewDesc{texture = texture.gpu_texture, type = .TEXTURE, format = .RGBA8_SRGB}
+	ensure(gpu.core.CreateTextureView(&view, &texture.gpu_view) == .SUCCESS, "Create texture view failed")
+	texture.filter = filter
+	texture.width = width
+	texture.height = height
+	return
+}
+
+@(private)
+destroy_gpu_texture :: proc(texture: Texture) {
+	if texture.gpu_view != nil do retire_gpu_object({object = texture.gpu_view})
+	if texture.gpu_texture != nil do retire_gpu_object({object = texture.gpu_texture})
+}
+
+/*
+	`size` bytes of the frame's upload memory, starting where a constant buffer may. Adds a chunk when the last one is
+	full; maps the chunks first if this is the frame's first allocation
+*/
+@(private)
+allocate_gpu_upload :: proc(upload: ^Gpu_Upload_Memory, size: u64) -> (allocation: Gpu_Upload_Allocation) {
+	gpu := &mbi.gpu
+	map_gpu_upload_memory(upload)
+	alignment := u64(max(gpu.constant_buffer_alignment, 1))
+	offset := (upload.used + alignment - 1) / alignment * alignment
+	if len(upload.chunks) == 0 || offset + size > upload.chunks[len(upload.chunks) - 1].size {
+		chunk := create_gpu_upload_chunk(max(size, mbi.gpu_settings.upload_chunk_size))
+		chunk.memory = ([^]u8)(gpu.core.MapBuffer(chunk.buffer, 0, chunk.size))
+		ensure(chunk.memory != nil, "Map upload memory failed")
+		append(&upload.chunks, chunk)
+		offset = 0
+	}
+	chunk := upload.chunks[len(upload.chunks) - 1]
+	upload.used = offset + size
+	return {buffer = chunk.buffer, offset = offset, memory = chunk.memory[offset:]}
+}
+
+@(private = "file")
+create_gpu_upload_chunk :: proc(size: u64) -> (chunk: Gpu_Upload_Chunk) {
+	gpu := &mbi.gpu
+	chunk.size = size
+	description := nri.BufferDesc{size = size, usage = {.CONSTANT}}
+	ensure(gpu.core.CreatePlacedBuffer(gpu.device, nil, u64(nri.MemoryLocation.HOST_UPLOAD), &description, &chunk.buffer) == .SUCCESS, "Create upload memory failed")
+	return
+}
+
+/*
+	Maps the chunks for writing. D3D12 and Vulkan keep buffers mapped and this costs nothing; D3D11 has no persistent
+	mapping, so the chunks are mapped from the first write of a frame until it is submitted
+*/
+@(private = "file")
+map_gpu_upload_memory :: proc(upload: ^Gpu_Upload_Memory) {
+	if upload.mapped do return
+	for &chunk in upload.chunks {
+		chunk.memory = ([^]u8)(mbi.gpu.core.MapBuffer(chunk.buffer, 0, chunk.size))
+		ensure(chunk.memory != nil, "Map upload memory failed")
+	}
+	upload.mapped = true
+}
+
+/*Called before a frame is submitted, so the GPU reads what was written*/
+@(private)
+unmap_gpu_upload_memory :: proc(upload: ^Gpu_Upload_Memory) {
+	if !upload.mapped do return
+	for &chunk in upload.chunks {
+		mbi.gpu.core.UnmapBuffer(chunk.buffer)
+		chunk.memory = nil
+	}
+	upload.mapped = false
+}
+
+/*
+	At the start of the slot's frame, once the GPU has finished the last one that used it: everything is free again.
+	More than one chunk means the last frame outgrew the first, so they become one big enough for all of it
+*/
+@(private)
+reset_gpu_upload_memory :: proc(upload: ^Gpu_Upload_Memory) {
+	unmap_gpu_upload_memory(upload)
+	if len(upload.chunks) > 1 {
+		total: u64 = 0
+		for chunk in upload.chunks {
+			total += chunk.size
+			mbi.gpu.core.DestroyBuffer(chunk.buffer)
+		}
+		clear(&upload.chunks)
+		append(&upload.chunks, create_gpu_upload_chunk(total))
+	}
+	upload.used = 0
+}
+
+@(private)
+destroy_gpu_upload_memory :: proc(upload: ^Gpu_Upload_Memory) {
+	unmap_gpu_upload_memory(upload)
+	for chunk in upload.chunks do mbi.gpu.core.DestroyBuffer(chunk.buffer)
+	delete(upload.chunks)
+	upload^ = {}
+}

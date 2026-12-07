@@ -78,6 +78,11 @@ load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (
 	one frame, one pixel per unit. The caller owns `pixels` and can free them afterwards.
 */
 create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR) -> (texture:Texture) {
+	when NRI {
+		texture = create_gpu_texture(pixels, width, height, filter)
+		set_default_texture_meta(&texture)
+		return
+	}
 	description := d3d11.TEXTURE2D_DESC {
 		Width = cast(u32)width,
 		Height = cast(u32)height,
@@ -103,14 +108,19 @@ create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filt
 	texture.filter = filter
 	texture.width = width
 	texture.height = height
+	set_default_texture_meta(&texture)
+	return
+}
 
+/*A picture with no .meta: one frame, one pixel per unit*/
+@(private = "file")
+set_default_texture_meta :: proc(texture:^Texture) {
 	meta := default_texture_meta()
 	texture.pixels_per_unit = meta.pixels_per_unit
 	texture.source_pixels_per_unit = meta.source_pixels_per_unit
 	texture.columns = meta.columns
 	texture.rows = meta.rows
 	texture.frame_count = meta.frame_count
-	return
 }
 
 /*Reads `name.meta` from next to the image. No file means the defaults (ppu 1, one frame) and `found` false*/
@@ -144,6 +154,10 @@ load_texture_meta :: proc(image_path:string) -> (meta:Texture_Meta, found:bool) 
 
 
 destroy_texture :: proc(texture:Texture) {
+	when NRI {
+		destroy_gpu_texture(texture)
+		return
+	}
 	if texture.view != nil do texture.view->Release()
 	if texture.texture != nil do texture.texture->Release()
 }

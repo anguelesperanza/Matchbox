@@ -17,6 +17,8 @@ import "vendor:directx/d3d11"
 import "vendor:directx/dxgi"
 import gi "vendor:windows/GameInput"
 
+import nri "nri"
+
 // Bytes of typed text kept per frame: a fixed array bound, so a constant. A person types a few characters a frame; a paste would not come through WM_CHAR
 MAX_TEXT_INPUT :: 256
 
@@ -143,6 +145,7 @@ BACKEND_DEFAULTS :: Backend_State {
 		depth_format = .D32_SFLOAT, // what D3D11's depth buffer is
 		swapchain_texture_count = MAX_GPU_FRAMES + 1, // one being shown, one waiting, one being drawn
 		vulkan_binding_offsets = {sRegister = 100, tRegister = 200, bRegister = 300, uRegister = 400},
+		upload_chunk_size = 256 * 1024, // a frame's constants in a small scene fit several times over
 	},
 	shader_format = {
 		reflection_version = 1,
@@ -170,4 +173,6 @@ Backend_Render_Target :: struct {
 Backend_Texture :: struct {
 	texture:^d3d11.ITexture2D,
 	view:^d3d11.IShaderResourceView,
+	gpu_texture:^nri.Texture, // the NRI path's (MATCHBOX_NRI); the D3D11 two go in N7
+	gpu_view:^nri.Descriptor,
 }

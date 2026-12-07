@@ -329,6 +329,7 @@ files are stale, so regenerate rather than hand-edit:
 ```
 mbsc matchbox/shaders/<name>.mbs -target:pc --emit-hlsl -o:matchbox/shaders/<name>.pc.hlsl
 mbsc matchbox/shaders/<name>.mbs -target:pc --emit-reflection -o:matchbox/shaders/<name>.pc.refl
+mbsc matchbox/shaders/<name>.pc.hlsl --emit-bytecode -o:matchbox/shaders/<name>
 mbsc matchbox/shaders/<name>.mbs -target:vita --emit-cg -o:matchbox/shaders/<name>
 mbsc matchbox/shaders/<name>.mbs -target:vita --emit-reflection -o:matchbox/shaders/<name>.vita.refl
 mbsc matchbox/shaders/<name>.mbs -target:3ds --emit-pica -o:matchbox/shaders/<name>.3ds
@@ -338,6 +339,12 @@ mbsc matchbox/shaders/<name>.mbs -target:3ds --emit-pica -o:matchbox/shaders/<na
 
 psp2cgc doesn't reproduce a `.gxp` byte for byte: rebuild one only when its
 Cg's program changed.
+
+`--emit-bytecode` compiles the HLSL for NRI's three backends: `.pc.dxil`
+(D3D12), `.pc.dxbc` (D3D11) and `.pc.spv` (Vulkan), with Odin's own dxc and
+d3dcompiler. Run it after the HLSL changes, and for `skybox.pc.hlsl`, which is
+written by hand. It is byte for byte repeatable, and a test fails on stale
+bytecode, including after an Odin upgrade brings a new dxc.
 
 **Building:** `cmd /c ".\3ds_build.bat examples\<x>"` writes `app.3dsx`;
 `cmd /c ".\vita_build.bat examples\<x>"` writes `<TARGET>.vpk`. The 3DS build

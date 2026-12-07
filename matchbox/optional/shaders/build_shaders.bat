@@ -1,7 +1,7 @@
 @echo off
 rem Regenerates the files beside each .mbs in this folder, for PC, the 3DS and the Vita. Run it after editing one.
 rem Needs tools\mbsc\mbsc.exe, picasso (devkitPro) and psp2cgc (the vito repository next to Matchbox, or set PSP2CGC).
-rem The psx shaders are PC only and not listed here.
+rem The psx shaders are PC only: their HLSL is not rebuilt here, only the bytecode made from it (the last loop).
 setlocal
 cd /d "%~dp0"
 set MBSC=..\..\..\tools\mbsc\mbsc.exe
@@ -11,6 +11,7 @@ for %%S in (water dreamcast_water sand toon dissolve hologram shield crt lava ha
 	echo %%S
 	%MBSC% %%S.mbs -target:pc --emit-hlsl -o:%%S.pc.hlsl || exit /b 1
 	%MBSC% %%S.mbs -target:pc --emit-reflection -o:%%S.pc.refl || exit /b 1
+	%MBSC% %%S.pc.hlsl --emit-bytecode -o:%%S || exit /b 1
 	%MBSC% %%S.mbs -target:3ds --emit-pica -o:%%S.3ds || exit /b 1
 	%MBSC% %%S.mbs -target:3ds --emit-reflection -o:%%S.3ds.refl || exit /b 1
 	picasso -o %%S.3ds.shbin %%S.3ds.v.pica || exit /b 1
@@ -19,5 +20,9 @@ for %%S in (water dreamcast_water sand toon dissolve hologram shield crt lava ha
 	"%PSP2CGC%" -profile sce_fp_psp2 -W4 -nocolor -o %%S_f.gxp %%S_f.cg || exit /b 1
 	%MBSC% %%S.mbs -target:vita --emit-reflection -o:%%S.vita.refl || exit /b 1
 	del %%S_v.cg %%S_f.cg
+)
+for %%S in (psx psx_skinned psx_post) do (
+	echo %%S
+	%MBSC% %%S.pc.hlsl --emit-bytecode -o:%%S || exit /b 1
 )
 echo shaders built

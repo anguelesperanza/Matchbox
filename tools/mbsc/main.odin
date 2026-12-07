@@ -9,6 +9,8 @@ import "core:strings"
 	mbsc: the Matchbox Shader Compiler.
 
 	mbsc <file.mbs> -target:pc|vita|3ds [--check] [--dump-ir] [--emit-hlsl | --emit-cg | --emit-pica | --emit-reflection] [-o:<file>]
+	mbsc <file.mbs> -target:pc --emit-bytecode -o:<name>
+	mbsc <file.hlsl> --emit-bytecode -o:<name>
 	mbsc --explain MBS-E<n>
 
 	The language is in docs/shader_language.md and the errors in docs/shader_errors.md.
@@ -25,6 +27,8 @@ USAGE :: `mbsc: the Matchbox Shader Compiler
 
 usage:
   mbsc <file.mbs> -target:pc|vita|3ds [--check] [--dump-ir] [--emit-hlsl | --emit-cg | --emit-pica | --emit-reflection] [-o:<file>]
+  mbsc <file.mbs> -target:pc --emit-bytecode -o:<name>
+  mbsc <file.hlsl> --emit-bytecode -o:<name>
   mbsc --explain MBS-E<n>
 
 options:
@@ -39,6 +43,10 @@ options:
                      fragment plan as a TexEnv table (only for -target:3ds).
                      -o:<name> writes <name>.v.pica and <name>.tev (the fragment plan)
   --emit-reflection  check the shader, then print its reflection file
+  --emit-bytecode    compile the PC shader for NRI's three backends and write <name>.pc.dxil (D3D12),
+                     <name>.pc.dxbc (D3D11) and <name>.pc.spv (Vulkan); needs -o:<name>. Takes a .mbs
+                     (with -target:pc) or HLSL already written (.hlsl), whose entry points are the
+                     functions named vertex_* and fragment_*. Windows only
   -o:<file>          write the HLSL or the reflection to this file instead of printing it
   --explain <code>   explain an error, for example MBS-E12
   --help             show this text
@@ -63,6 +71,7 @@ Options :: struct {
 	emit_cg: bool,
 	emit_pica: bool,
 	emit_reflection: bool,
+	emit_bytecode: bool,
 	output:   string,
 	explain:  string,
 	help:     bool,
@@ -84,6 +93,9 @@ run :: proc(args: []string) -> int {
 	if len(options.file) == 0 {
 		fmt.eprint(USAGE)
 		return EXIT_USAGE
+	}
+	if options.emit_bytecode {
+		return emit_bytecode(options)
 	}
 	if options.has_target == false && options.check == false {
 		fmt.eprintln("mbsc: no target given; add -target:pc, -target:vita or -target:3ds (--check alone checks all three)")
@@ -240,6 +252,89 @@ check_shader :: proc(file: string, source: string, target: Target, dump := false
 	return EXIT_ERRORS
 }
 
+// emit_bytecode writes the three bytecode files for one PC shader (bytecode.odin). From a .mbs it writes the HLSL
+// first, in memory, exactly as --emit-hlsl would; from an .hlsl it compiles the file as it is, which is how the
+// committed .pc.hlsl files and the hand-written skybox are built
+emit_bytecode :: proc(options: Options) -> int {
+	if len(options.output) == 0 {
+		fmt.eprintln("mbsc: --emit-bytecode needs -o:<name>; it writes <name>.pc.dxil, <name>.pc.dxbc and <name>.pc.spv")
+		return EXIT_USAGE
+	}
+	if options.has_target && options.target != .PC {
+		fmt.eprintln("mbsc: --emit-bytecode is for -target:pc; the Vita's bytecode comes from psp2cgc and the 3DS's from picasso")
+		return EXIT_USAGE
+	}
+	if options.dump_ir || options.emit_hlsl || options.emit_cg || options.emit_pica || options.emit_reflection {
+		fmt.eprintln("mbsc: --emit-bytecode writes its three files on its own; ask for the other outputs in another run")
+		return EXIT_USAGE
+	}
+	data, read_error := os.read_entire_file_from_path(options.file, context.allocator)
+	if read_error != nil {
+		fmt.eprintfln("mbsc: can't read %s: %v", options.file, read_error)
+		return EXIT_USAGE
+	}
+	defer delete(data)
+
+	hlsl := string(data)
+	if strings.has_suffix(options.file, ".mbs") {
+		if !options.has_target {
+			fmt.eprintln("mbsc: --emit-bytecode from a .mbs needs -target:pc")
+			return EXIT_USAGE
+		}
+		text, ok := generate_hlsl_from_source(options.file, string(data))
+		if !ok do return EXIT_ERRORS
+		hlsl = text
+	} else if !strings.has_suffix(options.file, ".hlsl") {
+		fmt.eprintfln("mbsc: --emit-bytecode takes a .mbs or an .hlsl, not %s", options.file)
+		return EXIT_USAGE
+	}
+
+	for format in Bytecode_Format {
+		file, message := compile_bytecode(hlsl, options.file, format)
+		defer {
+			for entry in file.entries do delete(entry.code)
+			delete(file.entries)
+		}
+		if message != "" {
+			fmt.eprintfln("mbsc: %s: %v: %s", options.file, format, message)
+			return EXIT_ERRORS
+		}
+		encoded := encode_bytecode_file(file)
+		defer delete(encoded)
+		if code := write_output(string(encoded), strings.concatenate({options.output, get_bytecode_extension(format)}, context.temp_allocator)); code != EXIT_OK {
+			return code
+		}
+	}
+	return EXIT_OK
+}
+
+// generate_hlsl_from_source runs the checks and the HLSL backend, printing what stops it, as check_shader does for
+// --emit-hlsl. The text is allocated with the context allocator
+generate_hlsl_from_source :: proc(file: string, source: string) -> (text: string, ok: bool) {
+	parsed := parse_shader(file, source)
+	defer destroy_parsed(parsed)
+	module: ^Module
+	if parsed.has_syntax_errors == false {
+		check_subset(parsed)
+		if len(parsed.diagnostics) == 0 do module = build_module(parsed, .PC)
+	}
+	if len(parsed.diagnostics) > 0 {
+		errors := render_errors(parsed, file)
+		defer delete(errors)
+		fmt.fprint(os.stderr, errors)
+		return "", false
+	}
+	problems: []string
+	text, problems = generate_hlsl(lower_module(module))
+	defer delete(problems)
+	if len(problems) > 0 {
+		for problem in problems do fmt.eprintfln("mbsc: %s: the HLSL backend can't write this shader yet: %s", file, problem)
+		delete(text)
+		return "", false
+	}
+	return text, true
+}
+
 // write_cg writes the two programs to <name>_v.cg and <name>_f.cg, or prints both when no name is given.
 write_cg :: proc(programs: Cg_Output, name: string) -> int {
 	if len(name) == 0 {
@@ -310,6 +405,8 @@ parse_arguments :: proc(args: []string) -> (options: Options, ok: bool) {
 			options.emit_pica = true
 		case argument == "--emit-reflection":
 			options.emit_reflection = true
+		case argument == "--emit-bytecode":
+			options.emit_bytecode = true
 		case argument == "--explain":
 			if index >= len(args) {
 				fmt.eprintln("mbsc: --explain needs an error code, for example --explain MBS-E12")

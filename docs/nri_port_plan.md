@@ -141,6 +141,29 @@ Each phase ends with the PC check list from CLAUDE.md passing, and leaves the PC
 - Commit the bytecode for the five built-in shaders, the skybox and `optional/shaders`, and extend the staleness test to cover it.
 - Done when: the staleness test passes, and the existing WARP tests still pass on D3D11 (nothing in the engine has moved yet).
 
+**Done 2026-12-07.**
+- **The command.** `mbsc <name>.pc.hlsl --emit-bytecode -o:<name>` writes `<name>.pc.dxil`, `.pc.dxbc` and `.pc.spv`. It also
+  takes a `.mbs` with `-target:pc`. The code is in `tools/mbsc/bytecode*.odin`, with the file format described at the top of
+  `bytecode.odin`.
+- **The file.** Each file is a small container ("MBBC") holding every entry point. Entry points are the functions named `vertex_*`
+  and `fragment_*`, which is how the skybox's three fit in one file.
+- **The compilers.** DXIL and SPIR-V come from the dxc Odin ships in `vendor/directx/dxc`. It is loaded at run time, so no DLL
+  has to sit beside mbsc or its test binaries, and `dxil.dll` is loaded first so the DXIL is signed. DXBC comes from
+  d3dcompiler, with the engine's current flags.
+  - Turned down: the Windows SDK's and the Vulkan SDK's `dxc.exe`, which mean two installs and two versions, and only the
+    Vulkan SDK's writes SPIR-V.
+- **What was checked.**
+  - Every committed `.pc.hlsl` compiles under dxc with no generator change. That is 20 shaders: the five built-in ones, the
+    skybox and the optional ones, including psx.
+  - Compiling twice gives identical bytes, every DXIL entry is signed, and every SPIR-V entry passes `spirv-val` for Vulkan 1.2.
+- **SPIR-V bindings.** Registers move by s +100, t +200, b +300, u +400, the numbers NRI's ShaderMake uses. The file records
+  them, and **N2 must set `VKBindingOffsets` to the same numbers.** `-fvk-use-dx-layout` keeps D3D's cbuffer packing, so the
+  `.pc.refl` offsets still hold.
+- **Tests.** `the_committed_bytecode_is_what_mbsc_writes_now` reads both shader folders with `#load_directory`, so a shader
+  committed without bytecode fails too. A new Odin bringing a new dxc fails it until the bytecode is rebuilt.
+- **Builds.** `build_shaders.bat` and CLAUDE.md's shader commands now include the step.
+- **Still to do.** `matchbox/optional/shaders/README.md` still says to copy `.pc.hlsl`; change it when `load_shader` switches (N4).
+
 ### N2: device, swapchain, frame loop
 
 - `Backend_State`: the D3D11 fields go, NRI's come in (device, interfaces, queue, swapchain, per-frame command allocators and buffers,

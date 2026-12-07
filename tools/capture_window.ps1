@@ -3,7 +3,8 @@
 # The PC framebuffer is sRGB, so a value worked out in linear light is converted before comparing.
 #   powershell -NoProfile -File tools/capture_window.ps1 -exe build/model_check.exe -out shot.png [-wait 4] [-keys l]
 # -keys goes through SendKeys after the window is brought forward ("l" presses L once).
-param([string]$exe, [string]$out, [int]$wait = 4, [string]$keys = "")
+# -arguments is passed to the exe as its command line (the NRI spike takes the graphics API this way).
+param([string]$exe, [string]$out, [int]$wait = 4, [string]$keys = "", [string]$arguments = "")
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System;
@@ -15,7 +16,8 @@ public class Win {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
 }
 "@
-$p = Start-Process $exe -PassThru -WorkingDirectory (Get-Location)
+if ($arguments -ne "") { $p = Start-Process $exe -ArgumentList $arguments -PassThru -WorkingDirectory (Get-Location) }
+else { $p = Start-Process $exe -PassThru -WorkingDirectory (Get-Location) }
 Start-Sleep $wait
 $p.Refresh()
 $h = $p.MainWindowHandle

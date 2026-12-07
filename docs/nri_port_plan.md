@@ -112,6 +112,24 @@ Each phase ends with the PC check list from CLAUDE.md passing, and leaves the PC
   Confirms the window handle path, the Y flip on Vulkan, and whether NRI's adapter list has WARP (decision 7).
 - Done when: the spike draws on all three APIs and the bindings compile with `odin check`.
 
+**Done 2026-12-07.**
+- **Bindings and libraries.** The bindings are in `matchbox/nri/`, their `foreign import` blocks marked `MATCHBOX PATCH`. The libraries
+  are in `matchbox/nri/lib/windows` and `lib/android`, from `tools/build_nri.ps1`. The build leaves out AGS, NVAPI and the Agility
+  SDK, since each would be a DLL or a download a game has to ship, and uses the static CRT. `odin check` passes for Windows and for
+  Android.
+- **Spike.** It lives outside the repository, in `nri-testing/windows`. It draws on D3D12, D3D11 and Vulkan with no NRI validation
+  messages, and the captured pixels agree on all three: NRI's Vulkan flip gives D3D's orientation.
+  - Vulkan: the Vulkan SDK's layer here (1.4.321) is older than the driver and calls its newer structures errors. Update the SDK
+    before relying on Vulkan API validation.
+  - D3D11: the swapchain reports 1 texture, not 3.
+  - Every swapchain is `RGBA8_UNORM`, so decision 5's final pass writes to UNORM.
+- **WARP (decision 7).** NRI's adapter list includes WARP as `Architecture.SOFTWARE`, and the spike draws on it through D3D12, so the
+  tests can go through NRI. The D3D11 backend also runs on WARP, emulating deferred contexts.
+- **References.** These are in `nri-testing/d3d11-reference` (18 images plus msaa-check's printout; its README lists what is missing,
+  and why).
+  - animation-check is missing: it needs `test_arm.glb`, which no checkout has.
+  - skybox-check's image was copied from the screen, because PrintWindow returns black for that window.
+
 ### N1: shader bytecode
 
 - mbsc: a `--emit-bytecode` step (or a script around it) that runs dxc for DXIL (`-T vs_6_0`, `ps_6_0`) and SPIR-V (`-spirv`, with

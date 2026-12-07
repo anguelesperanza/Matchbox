@@ -37,7 +37,10 @@ get_supported_sample_count :: proc(format:dxgi.FORMAT, wanted:i32) -> i32 {
 
 @(private)
 allocate_render_target :: proc(target:^Render_Target, filter:Filter_Mode) {
-	when NRI do panic("NRI port: render targets and reading pixels back arrive in N5")
+	when NRI {
+		allocate_gpu_render_target(target, filter)
+		return
+	}
 	target.samples = get_supported_sample_count(.R8G8B8A8_UNORM_SRGB, target.samples)
 	multisampled := target.samples > 1
 
@@ -88,6 +91,10 @@ allocate_render_target :: proc(target:^Render_Target, filter:Filter_Mode) {
 
 @(private)
 free_render_target :: proc(target:^Render_Target) {
+	when NRI {
+		free_gpu_render_target(target)
+		return
+	}
 	if target.depth_view != nil do target.depth_view->Release()
 	if target.depth_texture != nil do target.depth_texture->Release()
 	if target.color_view != nil do target.color_view->Release()
@@ -98,6 +105,11 @@ free_render_target :: proc(target:^Render_Target) {
 /*Points the GPU at the target, sizes the viewport to it and clears it unless `clear_color` is nil*/
 @(private)
 bind_render_target :: proc(target:^Render_Target, clear_color:Maybe([4]f32)) {
+	when NRI {
+		bind_gpu_render_target(target, clear_color)
+		set_render_state(.OPAQUE, .NONE, .BACK)
+		return
+	}
 	mbi.drawing_multisampled = target.samples > 1
 	color_view := target.color_view
 	mbi.device_context->OMSetRenderTargets(1, &color_view, target.depth_view)
@@ -118,6 +130,11 @@ bind_render_target :: proc(target:^Render_Target, clear_color:Maybe([4]f32)) {
 /*Back to the swapchain. The target's view is unbound first, so its texture can be sampled*/
 @(private)
 unbind_render_target :: proc(target:^Render_Target) {
+	when NRI {
+		unbind_gpu_render_target(target)
+		set_render_state(.OPAQUE, .NONE, .BACK) // as bind_screen leaves it
+		return
+	}
 	mbi.device_context->OMSetRenderTargets(0, nil, nil)
 	if target.msaa_texture != nil {
 		// sRGB formats resolve in linear light, so the average of an edge is the right grey rather than a dark one
@@ -146,7 +163,7 @@ bind_screen :: proc() {
 	for the GPU: not for every frame. The sRGB colour is as stored (what the screen would show), not decoded
 */
 read_render_target_pixels :: proc(target:Render_Target, allocator := context.allocator) -> []u8 {
-	when NRI do panic("NRI port: render targets and reading pixels back arrive in N5")
+	when NRI do return read_gpu_render_target_pixels(target, allocator)
 	pixels, _ := read_texture_pixels(target.texture.texture, allocator)
 	return pixels
 }

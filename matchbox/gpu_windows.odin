@@ -6,13 +6,14 @@ package matchbox
 	GPU (PC, through NRI)
 	=====================
 	The PC's drawing moving from D3D11 to NRI (docs/nri_port_plan.md). Built only with `-define:MATCHBOX_NRI=true` while the
-	port is under way; without it the PC draws through D3D11 as before. N2 has the device, the swapchain and the frame loop:
-	a frame can be cleared and presented, nothing drawn yet.
+	port is under way; without it the PC draws through D3D11 as before. This file has the device, the swapchain and the
+	frame loop; drawing is in gpu_draw_windows.odin, passes and render targets in gpu_target_windows.odin.
 
 	One frame, as render_start and render_end see it:
 	- wait until the GPU has finished the frame that last used this frame's command buffer (two are in flight)
 	- take the next swapchain texture, begin recording, and begin drawing into the frame target, cleared
-	- clear_background clears it again inside the pass, as a draw would land there
+	- clear_background clears it again inside the pass, as a draw would land there; a render target or the shadow map
+  is a pass of its own in between (gpu_target_windows.odin)
 	- at the end, resolve the frame target when it is multisampled, copy it into the swapchain texture, submit, present
 
 	**Why a frame target, not the swapchain** (decision 5). The engine draws into a texture of its own, `RGBA8_SRGB`, at
@@ -52,6 +53,8 @@ Gpu_State :: struct {
 	recording: Gpu_Recording, // the frame between render_start and render_end; zero while none is
 	retired: [dynamic]Gpu_Retired_Object, // destroyed by the game, waiting for the GPU to finish with them
 	samplers: [Filter_Mode]^nri.Descriptor,
+	shadow_sampler: ^nri.Descriptor, // a comparison sampler, at s7 in every sampler set
+	sky_sampler: ^nri.Descriptor,
 	white_texture: Texture, // the 1x1 white a draw with no texture samples
 	constant_buffer_alignment: u32, // where a constant buffer may start in upload memory
 	draw: Gpu_Draw_State, // pipelines, the layout and what the next draw binds (gpu_draw_windows.odin)
@@ -330,27 +333,11 @@ destroy_frame_target :: proc() {
 	target^ = {}
 }
 
-/*
-	The sample count `wanted` comes down to: the most the frame format and the depth format both take at or below it.
-	1 always works
-*/
-@(private)
-get_supported_frame_samples :: proc(wanted: i32) -> u32 {
-	gpu := &mbi.gpu
-	color := gpu.core.GetFormatSupport(gpu.device, get_frame_format())
-	depth := gpu.core.GetFormatSupport(gpu.device, mbi.gpu_settings.depth_format)
-	both := color & depth
-	if wanted >= 8 && .MULTISAMPLE_8X in both do return 8
-	if wanted >= 4 && .MULTISAMPLE_4X in both do return 4
-	if wanted >= 2 && .MULTISAMPLE_2X in both do return 2
-	return 1
-}
-
 /*set_window_samples on NRI: the frame target is remade at the new count; the swapchain is not multisampled and stays*/
 @(private)
 set_gpu_window_samples :: proc(samples: i32) -> i32 {
 	ensure(!mbi.gpu.recording.active, "set_window_samples was called during a frame; call it between render_end and render_start")
-	count := get_supported_frame_samples(samples)
+	count := get_supported_gpu_samples(get_frame_format(), mbi.gpu_settings.depth_format, samples)
 	if i32(count) == mbi.window_samples do return i32(count)
 	gpu := &mbi.gpu
 	gpu.core.QueueWaitIdle(gpu.queue)
@@ -405,106 +392,8 @@ begin_gpu_frame :: proc() {
 		{texture = target.depth.texture, before = {layout = .UNDEFINED, stages = nri.STAGEBITS_NONE}, after = {access = nri.ACCESSBITS_DEPTH_STENCIL_ATTACHMENT, layout = .DEPTH_STENCIL_ATTACHMENT, stages = {.DEPTH_STENCIL_ATTACHMENT}}},
 	}
 	gpu.core.CmdBarrier(recording.command_buffer, &{textures = &barriers[0], textureNum = len(barriers)})
-	begin_frame_target_rendering(.CLEAR)
-	begin_gpu_draws(frame, gpu.swapchain.size)
-}
-
-/*Starts drawing into the frame target: cleared at the frame's start, loaded after read_gpu_frame_pixels split it*/
-@(private = "file")
-begin_frame_target_rendering :: proc(load: nri.LoadOp) {
-	gpu := &mbi.gpu
-	target := &gpu.frame_target
-	color := nri.AttachmentDesc{descriptor = target.color.view, loadOp = load, storeOp = .STORE, clearValue = {color = {f = {w = 1}}}}
-	depth := nri.AttachmentDesc{descriptor = target.depth.view, loadOp = load, storeOp = .STORE, clearValue = {depthStencil = {depth = 1}}}
-	gpu.core.CmdBeginRendering(gpu.recording.command_buffer, &{colors = &color, colorNum = 1, depth = depth})
-}
-
-/*
-	read_window_pixels on NRI: the frame so far, as RGBA bytes, `width * 4` a row, top row first. The picture is only
-	on the GPU once the frame's commands have run, so the frame is split: what was recorded is submitted with a copy of
-	the frame target at its end, waited for, and recording carries on in the same frame with the picture loaded rather
-	than cleared. The frame target is what the window will show (it is copied into the swapchain as it is), so this is
-	the same picture D3D11 read from its swapchain buffer
-*/
-@(private)
-read_gpu_frame_pixels :: proc(allocator := context.allocator) -> (pixels: []u8, size: [2]i32) {
-	gpu := &mbi.gpu
-	if !gpu.recording.active do return nil, {}
-	command_buffer := gpu.recording.command_buffer
-	target := &gpu.frame_target
-	width, height := gpu.swapchain.size[0], gpu.swapchain.size[1]
-	gpu.core.CmdEndRendering(command_buffer)
-
-	drawn := nri.AccessLayoutStage{access = nri.ACCESSBITS_COLOR_ATTACHMENT, layout = .COLOR_ATTACHMENT, stages = {.COLOR_ATTACHMENT}}
-	copy_from := nri.AccessLayoutStage{access = {.COPY_SOURCE}, layout = .COPY_SOURCE, stages = {.COPY}}
-	source := target.color.texture
-	if target.samples > 1 {
-		to_resolve := [2]nri.TextureBarrierDesc{
-			{texture = target.color.texture, before = drawn, after = {access = {.RESOLVE_SOURCE}, layout = .RESOLVE_SOURCE, stages = {.RESOLVE}}},
-			{texture = target.resolved.texture, before = {layout = .UNDEFINED, stages = nri.STAGEBITS_NONE}, after = {access = {.RESOLVE_DESTINATION}, layout = .RESOLVE_DESTINATION, stages = {.RESOLVE}}},
-		}
-		gpu.core.CmdBarrier(command_buffer, &{textures = &to_resolve[0], textureNum = len(to_resolve)})
-		gpu.core.CmdResolveTexture(command_buffer, target.resolved.texture, nil, target.color.texture, nil, .AVERAGE)
-		barriers := [2]nri.TextureBarrierDesc{
-			{texture = target.resolved.texture, before = to_resolve[1].after, after = copy_from},
-			{texture = target.color.texture, before = to_resolve[0].after, after = drawn},
-		}
-		gpu.core.CmdBarrier(command_buffer, &{textures = &barriers[0], textureNum = len(barriers)})
-		source = target.resolved.texture
-	} else {
-		barrier := nri.TextureBarrierDesc{texture = source, before = drawn, after = copy_from}
-		gpu.core.CmdBarrier(command_buffer, &{textures = &barrier, textureNum = 1})
-	}
-
-	alignment := gpu.core.GetDeviceDesc(gpu.device).memoryAlignment.uploadBufferTextureRow
-	row_pitch := (width * 4 + alignment - 1) / alignment * alignment
-	buffer_size := u64(row_pitch) * u64(height)
-	readback: ^nri.Buffer
-	description := nri.BufferDesc{size = buffer_size}
-	ensure(gpu.core.CreatePlacedBuffer(gpu.device, nil, u64(nri.MemoryLocation.HOST_READBACK), &description, &readback) == .SUCCESS, "Create read-back buffer failed")
-	defer gpu.core.DestroyBuffer(readback)
-	layout := nri.TextureDataLayoutDesc{rowPitch = row_pitch, slicePitch = row_pitch * height}
-	region := nri.TextureRegionDesc{width = nri.Dim_t(width), height = nri.Dim_t(height), depth = 1, planes = {.COLOR}}
-	gpu.core.CmdReadbackTextureToBuffer(command_buffer, readback, &layout, source, &region)
-	if target.samples == 1 {
-		barrier := nri.TextureBarrierDesc{texture = source, before = copy_from, after = drawn}
-		gpu.core.CmdBarrier(command_buffer, &{textures = &barrier, textureNum = 1})
-	}
-
-	// The commands so far run now. Nothing in them touches the swapchain, so the acquire wait stays on render_end's submit
-	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]
-	ensure(gpu.core.EndCommandBuffer(command_buffer) == .SUCCESS, "EndCommandBuffer failed")
-	unmap_gpu_upload_memory(&frame.upload)
-	submit := nri.QueueSubmitDesc{commandBuffers = &command_buffer, commandBufferNum = 1}
-	ensure(gpu.core.QueueSubmit(gpu.queue, &submit) == .SUCCESS, "QueueSubmit failed")
-	ensure(gpu.core.QueueWaitIdle(gpu.queue) == .SUCCESS, "QueueWaitIdle failed")
-
-	row_bytes := int(width) * 4
-	pixels = make([]u8, row_bytes * int(height), allocator)
-	mapped := ([^]u8)(gpu.core.MapBuffer(readback, 0, buffer_size))
-	for row in 0 ..< int(height) do copy(pixels[row * row_bytes:][:row_bytes], mapped[row * int(row_pitch):][:row_bytes])
-	gpu.core.UnmapBuffer(readback)
-	// A BGRA frame target (get_frame_format) is blue first; a screenshot is red first like every other picture here
-	if get_frame_format() == .BGRA8_SRGB {
-		for index := 0; index < len(pixels); index += 4 do pixels[index], pixels[index + 2] = pixels[index + 2], pixels[index]
-	}
-
-	// The GPU is idle, so the command memory can be reused; the frame carries on drawing over what it had
-	gpu.core.ResetCommandAllocator(frame.command_allocator)
-	ensure(gpu.core.BeginCommandBuffer(command_buffer, nil) == .SUCCESS, "BeginCommandBuffer failed")
-	begin_frame_target_rendering(.LOAD)
-	resume_gpu_draws()
-	return pixels, {i32(width), i32(height)}
-}
-
-/*clear_background on NRI: `color` is sRGB, the frame target stores sRGB, and a clear writes linear values, so it is decoded first, as on D3D11*/
-@(private)
-clear_gpu_frame :: proc(color: [4]f32) {
-	gpu := &mbi.gpu
-	if !gpu.recording.active do return
-	linear := calculate_linear_color(color)
-	clear := nri.ClearAttachmentDesc{value = {color = {f = {x = linear[0], y = linear[1], z = linear[2], w = linear[3]}}}, planes = {.COLOR}}
-	gpu.core.CmdClearAttachments(gpu.recording.command_buffer, &clear, 1, nil, 0)
+	begin_gpu_draws(frame)
+	begin_gpu_pass(get_gpu_frame_pass(), [4]f32{0, 0, 0, 1})
 }
 
 /*render_end on NRI: the frame target goes into the swapchain texture, which is presented*/
@@ -516,28 +405,19 @@ end_gpu_frame :: proc() {
 		return
 	}
 	recording := gpu.recording
-	gpu.recording = {}
 	command_buffer := recording.command_buffer
 	target := &gpu.frame_target
 	swapchain_texture := gpu.swapchain.textures[recording.swapchain_texture]
-	gpu.core.CmdEndRendering(command_buffer)
+	end_gpu_pass()
 
-	drawn := nri.AccessLayoutStage{access = nri.ACCESSBITS_COLOR_ATTACHMENT, layout = .COLOR_ATTACHMENT, stages = {.COLOR_ATTACHMENT}}
+	copy_from := nri.AccessLayoutStage{access = {.COPY_SOURCE}, layout = .COPY_SOURCE, stages = {.COPY}}
 	copy_source := target.color.texture
 	if target.samples > 1 {
-		// Resolving an sRGB texture averages in linear light, so an edge's average is the right grey (as D3D11's ResolveSubresource did)
-		to_resolve := [2]nri.TextureBarrierDesc{
-			{texture = target.color.texture, before = drawn, after = {access = {.RESOLVE_SOURCE}, layout = .RESOLVE_SOURCE, stages = {.RESOLVE}}},
-			{texture = target.resolved.texture, before = {layout = .UNDEFINED, stages = nri.STAGEBITS_NONE}, after = {access = {.RESOLVE_DESTINATION}, layout = .RESOLVE_DESTINATION, stages = {.RESOLVE}}},
-		}
-		gpu.core.CmdBarrier(command_buffer, &{textures = &to_resolve[0], textureNum = len(to_resolve)})
-		gpu.core.CmdResolveTexture(command_buffer, target.resolved.texture, nil, target.color.texture, nil, .AVERAGE)
-		to_copy := nri.TextureBarrierDesc{texture = target.resolved.texture, before = to_resolve[1].after, after = {access = {.COPY_SOURCE}, layout = .COPY_SOURCE, stages = {.COPY}}}
-		gpu.core.CmdBarrier(command_buffer, &{textures = &to_copy, textureNum = 1})
+		record_gpu_resolve(target.resolved.texture, {layout = .UNDEFINED, stages = nri.STAGEBITS_NONE}, target.color.texture, get_gpu_color_attachment_state())
+		record_gpu_texture_barrier(target.resolved.texture, get_gpu_resolve_destination_state(), copy_from)
 		copy_source = target.resolved.texture
 	} else {
-		to_copy := nri.TextureBarrierDesc{texture = target.color.texture, before = drawn, after = {access = {.COPY_SOURCE}, layout = .COPY_SOURCE, stages = {.COPY}}}
-		gpu.core.CmdBarrier(command_buffer, &{textures = &to_copy, textureNum = 1})
+		record_gpu_texture_barrier(target.color.texture, get_gpu_color_attachment_state(), copy_from)
 	}
 
 	to_destination := nri.TextureBarrierDesc{texture = swapchain_texture.texture, before = {layout = .UNDEFINED, stages = nri.STAGEBITS_NONE}, after = {access = {.COPY_DESTINATION}, layout = .COPY_DESTINATION, stages = {.COPY}}}
@@ -545,6 +425,7 @@ end_gpu_frame :: proc() {
 	gpu.core.CmdCopyTexture(command_buffer, swapchain_texture.texture, nil, copy_source, nil)
 	to_present := nri.TextureBarrierDesc{texture = swapchain_texture.texture, before = to_destination.after, after = {layout = .PRESENT, stages = nri.STAGEBITS_NONE}}
 	gpu.core.CmdBarrier(command_buffer, &{textures = &to_present, textureNum = 1})
+	gpu.recording = {}
 	ensure(gpu.core.EndCommandBuffer(command_buffer) == .SUCCESS, "EndCommandBuffer failed")
 	unmap_gpu_upload_memory(&gpu.frames[gpu.frame_index % MAX_GPU_FRAMES].upload)
 

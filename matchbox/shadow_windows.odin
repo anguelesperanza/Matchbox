@@ -4,6 +4,8 @@ import "core:math/linalg"
 import win "core:sys/windows"
 import "vendor:directx/d3d11"
 
+import nri "nri"
+
 /*
 	PC's shadow map: the depth of everything queued under set_shadow_casting(true), seen from the one light that casts (Light.casts_shadow).
 	The lit shaders look it up per pixel at t7 / s7 (mbsc's mbs_light_shadow). A depth-only pass at the top of camera_end draws it, with the
@@ -16,6 +18,10 @@ Shadow_Map :: struct {
 	sampler:^d3d11.ISamplerState, // a comparison sampler: it answers "is this point nearer than the map", and bilinearly blends four such answers
 	resolution:int,
 	rendered:bool, // whether this camera's map is in place, so render_item binds it
+	// The NRI path's: D32 written as depth and sampled as a float, as R32_TYPELESS is above. Its sampler is mbi.gpu.shadow_sampler
+	gpu_texture:^nri.Texture,
+	gpu_depth_view:^nri.Descriptor,
+	gpu_view:^nri.Descriptor,
 }
 
 // Where the lit shaders read the map and its sampler, as mbsc declares them.
@@ -23,6 +29,16 @@ SHADOW_MAP_REGISTER :: 7
 
 @(private)
 create_shadow_map :: proc(resolution:int) {
+	shadow := &mbi.shadow_map
+	when NRI {
+		format := mbi.gpu_settings.depth_format
+		size := [2]u32{u32(resolution), u32(resolution)}
+		shadow.gpu_texture = create_gpu_attachment_texture(format, size, 1, {.DEPTH_STENCIL_ATTACHMENT, .SHADER_RESOURCE}, get_gpu_sampled_state())
+		shadow.gpu_depth_view = create_gpu_texture_view(shadow.gpu_texture, .DEPTH_STENCIL_ATTACHMENT, format)
+		shadow.gpu_view = create_gpu_texture_view(shadow.gpu_texture, .TEXTURE, format)
+		shadow.resolution = resolution
+		return
+	}
 	map_description := d3d11.TEXTURE2D_DESC {
 		Width = u32(resolution),
 		Height = u32(resolution),
@@ -33,7 +49,6 @@ create_shadow_map :: proc(resolution:int) {
 		Usage = .DEFAULT,
 		BindFlags = {.DEPTH_STENCIL, .SHADER_RESOURCE},
 	}
-	shadow := &mbi.shadow_map
 	result := mbi.device->CreateTexture2D(&map_description, nil, &shadow.texture)
 	ensure(win.SUCCEEDED(result), "Create shadow map texture failed")
 
@@ -64,6 +79,14 @@ create_shadow_map :: proc(resolution:int) {
 @(private)
 free_shadow_map_texture :: proc() {
 	shadow := &mbi.shadow_map
+	when NRI {
+		if shadow.gpu_view != nil do retire_gpu_object({object = shadow.gpu_view})
+		if shadow.gpu_depth_view != nil do retire_gpu_object({object = shadow.gpu_depth_view})
+		if shadow.gpu_texture != nil do retire_gpu_object({object = shadow.gpu_texture})
+		shadow.gpu_view, shadow.gpu_depth_view, shadow.gpu_texture = nil, nil, nil
+		shadow.resolution = 0
+		return
+	}
 	if shadow.resource_view != nil do shadow.resource_view->Release()
 	if shadow.depth_view != nil do shadow.depth_view->Release()
 	if shadow.texture != nil do shadow.texture->Release()
@@ -91,7 +114,7 @@ render_shadow_map :: proc() {
 	caster := calculate_shadow_caster(mbi.lighting)
 	if caster < 0 do return
 	when NRI {
-		warn_gpu_shadows_missing()
+		render_gpu_shadow_map(caster)
 		return
 	}
 
@@ -159,4 +182,59 @@ render_shadow_map :: proc() {
 	set_frame_constants(mbi.camera_view_projection, mbi.view)
 	set_render_state(.OPAQUE, .NONE, .BACK) // as bind_screen leaves it, which the skybox that is drawn next relies on
 	shadow.rendered = true
+}
+
+/*
+	render_shadow_map on NRI: the camera's pass ends, the map's depth-only pass draws the casters, and the camera's pass
+	is reopened over what it had. A pass is begun on attachments, so this is the same order of work D3D11's
+	OMSetRenderTargets swap did
+*/
+@(private = "file")
+render_gpu_shadow_map :: proc(caster:int) {
+	shadow := &mbi.shadow_map
+	gpu := &mbi.gpu
+	if !gpu.recording.active do return
+	settings := get_shadow_settings(mbi.lighting.settings.shadow)
+	if shadow.gpu_texture == nil || shadow.resolution != settings.resolution {
+		free_shadow_map_texture()
+		create_shadow_map(settings.resolution)
+	}
+
+	camera_pass := gpu.draw.pass
+	end_gpu_pass()
+	// The last camera's draws read the map; they are done before it is written
+	record_gpu_texture_barrier(shadow.gpu_texture, get_gpu_sampled_state(), get_gpu_depth_attachment_state())
+	map_pass := Gpu_Pass{
+		depth = {texture = shadow.gpu_texture, view = shadow.gpu_depth_view},
+		size = {u32(settings.resolution), u32(settings.resolution)},
+		depth_format = mbi.gpu_settings.depth_format,
+		samples = 1,
+	}
+	// Cleared to the far plane even with nothing queued to cast, so a lit shader reading it finds light everywhere
+	begin_gpu_pass(map_pass, [4]f32{})
+
+	light_matrix := calculate_shadow_matrix(mbi.lighting.lights[caster], mbi.lighting.settings.shadow)
+	set_frame_constants(light_matrix, linalg.MATRIX4F32_IDENTITY)
+	draws := mbi.draw_count
+	for item in mbi.opaque_items {
+		// A skinned mesh has its own vertex shader, a see-through one does not hide the light, and a screen item is not in the world
+		if item.casts_shadow == false || item.mesh.skinned || item.mesh.lines do continue
+		set_render_state(.OPAQUE, .NONE, item.cull)
+		render_gpu_item(item, &mbi.pipeline)
+	}
+	mbi.draw_count = draws // the casters are not the game's draws: D3D11's shadow pass counted none
+
+	end_gpu_pass()
+	record_gpu_texture_barrier(shadow.gpu_texture, get_gpu_depth_attachment_state(), get_gpu_sampled_state())
+	begin_gpu_pass(camera_pass, nil)
+	set_frame_constants(mbi.camera_view_projection, mbi.view)
+	set_render_state(.OPAQUE, .NONE, .BACK) // as the D3D11 path leaves it, which the skybox that is drawn next relies on
+	shadow.rendered = true
+}
+
+/*What a draw binds at t7: the map once this camera has drawn it, white before (a shader told there is no shadow reads nothing there)*/
+@(private)
+get_gpu_shadow_view :: proc() -> ^nri.Descriptor {
+	shadow := &mbi.shadow_map
+	return shadow.gpu_view if shadow.rendered && shadow.gpu_view != nil else mbi.gpu.white_texture.gpu_view
 }

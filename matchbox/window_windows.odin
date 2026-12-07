@@ -237,6 +237,10 @@ cleanup :: proc() {
 	if mbi.input != nil do mbi.input->Release() // -> Left commented out as something causes this to wait for 8 seconds and not sure what
 
 	when NRI {
+		// Every GPU object goes before the device: D3D11 forgave what the process left, D3D12 and Vulkan report it
+		if mbi.render_target_state.internal_target.width > 0 do destroy_render_target(&mbi.render_target_state.internal_target)
+		destroy_shadow_map()
+		destroy_skybox_state()
 		destroy_built_in_meshes()
 		destroy_gpu()
 		// What destroy_pipeline frees on D3D11, besides its GPU objects

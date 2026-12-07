@@ -501,8 +501,6 @@ set_lights_constants :: proc() {
 	// A screen pass draws no shadow map (render_shadow_map), so a lit mesh in one is not shadowed by whatever the last world camera left
 	if mbi.screen_pass do block.shadow_parameters = {-1, 0, 0, 0}
 	when NRI {
-		// No shadow map until N5 (render_shadow_map): a shadow block pointing at none would sample nothing
-		block.shadow_parameters = {-1, 0, 0, 0}
 		if mbi.gpu.recording.active do mbi.gpu.draw.constants[.LIGHTS] = write_gpu_constants(&block, size_of(Lights_Block))
 		return
 	}
@@ -525,8 +523,8 @@ get_gpu_times :: proc() -> [2]f32 {
 /*Starts a frame. Call once per frame before drawing anything*/
 render_start :: proc() {
 	when NRI {
-		ensure(is_internal_resolution_on() == false, "NRI port: internal resolution draws into a render target, which arrives in N5")
 		begin_gpu_frame()
+		begin_internal_frame() // a game with set_internal_resolution on draws into its target from here
 		return
 	}
 	if mbi.did_resize {
@@ -558,6 +556,7 @@ render_end :: proc() {
 	ensure(mbi.camera_active == false, "camera_end was not called before render_end")
 	ensure(mbi.render_target_state.is_active == false || mbi.render_target_state.internal_frame, "render_target_end was not called before render_end")
 	when NRI {
+		end_internal_frame()
 		end_gpu_frame()
 		return
 	}
@@ -600,8 +599,7 @@ set_window_samples :: proc(samples:i32) -> i32 {
 /*Fills the whole window with `color`*/
 clear_background :: proc(color:[4]f32) {
 	when NRI {
-		ensure(mbi.render_target_state.is_active == false, "NRI port: render targets arrive in N5")
-		clear_gpu_frame(color)
+		clear_gpu_pass(color) // the pass is the active target's, else the frame's
 		return
 	}
 	linear := calculate_linear_color(color) // the sRGB view encodes a clear as it does a draw, so it too wants linear
@@ -613,6 +611,11 @@ clear_background :: proc(color:[4]f32) {
 /*Fills the screen itself, whatever target is being drawn to*/
 @(private)
 clear_screen :: proc(color:[4]f32) {
+	when NRI {
+		// Called by end_internal_frame once the target has ended, so the pass being drawn is the frame's
+		clear_gpu_pass(color)
+		return
+	}
 	color := color
 	mbi.device_context->ClearRenderTargetView(mbi.framebuffer_view, &color)
 }

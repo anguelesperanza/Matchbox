@@ -63,7 +63,7 @@ Gpu_Upload_Allocation :: struct {
 	memory: [^]u8,
 }
 
-/*Samplers for each Filter_Mode and the white texture: made once with the device*/
+/*Samplers for each Filter_Mode, the shadow map's and the sky's, and the white texture: made once with the device*/
 @(private)
 create_gpu_shared_resources :: proc() {
 	gpu := &mbi.gpu
@@ -78,6 +78,23 @@ create_gpu_shared_resources :: proc() {
 		}
 		ensure(gpu.core.CreateSampler(gpu.device, &description, &gpu.samplers[mode]) == .SUCCESS, "Create sampler failed")
 	}
+	// The shadow map's (shadow_windows.odin): it answers "is this point nearer than the map", and blends four such
+	// answers bilinearly, as D3D11's COMPARISON_MIN_MAG_LINEAR_MIP_POINT
+	shadow := nri.SamplerDesc{
+		filters = {min = .LINEAR, mag = .LINEAR, mip = .NEAREST},
+		mipMax = 16,
+		addressModes = {u = .CLAMP_TO_EDGE, v = .CLAMP_TO_EDGE, w = .CLAMP_TO_EDGE},
+		compareOp = .LESS_EQUAL,
+	}
+	ensure(gpu.core.CreateSampler(gpu.device, &shadow, &gpu.shadow_sampler) == .SUCCESS, "Create shadow sampler failed")
+	// The sky's (skybox_windows.odin): wraps across u so a panorama's seam is smooth, clamps down v so the poles do not
+	// bleed into each other
+	sky := nri.SamplerDesc{
+		filters = {min = .LINEAR, mag = .LINEAR, mip = .LINEAR},
+		mipMax = 16,
+		addressModes = {u = .REPEAT, v = .CLAMP_TO_EDGE, w = .CLAMP_TO_EDGE},
+	}
+	ensure(gpu.core.CreateSampler(gpu.device, &sky, &gpu.sky_sampler) == .SUCCESS, "Create sky sampler failed")
 	white := [4]u8{255, 255, 255, 255}
 	gpu.white_texture = create_gpu_texture(&white, 1, 1, .POINT)
 }
@@ -89,6 +106,9 @@ destroy_gpu_shared_resources :: proc() {
 	gpu.white_texture = {}
 	for sampler in gpu.samplers do if sampler != nil do gpu.core.DestroyDescriptor(sampler)
 	gpu.samplers = {}
+	if gpu.shadow_sampler != nil do gpu.core.DestroyDescriptor(gpu.shadow_sampler)
+	if gpu.sky_sampler != nil do gpu.core.DestroyDescriptor(gpu.sky_sampler)
+	gpu.shadow_sampler, gpu.sky_sampler = nil, nil
 }
 
 /*

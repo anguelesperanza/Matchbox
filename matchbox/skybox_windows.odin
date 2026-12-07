@@ -15,13 +15,18 @@ package matchbox
 import win "core:sys/windows"
 import "core:image"
 import "core:slice"
+import "core:strings"
 
 import "vendor:directx/d3d11"
+
+import nri "nri"
 
 /*What only a PC skybox has: its texture, a cube for a cube map and a plain 2D one for a panorama. Embedded in Skybox with `using`*/
 Backend_Skybox :: struct {
 	texture:^d3d11.ITexture2D,
 	view:^d3d11.IShaderResourceView,
+	gpu_texture:^nri.Texture, // the NRI path's
+	gpu_view:^nri.Descriptor, // a cube view for a cube map
 }
 
 /*The sky's shader and what it draws with, made once by create_pipeline. `pending` is the sky render_skybox recorded for this camera*/
@@ -33,6 +38,11 @@ Skybox_State :: struct {
 	sampler:^d3d11.ISamplerState,
 	pending:Skybox,
 	has_pending:bool,
+	// The NRI path's: the two fragment entries of skybox.pc.hlsl, each with the one vertex entry. No reflection: the
+	// sky reads no vertex buffer, and its block, texture and sampler are bound by draw_gpu_skybox itself
+	gpu_cubemap:Render_Pipeline,
+	gpu_panorama:Render_Pipeline,
+	gpu_ready:bool,
 }
 
 // Matches skybox_block in shaders/skybox.pc.hlsl
@@ -51,9 +61,16 @@ Skybox_Constants :: struct {
 	same image drawn as a sprite show the same colour
 */
 create_skybox_cubemap :: proc(faces:[6]rawptr, face_size:i32) -> (skybox:Skybox) {
-	when NRI do panic("NRI port: the skybox arrives in N5")
 	ensure(face_size > 0, "A skybox face needs a size")
 	make_skybox_state()
+	when NRI {
+		layers := faces
+		for face in layers do ensure(face != nil, "A skybox face has no pixels")
+		skybox.gpu_texture, skybox.gpu_view = create_gpu_sky_texture(layers[:], face_size, face_size)
+		skybox.kind = .CUBEMAP
+		skybox.tint = {1, 1, 1, 1}
+		return
+	}
 
 	description := d3d11.TEXTURE2D_DESC {
 		Width = u32(face_size),
@@ -87,8 +104,14 @@ create_skybox_cubemap :: proc(faces:[6]rawptr, face_size:i32) -> (skybox:Skybox)
 /*A panorama from RGBA pixels (8 bits a channel, `width * 4` bytes a row) of an equirectangular picture, normally 2:1. The
 caller owns the pixels and can free them afterwards*/
 create_skybox_panorama :: proc(pixels:rawptr, width, height:i32) -> (skybox:Skybox) {
-	when NRI do panic("NRI port: the skybox arrives in N5")
 	make_skybox_state()
+	when NRI {
+		layers := [1]rawptr{pixels}
+		skybox.gpu_texture, skybox.gpu_view = create_gpu_sky_texture(layers[:], width, height)
+		skybox.kind = .PANORAMA
+		skybox.tint = {1, 1, 1, 1}
+		return
+	}
 	description := d3d11.TEXTURE2D_DESC {
 		Width = u32(width),
 		Height = u32(height),
@@ -188,6 +211,11 @@ read_skybox_image :: proc(filename:string) -> (pixels:[][4]u8, width, height:int
 
 /*Frees the sky's texture*/
 destroy_skybox :: proc(skybox:Skybox) {
+	when NRI {
+		if skybox.gpu_view != nil do retire_gpu_object({object = skybox.gpu_view})
+		if skybox.gpu_texture != nil do retire_gpu_object({object = skybox.gpu_texture})
+		return
+	}
 	if skybox.view != nil do skybox.view->Release()
 	if skybox.texture != nil do skybox.texture->Release()
 }
@@ -198,7 +226,7 @@ direction to look in*/
 render_skybox :: proc(skybox:Skybox) {
 	ensure(mbi.camera_active == true, "Drawing must happen between camera_start and camera_end")
 	ensure(mbi.screen_pass == false, "A skybox needs a 3D camera, not a screen camera")
-	ensure(skybox.view != nil, "render_skybox needs a skybox from load_skybox_cubemap, load_skybox_panorama or their create_ versions")
+	ensure(skybox.view != nil || skybox.gpu_view != nil, "render_skybox needs a skybox from load_skybox_cubemap, load_skybox_panorama or their create_ versions")
 
 	mbi.skybox.pending = skybox
 	mbi.skybox.has_pending = true
@@ -216,6 +244,10 @@ draw_pending_skybox :: proc() {
 	// perspective is a single flat colour, which is never what was wanted
 	fov_y := mbi.camera_fov_y if mbi.camera_fov_y > 0 else 70
 	constants := Skybox_Constants{rays = calculate_skybox_rays(mbi.view, fov_y, calculate_window_aspect()), tint = calculate_linear_color(sky.tint)} // the tint multiplies a sample already decoded to linear, so it is decoded too
+	when NRI {
+		draw_gpu_skybox(sky, &constants)
+		return
+	}
 	update_buffer(state.constants, &constants, size_of(Skybox_Constants))
 
 	// No culling: the triangle is generated, and winding is not worth getting right for something drawn once
@@ -245,6 +277,10 @@ draw_pending_skybox :: proc() {
 */
 @(private = "file")
 make_skybox_state :: proc() {
+	when NRI {
+		if !mbi.skybox.gpu_ready do create_gpu_skybox_state()
+		return
+	}
 	if mbi.skybox.constants == nil do create_skybox_state()
 }
 
@@ -290,10 +326,108 @@ create_skybox_state :: proc() {
 @(private)
 destroy_skybox_state :: proc() {
 	state := &mbi.skybox
+	when NRI {
+		if state.gpu_ready {
+			destroy_gpu_program(&state.gpu_cubemap)
+			destroy_gpu_program(&state.gpu_panorama)
+		}
+		state^ = {}
+		return
+	}
 	if state.sampler != nil do state.sampler->Release()
 	if state.constants != nil do state.constants->Release()
 	if state.panorama_shader != nil do state.panorama_shader->Release()
 	if state.cubemap_shader != nil do state.cubemap_shader->Release()
 	if state.vertex_shader != nil do state.vertex_shader->Release()
 	state^ = {}
+}
+
+/*
+	The sky's programs on NRI, from the bytecode mbsc compiled from the hand-written skybox.pc.hlsl (CLAUDE.md: rebuild
+	it with --emit-bytecode after an edit). One file holds both fragment entries, so each program asks for its own
+*/
+@(private = "file")
+create_gpu_skybox_state :: proc() {
+	state := &mbi.skybox
+	bytecode := [3][]u8{#load("shaders/skybox.pc.dxil"), #load("shaders/skybox.pc.dxbc"), #load("shaders/skybox.pc.spv")}
+	data := bytecode[get_gpu_bytecode_format() - 1]
+	programs := [2]^Render_Pipeline{&state.gpu_cubemap, &state.gpu_panorama}
+	entries := [2]string{"fragment_cubemap", "fragment_panorama"}
+	for program, index in programs {
+		vertex_name, fragment_name, message: string
+		program.gpu.vertex, program.gpu.fragment, vertex_name, fragment_name, message = decode_gpu_bytecode(data, entries[index])
+		ensure(message == "", message)
+		ensure(fragment_name == entries[index], "skybox.pc's bytecode lacks a fragment entry the sky needs: generate it again with mbsc")
+		program.gpu.vertex_entry = strings.clone_to_cstring(vertex_name)
+		program.gpu.fragment_entry = strings.clone_to_cstring(fragment_name)
+	}
+	state.gpu_ready = true
+}
+
+/*
+	A sky's texture on NRI: RGBA8 sRGB, one layer per picture in `layers`. Six are a cube map, read through a cube
+	view; one is a panorama
+*/
+@(private = "file")
+create_gpu_sky_texture :: proc(layers:[]rawptr, width, height:i32) -> (texture:^nri.Texture, view:^nri.Descriptor) {
+	gpu := &mbi.gpu
+	description := nri.TextureDesc{
+		type = .TEXTURE_2D,
+		usage = {.SHADER_RESOURCE},
+		format = .RGBA8_SRGB,
+		width = nri.Dim_t(width),
+		height = nri.Dim_t(height),
+		depth = 1,
+		mipNum = 1,
+		layerNum = nri.Dim_t(len(layers)),
+		sampleNum = 1,
+	}
+	ensure(gpu.core.CreatePlacedTexture(gpu.device, nil, u64(nri.MemoryLocation.DEVICE), &description, &texture) == .SUCCESS, "Create skybox texture failed")
+	row := u32(width) * 4
+	subresources := make([]nri.TextureSubresourceUploadDesc, len(layers), context.temp_allocator)
+	for layer, index in layers do subresources[index] = {slices = ([^]u8)(layer), sliceNum = 1, rowPitch = row, slicePitch = row * u32(height)}
+	upload := nri.TextureUploadDesc{
+		subresources = raw_data(subresources),
+		texture = texture,
+		after = {access = {.SHADER_RESOURCE}, layout = .SHADER_RESOURCE, stages = {.FRAGMENT_SHADER}},
+		planes = {.COLOR},
+	}
+	ensure(gpu.helper.UploadData(gpu.queue, &upload, 1, nil, 0) == .SUCCESS, "Upload skybox texture failed")
+	view = create_gpu_texture_view(texture, .TEXTURE_CUBE if len(layers) == 6 else .TEXTURE, .RGBA8_SRGB)
+	return
+}
+
+/*
+	draw_pending_skybox on NRI: one triangle the vertex shader makes from the vertex index, depth off, no culling. The
+	block goes at b0, the root slot camera_start's FRAME block was in: the next item binds its own blocks again, so
+	nothing of the camera's is lost
+*/
+@(private = "file")
+draw_gpu_skybox :: proc(sky:Skybox, constants:^Skybox_Constants) {
+	gpu := &mbi.gpu
+	if !gpu.recording.active do return
+	command_buffer := gpu.recording.command_buffer
+	state := &mbi.skybox
+	set_render_state(.DISABLED, .NONE, .NONE)
+	pass := &gpu.draw.pass
+	key := Gpu_Pipeline_Key{
+		program = &state.gpu_cubemap if sky.kind == .CUBEMAP else &state.gpu_panorama,
+		depth = .DISABLED,
+		blend = .NONE,
+		cull = .NONE,
+		color_format = pass.color_format,
+		depth_format = pass.depth_format,
+		samples = pass.samples,
+	}
+	made := get_gpu_pipeline(key)
+	if made != gpu.draw.bound_pipeline {
+		gpu.core.CmdSetPipeline(command_buffer, made)
+		gpu.draw.bound_pipeline = made
+	}
+	binding := write_gpu_constants(constants, size_of(Skybox_Constants))
+	gpu.core.CmdSetRootDescriptor(command_buffer, &{rootDescriptorIndex = u32(Block_Kind.FRAME), descriptor = binding.view, offset = binding.offset, bindPoint = .GRAPHICS})
+	pool := get_gpu_texture_set(sky.gpu_view, 0, get_gpu_shadow_view())
+	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 0, descriptorSet = gpu.draw.texture_set, bindPoint = .GRAPHICS})
+	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = pool.sky_sampler_set, bindPoint = .GRAPHICS})
+	gpu.core.CmdDraw(command_buffer, &{vertexNum = 3, instanceNum = 1})
 }

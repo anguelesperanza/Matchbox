@@ -268,8 +268,7 @@ able only to clear until N4, against "each phase leaves the PC drawing". So NRI 
   - `gpu_draw_windows_test.odin` makes a pipeline for each built-in and each optional shader on D3D12/WARP with validation.
     It found a double destroy of pipelines at shutdown, now fixed.
   - model-check with `-debug` (validation on) survives resizes, minimise and restore with nothing logged.
-- **Not yet, on NRI:** render targets and internal resolution, the skybox and shadows (all N5). Shadows log a warning once
-  and draw unshadowed; the rest stop with a message.
+- **Not yet, on NRI:** render targets and internal resolution, the skybox and shadows (all N5, now done).
 
 ### N5: passes
 
@@ -278,6 +277,31 @@ able only to clear until N4, against "each phase leaves the PC drawing". So NRI 
 - The shadow map (depth target, its pass, the comparison sampler), the skybox (cubemap and panorama), window MSAA through the frame target.
 - Done when: `render-target-check`, `msaa-check`, `skybox-check`, `fog-check`, `level-check`, `clip-check`, `ui-check` and the lit and
   skinned models match (`clip-check` and `ui-check` moved here from N4: they draw into render targets).
+
+**N5 done (2026-12-07).** What was built:
+- `gpu_target_windows.odin`: what is drawn into is a `Gpu_Pass` (the frame target, a render target or the shadow map), and
+  switching ends one and begins the next. Pipelines take their formats and sample count from the pass. A texture keeps one
+  layout between passes (a target's colour and the shadow map rest as SHADER_RESOURCE), so no barrier needs a record of
+  what happened before.
+- Render targets with MSAA and resolve, `read_render_target_pixels` (it splits the frame as `read_window_pixels` does,
+  or lends the next frame's command buffer between frames), internal resolution, `clear_background` into a target.
+- The shadow map: a depth-only pass with the unlit shader's vertex stage, D32 sampled through a comparison sampler,
+  which sits at s7 in every sampler set.
+- The skybox, from `skybox.pc`'s bytecode, its fragment entry picked by name; its sampler is a third sampler set.
+
+**Checked**, against the N0 references on D3D12:
+- msaa-check prints exactly the reference's numbers. fog-check, level-check, colour-check and line-check are within
+  2 levels.
+- render-target-check passes all 14 of its checks; it differs only in its timings and a moving marker. clip-check
+  differs only in the title bar, ui-check only where the mouse is, skybox-check only at the screen copy's edges, and
+  model-check and text-check where they animate.
+- No example shows a shadow at capture time, so a still scene (a sun casting from two cubes onto a floor) was
+  captured on the D3D11 build and on NRI's D3D12, Vulkan and D3D11. The drawn area is byte-identical on all three.
+- The shadow scene, render-target-check and skybox-check run with `-debug` (validation on) without an abort.
+- PrintWindow hangs on some windows (skybox-check, the shadow scene) on both D3D11 and NRI. Those were copied from the
+  screen instead.
+- **Not seen:** a skinned model, since animation-check needs `test_arm.glb` and no checkout has it. The skinned shaders do
+  make pipelines in `gpu_draw_windows_test.odin`.
 
 ### N6: tests
 

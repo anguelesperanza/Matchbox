@@ -169,6 +169,11 @@ Backend_Render_Target :: struct {
 	msaa_texture:^d3d11.ITexture2D, // nil unless the target is multisampled; resolved into `texture` by unbind_render_target
 	depth_texture:^d3d11.ITexture2D,
 	depth_view:^d3d11.IDepthStencilView,
+	// The NRI path's (gpu_target_windows.odin); the colour is `texture.gpu_texture`
+	gpu_msaa:^nri.Texture, // drawn into when multisampled, then resolved into the colour
+	gpu_depth:^nri.Texture,
+	gpu_color_view:^nri.Descriptor, // the attachment view of what is drawn into
+	gpu_depth_view:^nri.Descriptor,
 }
 
 /*What only a PC texture has: the D3D11 objects. Embedded in Texture with `using`*/

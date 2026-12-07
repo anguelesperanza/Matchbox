@@ -176,8 +176,10 @@ Each phase ends with the PC check list from CLAUDE.md passing, and leaves the PC
 **Done 2026-12-07, with one change of approach.** Removing the D3D11 fields here, as written above, would have left the PC
 able only to clear until N4, against "each phase leaves the PC drawing". So NRI is built beside D3D11 instead:
 - **The switch.** `-define:MATCHBOX_NRI=true` builds the NRI path. Without it the PC is D3D11, exactly as before.
-  `-define:MATCHBOX_GRAPHICS_API=d3d12|d3d11|vulkan` forces one API; it stands in for decision 1's public setting until that is
-  agreed. Both are in `target.odin`, and both go in N7, with the D3D11 code.
+  `-define:MATCHBOX_GRAPHICS_API=d3d12|d3d11|vulkan` forced one API, standing in for decision 1's public setting. It was
+  replaced on 2026-12-07 by `set_graphics_api(.D3D12 | .D3D11 | .VULKAN)`, called before `init` (`graphics_api.odin`): the
+  user's call, so a game can force any API NRI has on Windows. Left alone, D3D12, falling back to D3D11; a forced API that
+  will not start stops `init` instead of falling back. `MATCHBOX_NRI` is in `target.odin` and goes in N7, with the D3D11 code.
 - **The code.**
   - `gpu_windows.odin` has the device (D3D12, then D3D11, never WARP), the swapchain, two frames in flight and the frame
     target from decision 5: `RGBA8_SRGB` plus `D32_SFLOAT`, multisampled when `set_window_samples` asks, and resolved at the

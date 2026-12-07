@@ -59,6 +59,7 @@ Matchbox_Info :: struct {
 	thumbstick_settings:Thumbstick_Settings, // read by the 3DS's poll_events (thumbstick.odin)
 	mouse_motion:Mouse_Motion, // pointer drag between frames, sampled by poll_events (camera_input.odin)
 	clock:Clock, // frame timing, sampled by poll_events (clock.odin)
+	graphics_api:Maybe(Graphics_Api), // what set_graphics_api forced; nil for the default, D3D12 then D3D11 (graphics_api.odin)
 
 	using backend:Backend_State, // so PC code that wrote `mbi.device` still does
 }

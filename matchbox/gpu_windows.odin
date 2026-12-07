@@ -112,26 +112,20 @@ Gpu_Settings :: struct {
 
 /*
 	Makes the device, its queue and everything a frame needs, then the swapchain on `mbi.window`. Tries D3D12, then D3D11
-	(decision 1), or only the API named by -define:MATCHBOX_GRAPHICS_API, and logs which it got
+	(decision 1), or only the API set_graphics_api forced, and logs which it got
 */
 @(private)
 create_gpu :: proc() {
 	gpu := &mbi.gpu
 	gpu.callback_context = context
 
-	order := [2]nri.GraphicsAPIEnum{.D3D12, .D3D11}
-	count := 2
-	switch GRAPHICS_API {
-	case "": // the automatic order
-	case "d3d12": order[0], count = .D3D12, 1
-	case "d3d11": order[0], count = .D3D11, 1
-	case "vulkan": order[0], count = .VK, 1
-	case: panic("MATCHBOX_GRAPHICS_API is d3d12, d3d11 or vulkan")
+	if forced, is_forced := mbi.graphics_api.?; is_forced {
+		apis := [Graphics_Api]nri.GraphicsAPIEnum{.D3D12 = .D3D12, .D3D11 = .D3D11, .VULKAN = .VK}
+		ensure(create_gpu_device(apis[forced]), "The graphics API set_graphics_api asked for would not start; the warning before this says why")
+	} else {
+		if !create_gpu_device(.D3D12) do create_gpu_device(.D3D11)
+		ensure(gpu.device != nil, "No graphics API would start: tried D3D12, then D3D11")
 	}
-	for api in order[:count] {
-		if create_gpu_device(api) do break
-	}
-	ensure(gpu.device != nil, "No graphics API would start: tried D3D12, then D3D11 (or the one MATCHBOX_GRAPHICS_API names)")
 	create_gpu_queue_and_frames()
 
 	mbi.window_samples = 1

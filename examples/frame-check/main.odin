@@ -7,7 +7,7 @@ package frame_check
 
 		odin run examples/frame-check -debug                          D3D11, as the PC is today
 		odin run examples/frame-check -debug -define:MATCHBOX_NRI=true   NRI: D3D12, falling back to D3D11
-		... -define:MATCHBOX_NRI=true -define:MATCHBOX_GRAPHICS_API=vulkan (or d3d11, d3d12)
+		... -define:MATCHBOX_NRI=true -- vulkan                         forces one API (or d3d11, d3d12): set_graphics_api
 
 	The first three seconds are a fixed colour, sRGB {0.2, 0.4, 0.6}, so a capture can check the bytes (51, 102, 153 on every
 	backend); then it cycles, so a frozen picture shows presenting stopped. 1, 2, 4 and 8 ask for that many window
@@ -18,11 +18,20 @@ package frame_check
 import "core:fmt"
 import "core:log"
 import "core:math"
+import "core:os"
 
 import mb "../../matchbox"
 
 main :: proc() {
 	context.logger = log.create_console_logger(.Info)
+	if len(os.args) > 1 {
+		switch os.args[1] {
+		case "d3d12": mb.set_graphics_api(.D3D12)
+		case "d3d11": mb.set_graphics_api(.D3D11)
+		case "vulkan": mb.set_graphics_api(.VULKAN)
+		case: fmt.panicf("unknown API %q: d3d12, d3d11 or vulkan", os.args[1])
+		}
+	}
 	mb.init("frame check", 640, 400)
 
 	time: f32 = 0

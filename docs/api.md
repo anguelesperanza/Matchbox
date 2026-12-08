@@ -321,6 +321,7 @@ resize_render_target :: proc(target:^Render_Target, width, height:i32) -> (resiz
 
 // Lights beyond sun, point and spot; shadows from any number of lights; ambient volumes and ambient occlusion
 // Light.source_radius softens a light's shadows: a bulb's radius, or a sun's angle in degrees (0.27 for the real one)
+// Lighting_Settings.dither breaks the bands in slow dark gradients into a grain too fine to see
 // (PC only in effect: the handhelds draw an area light as a point light, and no shadows, volumes or occlusion)
 create_area_rect_light :: proc(position, direction, right:[3]f32, width, height:f32, color:[4]f32 = WHITE) -> Light
 create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]f32 = WHITE) -> Light

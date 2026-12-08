@@ -66,6 +66,7 @@ cbuffer mbs_lights_block : register(b3) {
     float4 lights_eye_to_clip_y;
     float4 lights_eye_to_clip_w;
     float4 lights_occlusion_params;
+    float4 lights_dither_params;
     float4 lights_volume_min[16];
     float4 lights_volume_max[16];
     float4 lights_volume_color[16];
@@ -122,7 +123,19 @@ float4 mbs_light_finish(float4 color, float3 view) {
     float3 rgb = color.rgb * lights_fog_range.z;
     rgb = mbs_tonemap(rgb, lights_fog_range.w);
     float fog = saturate((length(view) - lights_fog_range.x) * lights_fog_range.y) * lights_fog_color.w;
-    return float4(lerp(rgb, lights_fog_color.rgb, fog), color.a);
+    rgb = lerp(rgb, lights_fog_color.rgb, fog);
+    if (lights_dither_params.x > 0.5) {
+        // The screen stores sRGB in 8 bits, so the nudge is up to half a step either way of that, made in sRGB and taken back to linear
+        // light: the same nudge made in linear light would be several steps in the darks, where banding shows, and nothing in the lights.
+        // The point's eye-space position stands in for the pixel, which this function is not given: each pixel's differs, so its hash does
+        float noise = frac(sin(dot(view, float3(12.9898, 78.233, 37.719)) * 1000.0) * 43758.5453) - 0.5;
+        float3 encoded = saturate(rgb);
+        encoded = lerp(1.055 * pow(encoded, 1.0 / 2.4) - 0.055, encoded * 12.92, step(encoded, 0.0031308));
+        encoded = saturate(encoded + noise / 255.0);
+        float3 decoded = lerp(pow((encoded + 0.055) / 1.055, 2.4), encoded / 12.92, step(encoded, 0.04045));
+        rgb = lerp(decoded, rgb, step(1.0, rgb)); // above 1 the screen clamps anyway, and a tonemap off leaves sums there
+    }
+    return float4(rgb, color.a);
 }
 
 Texture2D<float> mbs_shadow_map : register(t7 MBS_TEXTURE_SPACE);

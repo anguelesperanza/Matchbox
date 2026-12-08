@@ -210,6 +210,12 @@ Lighting_Settings :: struct {
 	shadow:Shadow_Settings,
 	ambient_occlusion:Ambient_Occlusion_Settings, // PC only: the handhelds draw without it and warn once
 	mode:Lighting_Mode, // for every part whose material doesn't choose (Material.lighting)
+	/*
+		PC only: a lit pixel is nudged by under one of the screen's 256 steps, differently from its neighbours, before it is written. A slow
+		dark gradient, a wall falling away from a lamp, otherwise rounds to flat bands a step apart that the eye picks out as rings; nudged,
+		each band's edge breaks into a grain too fine to see. Lit models only, as the rest of these
+	*/
+	dither:bool,
 }
 
 // What set_lights and set_lighting keep, held in mbi.lighting.
@@ -267,6 +273,7 @@ Lights_Block :: struct {
 	eye_to_clip_y:Pc_Row,
 	eye_to_clip_w:Pc_Row,
 	occlusion_parameters:Pc_Row, // x 1 when the map was drawn, y and z its size in pixels
+	dither_parameters:Pc_Row, // x 1 when Lighting_Settings.dither is on
 	volume_minimum:[MAX_AMBIENT_VOLUMES]Pc_Row,
 	volume_maximum:[MAX_AMBIENT_VOLUMES]Pc_Row,
 	volume_color:[MAX_AMBIENT_VOLUMES]Pc_Row,
@@ -791,6 +798,7 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 		block.eye_to_world_y = {eye_to_world[1, 0], eye_to_world[1, 1], eye_to_world[1, 2], eye_to_world[1, 3]}
 		block.eye_to_world_z = {eye_to_world[2, 0], eye_to_world[2, 1], eye_to_world[2, 2], eye_to_world[2, 3]}
 		block.volume_parameters = {f32(lighting.volume_count), 0, 0, 0}
+		block.dither_parameters = {1 if settings.dither else 0, 0, 0, 0}
 		for index in 0 ..< lighting.volume_count {
 			volume := lighting.volumes[index]
 			block.volume_minimum[index] = {volume.minimum.x, volume.minimum.y, volume.minimum.z, 0}

@@ -97,6 +97,7 @@ LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color",
 	  - lights_eye_to_clip_x, _y, _w: the camera's projection's rows, taking an eye-space point to clip space, which finds
 	    the pixel a point is drawn at in the ambient occlusion map
 	  - lights_occlusion_params: x 1 when this camera drew an ambient occlusion map, y and z its size in pixels
+	  - lights_dither_params: x 1 when the finish nudges each pixel by under a step of the screen, against banding
 	  - lights_volume_min / _max: an ambient volume's box, world space; lights_volume_color its colour, linear, added to
 	    the ambient of a lit point inside it (Ambient_Volume in light.odin)
 	  - lights_shadow_light: per light slot, x its first tile in the shadow atlas (-1 for no shadow), y how many it has:
@@ -106,7 +107,7 @@ LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color",
 	    planes in xy, the rate its penumbra grows at in z (0 for a hard shadow), w 1 for perspective, 0 for a sun's box
 */
 @(rodata)
-LIGHT_PC_ROW_NAMES := [?]string{"lights_eye_to_world_x", "lights_eye_to_world_y", "lights_eye_to_world_z", "lights_volume_params", "lights_eye_to_clip_x", "lights_eye_to_clip_y", "lights_eye_to_clip_w", "lights_occlusion_params"}
+LIGHT_PC_ROW_NAMES := [?]string{"lights_eye_to_world_x", "lights_eye_to_world_y", "lights_eye_to_world_z", "lights_volume_params", "lights_eye_to_clip_x", "lights_eye_to_clip_y", "lights_eye_to_clip_w", "lights_occlusion_params", "lights_dither_params"}
 
 // How many ambient volumes PC's block has room for: the engine's MAX_AMBIENT_VOLUMES must say the same
 MAX_AMBIENT_VOLUMES :: 16
@@ -445,7 +446,19 @@ float4 mbs_light_finish(float4 color, float3 view) {
     float3 rgb = color.rgb * lights_fog_range.z;
     rgb = mbs_tonemap(rgb, lights_fog_range.w);
     float fog = saturate((length(view) - lights_fog_range.x) * lights_fog_range.y) * lights_fog_color.w;
-    return float4(lerp(rgb, lights_fog_color.rgb, fog), color.a);
+    rgb = lerp(rgb, lights_fog_color.rgb, fog);
+    if (lights_dither_params.x > 0.5) {
+        // The screen stores sRGB in 8 bits, so the nudge is up to half a step either way of that, made in sRGB and taken back to linear
+        // light: the same nudge made in linear light would be several steps in the darks, where banding shows, and nothing in the lights.
+        // The point's eye-space position stands in for the pixel, which this function is not given: each pixel's differs, so its hash does
+        float noise = frac(sin(dot(view, float3(12.9898, 78.233, 37.719)) * 1000.0) * 43758.5453) - 0.5;
+        float3 encoded = saturate(rgb);
+        encoded = lerp(1.055 * pow(encoded, 1.0 / 2.4) - 0.055, encoded * 12.92, step(encoded, 0.0031308));
+        encoded = saturate(encoded + noise / 255.0);
+        float3 decoded = lerp(pow((encoded + 0.055) / 1.055, 2.4), encoded / 12.92, step(encoded, 0.04045));
+        rgb = lerp(decoded, rgb, step(1.0, rgb)); // above 1 the screen clamps anyway, and a tonemap off leaves sums there
+    }
+    return float4(rgb, color.a);
 }
 `)
 }

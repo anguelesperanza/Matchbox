@@ -232,6 +232,7 @@ check_engine_blocks :: proc(reflection:^Shader_Reflection) -> string {
 			case "eye_to_clip_y": expected = int(offset_of(Lights_Block, eye_to_clip_y))
 			case "eye_to_clip_w": expected = int(offset_of(Lights_Block, eye_to_clip_w))
 			case "occlusion_params": expected = int(offset_of(Lights_Block, occlusion_parameters))
+			case "dither_params": expected = int(offset_of(Lights_Block, dither_parameters))
 			case "volume_min": expected = int(offset_of(Lights_Block, volume_minimum))
 			case "volume_max": expected = int(offset_of(Lights_Block, volume_maximum))
 			case "volume_color": expected = int(offset_of(Lights_Block, volume_color))

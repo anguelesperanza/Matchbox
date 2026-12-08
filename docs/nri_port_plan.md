@@ -1,6 +1,6 @@
 # PC backend: D3D11 to NRI (plan)
 
-Written 2026-12-07. Status: **all seven decisions made 2026-12-07. Ready to start at N0.**
+Written 2026-12-07. Status: **N0–N7 done 2026-12-07.** What is left, and how to pick it up: `docs/nri_remaining_work.md`.
 
 Rollback point: the tag `d3d11-backend` and the branch `d3d11-backend-snapshot` (both commit `38b9ddf`) are `full-rewrite` with the
 D3D11 backend complete, before any port work. `git checkout d3d11-backend -- matchbox/` brings the old files back into a working tree.

@@ -53,7 +53,7 @@ Gpu_State :: struct {
 	recording: Gpu_Recording, // the frame between render_start and render_end; zero while none is
 	retired: [dynamic]Gpu_Retired_Object, // destroyed by the game, waiting for the GPU to finish with them
 	samplers: [Filter_Mode][Wrap_Mode]^nri.Descriptor,
-	shadow_sampler: ^nri.Descriptor, // a comparison sampler, at s7 in every sampler set
+	shadow_sampler: ^nri.Descriptor, // a comparison sampler, at s7 in every sampler set; the lit shaders read the map with Load now, so unused
 	sky_sampler: ^nri.Descriptor,
 	mipmap_program: Render_Pipeline, // draws a render target's mipmaps (gpu_target_windows.odin); made by the first target that has them
 	white_texture: Texture, // the 1x1 white a draw with no texture samples

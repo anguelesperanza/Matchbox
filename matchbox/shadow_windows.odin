@@ -10,8 +10,9 @@ import nri "nri"
 /*
 	PC's shadow atlas: the depth of everything queued under set_shadow_casting(true), seen from each light that casts (Light.casts_shadow),
 	each light in its own tiles of the one texture (Shadow_Plan in light.odin).
-	The lit shaders look it up per pixel at t7 / s7 (mbsc's mbs_light_shadow), through mbi.gpu.shadow_sampler, a comparison sampler: it
-	answers "is this point nearer than the map", and bilinearly blends four such answers. A depth-only pass at the top of camera_end draws
+	The lit shaders read it per pixel at t7 (mbsc's mbs_light_shadow) texel by texel, comparing each with where the surface itself is at
+	that texel, which a comparison sampler cannot: it compares four texels with one value. mbi.gpu.shadow_sampler, one, is still bound
+	at s7 in every sampler set, as the sets' layout has it, but nothing reads it now. A depth-only pass at the top of camera_end draws
 	it, with the unlit mesh pipeline's vertex shader and no pixel shader, so the map needed no shader of its own.
 */
 Shadow_Map :: struct {

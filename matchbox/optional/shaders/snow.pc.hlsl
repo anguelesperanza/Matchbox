@@ -139,7 +139,7 @@ float4 mbs_light_finish(float4 color, float3 view) {
 }
 
 Texture2D<float> mbs_shadow_map : register(t7 MBS_TEXTURE_SPACE);
-SamplerComparisonState mbs_shadow_sampler : register(s7 MBS_SAMPLER_SPACE);
+SamplerComparisonState mbs_shadow_sampler : register(s7 MBS_SAMPLER_SPACE); // bound, unread: mbs_shadow_lookup says why
 
 // A tile's depth back to a distance from the light: a perspective tile's is 1/z-shaped between its planes, a sun's box straight
 float mbs_shadow_distance(float4 depth, float z) {
@@ -164,28 +164,84 @@ static const float2 MBS_SHADOW_DISK[16] = {
     float2(-0.2419, 0.9971), float2(-0.8141, 0.9144), float2(0.1998, 0.7864), float2(0.1438, -0.1410)
 };
 
-float mbs_light_shadow_tile(int t, float4 p) {
+// Where a point lands in tile t: its uv in the tile, and its distance from the light
+float3 mbs_shadow_place(int t, float4 depth, float3 q) {
+    float4 p = float4(q, 1.0);
     float4 clip = float4(dot(lights_tile_x[t], p), dot(lights_tile_y[t], p), dot(lights_tile_z[t], p), dot(lights_tile_w[t], p));
-    if (clip.w <= 1e-6) return 1.0;
-    float3 ndc = clip.xyz / clip.w;
-    float2 local = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0 || ndc.z > 1.0 || ndc.z < 0.0) return 1.0;
+    float3 ndc = clip.xyz / max(clip.w, 1e-6);
+    return float3(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, mbs_shadow_distance(depth, ndc.z));
+}
+
+/*
+	A sample, offset from the point in the tile's uv is compared with where the point's own surface is there, not with the point: the map
+	holds that surface too, and wherever the light skims it, it falls away from the light across the map faster than any one bias covers,
+	so the far side of a sample's reach striped the surface with its own shadow. The slope is how fast the surface's distance changes per
+	uv, the slack the bias
+*/
+float mbs_shadow_compare(float4 depth, float receiver, float2 slope, float slack, float2 offset) {
+    return mbs_shadow_depth(depth, receiver + dot(slope, offset) - slack);
+}
+
+/*
+	One lookup at a point in the atlas, the four texels around it each compared with where the point's own surface is at that texel's middle,
+	then blended as a bilinear filter would. A comparison sampler compares all four with one value, so the slack would need half a texel
+	of the slope as well, and where the light skims a floor that is more than the gap between the floor and a wall standing on it
+*/
+float mbs_shadow_lookup(float2 at, float2 centre, float4 rect, float4 depth, float receiver, float2 slope, float slack) {
+    float resolution = 1.0 / lights_shadow_params.y;
+    float2 f = at * resolution - 0.5;
+    float2 first = floor(f);
+    float2 w = f - first;
+    float4 lit;
+    [unroll] for (int k = 0; k < 4; k++) {
+        float2 texel = first + float2(k & 1, k >> 1);
+        float2 middle = (texel + 0.5) * lights_shadow_params.y;
+        float stored = mbs_shadow_map.Load(int3(int2(texel), 0));
+        lit[k] = mbs_shadow_compare(depth, receiver, slope, slack, (middle - centre) / rect.zw) <= stored ? 1.0 : 0.0;
+    }
+    return lerp(lerp(lit.x, lit.y, w.x), lerp(lit.z, lit.w, w.x), w.y);
+}
+
+float mbs_light_shadow_tile(int t, float3 position, float3 n) {
+    float4 depth = lights_tile_depth[t];
+    float3 here = mbs_shadow_place(t, depth, position);
+    float4 clip_w = float4(position, 1.0);
+    if (dot(lights_tile_w[t], clip_w) <= 1e-6) return 1.0;
+    float2 local = here.xy;
+    float receiver = here.z;
+    float z = mbs_shadow_depth(depth, receiver);
+    if (local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0 || z > 1.0 || z < 0.0) return 1.0;
     float4 rect = lights_tile_rect[t];
     float2 margin = lights_shadow_params.yy * 1.5;
     float2 low = rect.xy + margin;
     float2 high = rect.xy + rect.zw - margin;
-    float2 uv = clamp(rect.xy + local * rect.zw, low, high);
-    float4 depth = lights_tile_depth[t];
-    // The bias is taken off the point's distance from the light, not its depth: a perspective tile's depth is 1/z-shaped, so a fixed
-    // step of it was 0.16 m at 2 m from a bulb and 0.64 m at 4 m, and a point that far behind a 0.2 m wall was lit through it. As a
-    // share of the depth range it is what it always was for a sun, whose box's depth is straight
-    float receiver = mbs_shadow_distance(depth, ndc.z);
-    float compare = mbs_shadow_depth(depth, receiver - lights_shadow_params.z * (depth.y - depth.x));
+    float2 centre = rect.xy + local * rect.zw;
+    float2 uv = clamp(centre, low, high);
+    float texel = lights_shadow_params.y / rect.z; // one texel, in the tile's uv
+
+    // The surface's slope in the tile, from where two points a centimetre along it land; none for a surface edge on to the light,
+    // which it barely lights, and none past fifty times the distance per uv (a surface 88 degrees off the light), where it would only
+    // lift the whole of a shadow off a floor seen that low
+    float3 normal = normalize(n);
+    float3 side = abs(normal.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+    float3 along = normalize(cross(normal, side)) * 0.01;
+    float3 across = cross(normal, along);
+    float3 a = mbs_shadow_place(t, depth, position + along) - here;
+    float3 b = mbs_shadow_place(t, depth, position + across) - here;
+    float determinant = a.x * b.y - b.x * a.y;
+    float2 slope = abs(determinant) > 1e-14 ? float2(a.z * b.y - b.z * a.y, b.z * a.x - a.z * b.x) / determinant : float2(0.0, 0.0);
+    float steepest = 50.0 * (depth.w > 0.5 ? receiver : depth.y);
+    if (dot(slope, slope) > steepest * steepest) slope = float2(0.0, 0.0);
+    // The bias is a distance from the light, not a step of depth: a perspective tile's depth is 1/z-shaped, so a fixed step of it was
+    // 0.16 m at 2 m from a bulb and 0.64 m at 4 m, and a point that far behind a 0.2 m wall was lit through it. As a share of the depth
+    // range it is what it always was for a sun, whose box's depth is straight
+    float slack = lights_shadow_params.z * (depth.y - depth.x);
+
     if (depth.z <= 0.0) {
         float lit = 0.0;
         for (int dy = -1; dy <= 1; dy++) {
             for (int dx = -1; dx <= 1; dx++) {
-                lit += mbs_shadow_map.SampleCmpLevelZero(mbs_shadow_sampler, uv + float2(dx, dy) * lights_shadow_params.y, compare);
+                lit += mbs_shadow_lookup(uv + float2(dx, dy) * lights_shadow_params.y, centre, rect, depth, receiver, slope, slack);
             }
         }
         return lit / 9.0;
@@ -194,19 +250,20 @@ float mbs_light_shadow_tile(int t, float4 p) {
     // Soft: find how far off what blocks the light is, then blur over as wide a disk as a light that size would cast past it. The
     // search looks where a blocker could hide part of the light, which is widest for one right by the light; both are held to a
     // twentieth of the tile, so a far wall's shadow stays a shadow rather than a smear, and to a texel and a half at least
-    float texel = lights_shadow_params.y / rect.z; // one texel, in the tile's uv
     float search = clamp(mbs_shadow_spread(depth, receiver, depth.x + 1e-3 * (depth.y - depth.x)), texel * 1.5, 0.05);
     // The disk is turned by a hash of the point, so neighbouring pixels sample different spots and the steps between texels become noise
-    float turn = frac(sin(dot(p.xyz, float3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2831853;
+    float turn = frac(sin(dot(position, float3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2831853;
     float2x2 rotation = float2x2(cos(turn), -sin(turn), sin(turn), cos(turn));
     float resolution = 1.0 / lights_shadow_params.y;
     float blockers = 0.0;
     float found = 0.0;
     for (int i = 0; i < 16; i++) {
         float2 at = clamp(uv + mul(rotation, MBS_SHADOW_DISK[i]) * search * rect.zw, low, high);
-        float z = mbs_shadow_map.Load(int3(int2(at * resolution), 0));
-        if (z < compare) {
-            blockers += mbs_shadow_distance(depth, z);
+        int2 texel_at = int2(at * resolution);
+        float stored = mbs_shadow_map.Load(int3(texel_at, 0));
+        float2 middle = (float2(texel_at) + 0.5) * lights_shadow_params.y;
+        if (stored < mbs_shadow_compare(depth, receiver, slope, slack, (middle - centre) / rect.zw)) {
+            blockers += mbs_shadow_distance(depth, stored);
             found += 1.0;
         }
     }
@@ -215,7 +272,7 @@ float mbs_light_shadow_tile(int t, float4 p) {
     float lit = 0.0;
     for (int j = 0; j < 16; j++) {
         float2 at = clamp(uv + mul(rotation, MBS_SHADOW_DISK[j]) * spread * rect.zw, low, high);
-        lit += mbs_shadow_map.SampleCmpLevelZero(mbs_shadow_sampler, at, compare);
+        lit += mbs_shadow_lookup(at, centre, rect, depth, receiver, slope, slack);
     }
     return lit / 16.0;
 }
@@ -232,7 +289,7 @@ float mbs_light_shadow(int i, float3 position, float3 n) {
         int face = (a.x >= a.y && a.x >= a.z) ? (w.x >= 0.0 ? 0 : 1) : ((a.y >= a.z) ? (w.y >= 0.0 ? 2 : 3) : (w.z >= 0.0 ? 4 : 5));
         tile += face;
     }
-    return mbs_light_shadow_tile(tile, float4(position + n * lights_shadow_params.w, 1.0));
+    return mbs_light_shadow_tile(tile, position + n * lights_shadow_params.w, n);
 }
 
 float3 mbs_light_volume(float3 position, float3 n) {

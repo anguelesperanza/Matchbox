@@ -10,6 +10,7 @@ package matchbox
 import "core:log"
 import "core:math"
 import "core:math/linalg"
+import "core:slice"
 import "core:sync"
 import "core:testing"
 
@@ -85,6 +86,7 @@ the_shadow_atlas_draws_on_every_api :: proc(t:^testing.T) {
 		check_wide_spot_shadow(t, &scene, entry.name)
 		check_soft_shadow_edge(t, &scene, entry.name)
 		check_thin_wall(t, &scene, entry.name)
+		check_no_self_shadow(t, entry.name)
 
 		destroy_mesh(scene.caster)
 		destroy_mesh(scene.floor)
@@ -287,5 +289,56 @@ check_thin_wall :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
 			middle[index] = read_render_target_pixels(scene.target, context.temp_allocator)[(4 * 8 + 4) * 4]
 		}
 		testing.expectf(t, middle[0] <= 3 && middle[1] > 20, "%v: behind a 0.2 m wall from a bulb of radius %v the floor was %v, %v without the wall's shadow", name, radius, middle[0], middle[1])
+	}
+}
+
+/*
+	A floor that casts, under a bulb low off to the side and then a sun low in the sky, so the light skims it: with nothing else in the
+	scene it must look the same shadowed or not. The floor is its own entry in the map, and a point on it lands a little behind that entry
+	wherever the light skims, by more the farther a soft shadow's samples reach; a bias too small for that stripes the floor with its own
+	shadow, which is what dag's floor showed. Hard and soft
+*/
+@(private = "file")
+check_no_self_shadow :: proc(t:^testing.T, name:string) {
+	SIDE :: 64
+	target := create_render_target({width = SIDE, height = SIDE})
+	defer destroy_render_target(&target)
+	vertices, indices := create_plane_geometry(40, context.temp_allocator)
+	floor := create_lit_mesh(vertices, indices)
+	defer destroy_mesh(floor)
+
+	draw :: proc(target:^Render_Target, floor:Mesh, light:Light) -> []u8 {
+		set_lights({light})
+		render_target_start(target, [4]f32{0, 0, 0, 1})
+		camera_start(create_camera_3d({0, 3, 0.001}, {0, 0, 0}, 50))
+		set_shadow_casting(true)
+		render_mesh(floor)
+		set_shadow_casting(false)
+		camera_end()
+		render_target_end()
+		return slice.clone(read_render_target_pixels(target^, context.temp_allocator))
+	}
+
+	set_lighting({enabled = true, shadow = {resolution = 1024, radius = 12}})
+	bulb := create_point_light({-4, 0.6, 0})
+	sun := create_directional_light({1, -0.25, 0.3})
+	for light, which in ([2]Light{bulb, sun}) {
+		for radius in ([2]f32{0, 0.3 if which == 1 else 0.1}) {
+			lit := light
+			lit.specular = {}
+			lit.source_radius = radius
+			lit.casts_shadow = false
+			plain := draw(&target, floor, lit)
+			defer delete(plain)
+			lit.casts_shadow = true
+			shadowed := draw(&target, floor, lit)
+			defer delete(shadowed)
+			worst, worst_at := 0, 0
+			for index in 0 ..< SIDE * SIDE {
+				difference := int(plain[index * 4]) - int(shadowed[index * 4])
+				if difference > worst do worst, worst_at = difference, index
+			}
+			testing.expectf(t, worst <= 2, "%v: a floor under a skimming %v of size %v shadowed itself by %d at (%d, %d), %d lit", name, light.kind, radius, worst, worst_at % SIDE, worst_at / SIDE, plain[worst_at * 4])
+		}
 	}
 }

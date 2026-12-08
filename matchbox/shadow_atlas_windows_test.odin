@@ -82,6 +82,7 @@ the_shadow_atlas_draws_on_every_api :: proc(t:^testing.T) {
 		check_two_casting_lights(t, &scene, entry.name)
 		check_skip_groups(t, &scene, entry.name)
 		check_area_light_shadow(t, &scene, entry.name)
+		check_wide_spot_shadow(t, &scene, entry.name)
 
 		destroy_mesh(scene.caster)
 		destroy_mesh(scene.floor)
@@ -182,4 +183,18 @@ check_area_light_shadow :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
 	shadowed := draw_middle(scene, flat, {true})
 	lit := draw_middle(scene, flat, {false})
 	testing.expectf(t, shadowed <= 3 && lit > 40, "%v: under a window light the middle was %v shadowed and %v lit", name, shadowed, lit)
+}
+
+// A ceiling light's wide cone up on the left, shining down past a caster to the floor's middle: shadowed through its cube's -Y face
+@(private = "file")
+check_wide_spot_shadow :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
+	set_lighting({enabled = true, shadow = {resolution = 512, radius = 12}})
+	ceiling := create_spot_light({-2, 2.5, 0}, {0, -1, 0}, WHITE, 55, 88)
+	ceiling.specular = {}
+	ceiling.casts_shadow = true
+	set_lights({ceiling})
+	flat := []matrix[4, 4]f32{linalg.matrix4_translate_f32({-1, 1, 0})}
+	shadowed := draw_middle(scene, flat, {true})
+	lit := draw_middle(scene, flat, {false})
+	testing.expectf(t, shadowed <= 3 && lit > 20, "%v: under a wide spot the middle was %v shadowed and %v lit", name, shadowed, lit)
 }

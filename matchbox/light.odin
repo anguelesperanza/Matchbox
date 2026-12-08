@@ -87,7 +87,8 @@ Light :: struct {
 	area_size:[2]f32, // AREA_RECT: half the width and half the height; AREA_DISK: the radius in x
 	/*
 		PC only: this light throws shadows of what was queued under set_shadow_casting(true). Any number of lights can, sharing one shadow
-		atlas (Shadow_Settings): a sun or a spot takes a tile of it and a point light six, the faces of a cube around it. An area light is
+		atlas (Shadow_Settings): a sun or a spot takes a tile of it and a point light six, the faces of a cube around it. A spot wider than
+		45 degrees from its axis takes the six too, as one tile that wide would be coarse under it. An area light is
 		shadowed as a point light at its centre, six tiles, so its shadows are as sharp as a bulb's rather than softening with distance as a
 		real window's do. Past MAX_SHADOW_TILES the later lights in the list shine unshadowed, with one warning. The handhelds draw
 		unshadowed and warn once
@@ -446,7 +447,12 @@ when ODIN_OS == .Windows {
 			if light.casts_shadow == false do continue
 			needed := 0
 			switch light.kind {
-			case .DIRECTIONAL, .SPOT: needed = 1
+			case .DIRECTIONAL: needed = 1
+			// A spot wider than a cube face is shadowed through the cube, as a bulb: one perspective tile that wide spreads its texels thin,
+			// worst straight down its axis, where it shines most. A ceiling light's 88 degree cone (170 degrees across, the cap) put about 8 cm
+			// of floor in a texel 2.5 m below it, where a cube face puts under 1 cm, for six tiles rather than one. 45 degrees from the axis is
+			// where one tile is as wide as a face
+			case .SPOT: needed = 6 if light.outer_angle > 45 else 1
 			case .POINT, .AREA_RECT, .AREA_DISK: needed = 6
 			}
 			if plan.tile_count + needed > MAX_SHADOW_TILES {

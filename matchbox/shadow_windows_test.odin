@@ -127,3 +127,36 @@ an_area_light_casts_from_a_cube_of_tiles :: proc(t:^testing.T) {
 	centred := abs(below.x / below.w) < 1e-4 && abs(below.y / below.w) < 1e-4
 	testing.expectf(t, centred, "below the light: %v", below)
 }
+
+/*
+	A spot wider than 45 degrees from its axis takes a cube of tiles, a narrower one a single tile. Measured as texels a step of 10 cm takes
+	on the floor 2.5 m under a ceiling light with an 88 degree cone: through one 170 degree tile with the whole atlas it was about 7, through
+	the cube's downward face, a third of the atlas across, it is about 27
+*/
+@(test)
+a_wide_spot_casts_through_a_cube :: proc(t:^testing.T) {
+	lighting:Lighting_State
+	lighting.settings.shadow = {radius = 12}
+	ceiling := create_spot_light({0, 2.5, 0}, {0, -1, 0}, WHITE, 55, 88)
+	ceiling.casts_shadow = true
+	torch := create_spot_light({3, 2.5, 0}, {0, -1, 0}, WHITE, 20, 30)
+	torch.casts_shadow = true
+	lighting.lights[0] = ceiling
+	lighting.lights[1] = torch
+	lighting.light_count = 2
+	chosen, count := calculate_nearest_lights(lighting, linalg.MATRIX4F32_IDENTITY)
+	plan := calculate_shadow_plan(lighting, chosen, count)
+	testing.expect_value(t, plan.tile_count_of[0], 6)
+	testing.expect_value(t, plan.tile_count_of[1], 1)
+
+	block := calculate_lights_block(lighting, linalg.MATRIX4F32_IDENTITY)
+	texels :: proc(block:Lights_Block, tile:int, a, b:[3]f32) -> f32 {
+		clip_a, clip_b := lookup_tile(block, tile, a), lookup_tile(block, tile, b)
+		step := clip_a.xy / clip_a.w - clip_b.xy / clip_b.w
+		// clip space is 2 across a tile; the tile is its rectangle's width of a 4096 atlas
+		return linalg.length(step) * 0.5 * block.tile_rectangle[tile].z * 4096
+	}
+	// The -Y face is the fourth of the ceiling light's
+	sharp := texels(block, 3, {0, 0, 0}, {0.1, 0, 0})
+	testing.expectf(t, sharp > 20, "10 cm under the ceiling light is %v texels", sharp)
+}

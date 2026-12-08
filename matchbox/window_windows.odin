@@ -163,3 +163,126 @@ destroy_built_in_meshes :: proc() {
 	destroy_mesh(mbi.line_mesh)
 	destroy_mesh(mbi.sprite_mesh)
 }
+
+/*
+	Puts the window in `mode`. Leaving FULLSCREEN puts the drawing area back where and as big as it was before it. Call
+	after init. Fullscreen is a borderless window over the monitor, not Windows' exclusive mode: that would take code of its
+	own on each of NRI's three backends and makes alt-tab slow, and a window covering the monitor is shown just as directly
+*/
+set_window_mode :: proc(mode:Window_Mode) {
+	if mbi.window == nil || mode == mbi.window_mode do return
+	area := mbi.windowed_area if mbi.window_mode == .FULLSCREEN else get_window_area()
+	if mode == .FULLSCREEN {
+		mbi.windowed_area = area
+		area = get_window_monitor().rcMonitor
+	}
+	mbi.window_mode = mode
+	place_window(area)
+}
+
+get_window_mode :: proc() -> Window_Mode {
+	return mbi.window_mode
+}
+
+/*
+	Sets the drawing area's size in pixels, the size get_window_size reports, keeping its top left where it is. While
+	FULLSCREEN this is the size the window has when it leaves
+*/
+set_window_size :: proc(width:i32, height:i32) {
+	if mbi.window == nil do return
+	if mbi.window_mode == .FULLSCREEN {
+		mbi.windowed_area.right = mbi.windowed_area.left + width
+		mbi.windowed_area.bottom = mbi.windowed_area.top + height
+		return
+	}
+	area := get_window_area()
+	place_window({area.left, area.top, area.left + width, area.top + height})
+}
+
+/*
+	Moves the drawing area's top left to `position`, in desktop pixels (the main monitor's top left is 0, 0; others can be
+	negative). Moving it onto another monitor is how a game picks one. While FULLSCREEN this is where the window goes when
+	it leaves
+*/
+set_window_position :: proc(position:[2]i32) {
+	if mbi.window == nil do return
+	if mbi.window_mode == .FULLSCREEN {
+		mbi.windowed_area = calculate_moved_area(mbi.windowed_area, position)
+		return
+	}
+	place_window(calculate_moved_area(get_window_area(), position))
+}
+
+/*Where the drawing area's top left is now, in desktop pixels*/
+get_window_position :: proc() -> [2]i32 {
+	area := get_window_area()
+	return {area.left, area.top}
+}
+
+/*The size in pixels of the monitor the window is mostly on*/
+get_monitor_size :: proc() -> [2]i32 {
+	area := get_window_monitor().rcMonitor
+	return {area.right - area.left, area.bottom - area.top}
+}
+
+/*How many times a second the window's monitor shows a new picture. 0 when Windows does not say (its "hardware default")*/
+get_monitor_refresh_rate :: proc() -> i32 {
+	monitor := get_window_monitor()
+	mode := win.DEVMODEW{dmSize = size_of(win.DEVMODEW)}
+	if win.EnumDisplaySettingsW(cstring16(&monitor.szDevice[0]), win.ENUM_CURRENT_SETTINGS, &mode) == false do return 0
+	// 0 and 1 are Windows' "the hardware's default", which is not a rate
+	if mode.dmDisplayFrequency <= 1 do return 0
+	return i32(mode.dmDisplayFrequency)
+}
+
+/*
+	Whether a frame waits for the monitor before it is shown. On by default. Off, the frame is shown as soon as it is drawn,
+	tearing where the backend allows it, and a game runs as fast as it can draw. The swapchain is made again at the start of
+	the next frame
+*/
+set_vsync :: proc(enabled:bool) {
+	if mbi.vsync_off == (enabled == false) do return
+	mbi.vsync_off = enabled == false
+	mbi.did_resize = true
+}
+
+/*The window's drawing area in desktop pixels*/
+@(private)
+get_window_area :: proc() -> win.RECT {
+	client:win.RECT
+	win.GetClientRect(mbi.window, &client)
+	top_left := win.POINT{client.left, client.top}
+	win.ClientToScreen(mbi.window, &top_left)
+	return {top_left.x, top_left.y, top_left.x + client.right - client.left, top_left.y + client.bottom - client.top}
+}
+
+@(private)
+calculate_moved_area :: proc(area:win.RECT, position:[2]i32) -> win.RECT {
+	return {position.x, position.y, position.x + area.right - area.left, position.y + area.bottom - area.top}
+}
+
+/*The monitor the window is mostly on (the nearest when it is on none), with its name for EnumDisplaySettingsW*/
+@(private)
+get_window_monitor :: proc() -> win.MONITORINFOEXW {
+	info:win.MONITORINFOEXW
+	info.cbSize = size_of(win.MONITORINFOEXW)
+	monitor := win.MonitorFromWindow(mbi.window, .MONITOR_DEFAULTTONEAREST)
+	win.GetMonitorInfoW(monitor, (^win.MONITORINFO)(&info))
+	return info
+}
+
+/*
+	Gives the window the style of mbi.window_mode and sizes it so its drawing area is `area`. A maximised window is restored
+	first: Windows keeps it maximised under a new style and size, and it would jump back when the user next restores it
+*/
+@(private)
+place_window :: proc(area:win.RECT) {
+	if win.IsZoomed(mbi.window) do win.ShowWindow(mbi.window, win.SW_RESTORE)
+	style := win.WS_OVERLAPPEDWINDOW if mbi.window_mode == .WINDOWED else win.WS_POPUP
+	// Shown only if it was: a hidden window (the tests') stays hidden rather than covering the screen
+	if win.IsWindowVisible(mbi.window) do style |= win.WS_VISIBLE
+	win.SetWindowLongW(mbi.window, win.GWL_STYLE, transmute(i32)style)
+	frame := area
+	win.AdjustWindowRect(&frame, style, win.FALSE)
+	win.SetWindowPos(mbi.window, win.HWND_TOP, frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top, win.SWP_FRAMECHANGED | win.SWP_NOOWNERZORDER)
+}

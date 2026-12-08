@@ -35,10 +35,15 @@ Backend_State :: struct {
 	close_confirmation: bool, // set_close_confirmation: the close button asks the game instead of closing
 	minimum_window_size: [2]i32, // set_minimum_window_size, the drawing area in pixels; zero is no limit
 	close_requested: bool, // the window's close button was pressed this frame (WM_CLOSE)
+	pressed_key: Maybe(Key), // the first key that went down this frame, for get_pressed_key
+	window_mode: Window_Mode, // set_window_mode
+	windowed_area: win.RECT, // the drawing area in desktop pixels from before FULLSCREEN, put back when the window leaves it
+	vsync_off: bool, // set_vsync(false); stored inverted so the zero value, before init and under odin test, is vsync on
 
 	mouse_wheel_value:i16,
 	mouse_wheel_horizontal_value:i16, // positive is right; added up over the frame, like mouse_wheel_value
 	cursor_shape:Cursor_Shape, // what set_cursor_shape asked for
+	cursor_hidden:bool, // set_cursor_visible(false)
 	cursors:[Cursor_Shape]win.HCURSOR, // loaded at init; nil until then, and WM_SETCURSOR leaves the cursor alone while one is nil
 	dropped_files:[dynamic]Dropped_File, // this frame's, paths on the heap; freed when the next frame starts
 	mouse_position:[2]i32,

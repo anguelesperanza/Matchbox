@@ -59,30 +59,33 @@ window_event_proc :: proc "stdcall" (window: win.HWND, message: win.UINT, wParam
 				mbi.window_size[0] = i32(win.LOWORD(lParam))
 				mbi.window_size[1] = i32(win.HIWORD(lParam))
 			}
-		case win.WM_KEYDOWN:
+		// Alt, F10 and keys held with Alt arrive as WM_SYSKEY*: the same keys to a game. DefWindowProc still sees them after,
+		// which is what keeps Alt+F4 closing the window
+		case win.WM_KEYDOWN, win.WM_SYSKEYDOWN:
 			if key, ok := get_key_from_message(wParam, lParam); ok {
 				// Bit 30 of lParam is the key's state before this message: set means it was already down, so this is the
 				// keyboard's auto-repeat. Only a first press counts as pressed, so a shortcut fires once however long it is held
 				is_repeat := (lParam & (1 << 30)) != 0
-				if is_repeat == false do mbi.keys_pressed[key] = true
-				mbi.keys_repeated[key] = true
-				mbi.keys_held[key] = true
+				press_key(key, is_repeat)
 				// The keypad's Enter is RETURN to Windows, so it answers as RETURN as well as KEYPAD_ENTER
-				if key == .KEYPAD_ENTER {
-					if is_repeat == false do mbi.keys_pressed[.RETURN] = true
-					mbi.keys_repeated[.RETURN] = true
-					mbi.keys_held[.RETURN] = true
-				}
+				if key == .KEYPAD_ENTER do press_key(.RETURN, is_repeat)
+				// Bit 30 belongs to SHIFT, not to the side: with one Shift held, the other's first press would read as a repeat
+				side, has_side := get_side_key(wParam, lParam)
+				if has_side do press_key(side, mbi.keys_held[side])
+				// Rebinding wants the exact key the player pressed: LEFT_SHIFT, not SHIFT
+				if is_repeat == false && mbi.pressed_key == nil do mbi.pressed_key = side if has_side else key
 			}
-		case win.WM_KEYUP:
+		case win.WM_KEYUP, win.WM_SYSKEYUP:
 			if key, ok := get_key_from_message(wParam, lParam); ok {
-				mbi.keys_held[key] = false
-				mbi.keys_released[key] = true
-				if key == .KEYPAD_ENTER {
-					mbi.keys_held[.RETURN] = false
-					mbi.keys_released[.RETURN] = true
-				}
+				release_key(key)
+				if key == .KEYPAD_ENTER do release_key(.RETURN)
+				if side, has_side := get_side_key(wParam, lParam); has_side do release_key(side)
 			}
+
+		// A tap of Alt or F10 opens the window's menu bar, and Alt with a letter looks for a menu item and beeps. The game
+		// has no menu, and while Windows waits in that mode the game's loop stops. Alt+Space (the window menu) is left alone
+		case win.WM_SYSCOMMAND:
+			if wParam & 0xFFF0 == win.SC_KEYMENU && lParam != ' ' do return 0
 
 		// The text the layout made of the keys, one UTF-16 unit at a time: a character outside the BMP arrives as two
 		case win.WM_CHAR:
@@ -100,6 +103,10 @@ window_event_proc :: proc "stdcall" (window: win.HWND, message: win.UINT, wParam
 		// The cursor over the window's own area is the one the game chose. Elsewhere (the title bar, the borders) Windows chooses
 		case win.WM_SETCURSOR:
 			if win.LOWORD(lParam) == win.HTCLIENT && mbi.mouse_capture.applied == false {
+				if mbi.cursor_hidden {
+					win.SetCursor(nil)
+					return 1
+				}
 				cursor := mbi.cursors[mbi.cursor_shape]
 				if cursor != nil {
 					win.SetCursor(cursor)
@@ -221,6 +228,63 @@ get_key_from_message :: proc(wParam: win.WPARAM, lParam: win.LPARAM) -> (key: Ke
 	return key, reflect.enum_value_has_name(key)
 }
 
+/*Marks a key down this frame. A repeat is the keyboard's auto-repeat, which is not a new press*/
+@(private)
+press_key :: proc(key: Key, is_repeat: bool) {
+	if is_repeat == false do mbi.keys_pressed[key] = true
+	mbi.keys_repeated[key] = true
+	mbi.keys_held[key] = true
+}
+
+@(private)
+release_key :: proc(key: Key) {
+	if mbi.keys_held[key] == false && mbi.keys_released[key] do return
+	mbi.keys_held[key] = false
+	mbi.keys_released[key] = true
+}
+
+/*
+	Which side's Shift, Ctrl or Alt a key message is for. Windows sends SHIFT, CONTROL and MENU; the side is in the scan
+	code for Shift (both Shifts are ordinary keys) and in the extended-key bit (lParam bit 24) for Ctrl and Alt, whose right
+	ones are the extended keys
+*/
+@(private)
+get_side_key :: proc(wParam: win.WPARAM, lParam: win.LPARAM) -> (key: Key, ok: bool) {
+	extended := (lParam & (1 << 24)) != 0
+	switch wParam {
+	case win.VK_SHIFT:
+		scan_code := win.UINT((lParam >> 16) & 0xFF)
+		if win.MapVirtualKeyW(scan_code, win.MAPVK_VSC_TO_VK_EX) == win.VK_RSHIFT do return .RIGHT_SHIFT, true
+		return .LEFT_SHIFT, true
+	case win.VK_CONTROL:
+		return .RIGHT_CONTROL if extended else .LEFT_CONTROL, true
+	case win.VK_MENU:
+		return .RIGHT_ALT if extended else .LEFT_ALT, true
+	}
+	return {}, false
+}
+
+/*
+	Called by poll_events after the messages. With both Shifts held, letting one go sends no WM_KEYUP (Windows reports
+	SHIFT, which is still down), so a side that Windows says is up is let go here, and the either-side key with it once
+	neither side is down
+*/
+@(private)
+release_stuck_side_keys :: proc() {
+	Side_Pair :: struct {
+		either, left, right: Key,
+	}
+	pairs := [?]Side_Pair{{.SHIFT, .LEFT_SHIFT, .RIGHT_SHIFT}, {.CONTROL, .LEFT_CONTROL, .RIGHT_CONTROL}, {.MENU, .LEFT_ALT, .RIGHT_ALT}}
+	for pair in pairs {
+		for side in ([2]Key{pair.left, pair.right}) {
+			if mbi.keys_held[side] && win.GetKeyState(i32(side)) >= 0 do release_key(side)
+		}
+		if mbi.keys_held[pair.either] && mbi.keys_held[pair.left] == false && mbi.keys_held[pair.right] == false {
+			release_key(pair.either)
+		}
+	}
+}
+
 /*
 	Adds one UTF-16 unit from WM_CHAR to this frame's typed text. Control characters are skipped (Backspace, Tab and Enter
 	come in as keys). The first half of a surrogate pair is held until its second arrives; a lone half is dropped
@@ -266,6 +330,7 @@ poll_events :: proc() {
 	mbi.keys_repeated = {}
 	mbi.typed_text_length = 0
 	mbi.close_requested = false
+	mbi.pressed_key = nil
 	
 	mbi.mouse_pressed = {}
 	mbi.mouse_released = {}
@@ -281,6 +346,8 @@ poll_events :: proc() {
 		win.TranslateMessage(lpMsg = &event_message)
 		win.DispatchMessageW(lpMsg = &event_message)
 	}
+
+	release_stuck_side_keys()
 
 	if update_mouse_capture() == false {
 		update_mouse_motion(&mbi.mouse_motion, {f32(mbi.mouse_position.x), f32(mbi.mouse_position.y)}, true)

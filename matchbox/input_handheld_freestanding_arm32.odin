@@ -123,6 +123,12 @@ Key :: enum {
 	F12,
 	NUMLOCK,
 	SCROLL_LOCK,
+	LEFT_SHIFT,
+	RIGHT_SHIFT,
+	LEFT_CONTROL,
+	RIGHT_CONTROL,
+	LEFT_ALT,
+	RIGHT_ALT,
 	SEMICOLON,
 	EQUALS,
 	COMMA,
@@ -239,4 +245,58 @@ is_mouse_captured :: proc() -> bool {
 /*The handhelds' screens are not multisampled: answers 1, so that a game written for the PC builds*/
 set_window_samples :: proc(samples:i32) -> i32 {
 	return 1
+}
+
+/*Always false on the handhelds: there are no keys*/
+get_pressed_key :: proc() -> (key:Key, ok:bool) {
+	return {}, false
+}
+
+/*Always true on the handhelds: the buttons are part of the console*/
+is_gamepad_connected :: proc(id:i32 = 0) -> bool {
+	return true
+}
+
+/*Does nothing on the handhelds: there is no pointer to show*/
+set_cursor_visible :: proc(visible:bool) {
+}
+
+/*Does nothing on the handhelds: a touch is where the finger is*/
+set_mouse_position :: proc(position:[2]i32) {
+}
+
+/*Does nothing on the handhelds: the screen is always FULLSCREEN*/
+set_window_mode :: proc(mode:Window_Mode) {
+}
+
+get_window_mode :: proc() -> Window_Mode {
+	return .FULLSCREEN
+}
+
+/*Does nothing on the handhelds: the screen has one size*/
+set_window_size :: proc(width:i32, height:i32) {
+}
+
+/*Does nothing on the handhelds*/
+set_window_position :: proc(position:[2]i32) {
+}
+
+/*Always 0, 0 on the handhelds*/
+get_window_position :: proc() -> [2]i32 {
+	return {}
+}
+
+/*The screen's size, as get_window_size gives it*/
+get_monitor_size :: proc() -> [2]i32 {
+	size := get_window_size()
+	return size.xy
+}
+
+/*Always 60 on the handhelds*/
+get_monitor_refresh_rate :: proc() -> i32 {
+	return 60
+}
+
+/*Does nothing on the handhelds: a frame always waits for the screen*/
+set_vsync :: proc(enabled:bool) {
 }

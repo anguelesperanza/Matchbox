@@ -19,6 +19,13 @@ Cursor_Shape :: enum {
 	NOT_ALLOWED, // over something that cannot be used now
 }
 
+// How the window sits on the desktop. Set with set_window_mode; a handheld's screen is always FULLSCREEN
+Window_Mode :: enum {
+	WINDOWED, // a title bar and borders, the zero value and how init opens the window
+	BORDERLESS, // no title bar or borders, the drawing area where and as big as it was
+	FULLSCREEN, // borderless, covering the whole monitor the window is on
+}
+
 // A file dropped on the window from Explorer, and where in the window it landed (pixels, as get_mouse_position gives them)
 Dropped_File :: struct {
 	path:     string,

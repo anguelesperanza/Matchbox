@@ -164,6 +164,14 @@ Key :: enum {
 	NUMLOCK = win.VK_NUMLOCK,
 	SCROLL_LOCK = win.VK_SCROLL,
 
+	// Each side's Shift, Ctrl and Alt. SHIFT, CONTROL and MENU (Alt) answer for either side, as RETURN does for both Enters
+	LEFT_SHIFT = win.VK_LSHIFT,
+	RIGHT_SHIFT = win.VK_RSHIFT,
+	LEFT_CONTROL = win.VK_LCONTROL,
+	RIGHT_CONTROL = win.VK_RCONTROL,
+	LEFT_ALT = win.VK_LMENU,
+	RIGHT_ALT = win.VK_RMENU,
+
 	// The punctuation keys, named for the character on a US layout. Windows reports the key's place, not what it types, so on
 	// another layout these are the same physical keys with other characters (use the typed text for what was written)
 	SEMICOLON = win.VK_OEM_1,
@@ -323,6 +331,65 @@ get_mouse_wheel_horizontal_value :: proc() -> i16 {
 }
 
 /*
+	The key that went down first this frame, for a rebinding screen that waits for "press a key". ok is false on a frame
+	nothing was pressed. Shift, Ctrl and Alt answer with their side (LEFT_SHIFT), the keypad's Enter as KEYPAD_ENTER
+*/
+get_pressed_key :: proc() -> (key:Key, ok:bool) {
+	return mbi.pressed_key.?
+}
+
+/*
+	Whether a gamepad is plugged in and was read this frame. id is not used yet: Matchbox reads the first pad GameInput
+	finds. A pad plugged in shows up from the next frame
+*/
+is_gamepad_connected :: proc(id:i32 = 0) -> bool {
+	return mbi.gamepad != nil
+}
+
+/*
+	Hides or shows the pointer while it is over the window's drawing area; over the title bar and borders it is Windows'.
+	Stays as set until set again. A locked mouse (set_mouse_capture) hides it either way
+*/
+set_cursor_visible :: proc(visible:bool) {
+	mbi.cursor_hidden = visible == false
+	if mbi.mouse_capture.applied do return
+	// Now, and not only at the next WM_SETCURSOR, which only comes when the pointer moves. Only while it is over the
+	// drawing area, or a pointer over another window would vanish
+	if is_cursor_over_window() == false do return
+	if mbi.cursor_hidden {
+		win.SetCursor(nil)
+	} else if mbi.cursors[mbi.cursor_shape] != nil {
+		win.SetCursor(mbi.cursors[mbi.cursor_shape])
+	}
+}
+
+/*
+	Moves the pointer to `position`, in the window's pixels as get_mouse_position gives them, for a game that draws its own
+	pointer for the pad and hands it back to the mouse. The move is not a movement of the mouse: get_mouse_delta does not
+	see it, so a camera that follows the mouse does not jump. Does nothing while the window is not in front
+*/
+set_mouse_position :: proc(position:[2]i32) {
+	if win.GetForegroundWindow() != mbi.window do return
+	point := win.POINT{position.x, position.y}
+	win.ClientToScreen(mbi.window, &point)
+	win.SetCursorPos(point.x, point.y)
+	mbi.mouse_position = position
+	mbi.mouse_motion.tracking = false
+}
+
+/*Whether the pointer is over the window's drawing area and not over another window in front of it*/
+@(private)
+is_cursor_over_window :: proc() -> bool {
+	cursor:win.POINT
+	win.GetCursorPos(&cursor)
+	if win.WindowFromPoint(cursor) != mbi.window do return false
+	win.ScreenToClient(mbi.window, &cursor)
+	client:win.RECT
+	win.GetClientRect(mbi.window, &client)
+	return cursor.x >= client.left && cursor.x < client.right && cursor.y >= client.top && cursor.y < client.bottom
+}
+
+/*
 	Sets the picture the pointer has over the window, and keeps it until it is set again (set .ARROW to put it back). Only
 	over the window's own area: the title bar and borders are Windows'. Leaves a locked mouse (set_mouse_capture) that has
 	hidden the pointer alone
@@ -331,7 +398,7 @@ set_cursor_shape :: proc(shape:Cursor_Shape) {
 	mbi.cursor_shape = shape
 	cursor := mbi.cursors[shape]
 	// Now, and not only at the next WM_SETCURSOR, which only comes when the pointer moves
-	if cursor != nil && mbi.mouse_capture.applied == false do win.SetCursor(cursor)
+	if cursor != nil && mbi.mouse_capture.applied == false && mbi.cursor_hidden == false do win.SetCursor(cursor)
 }
 
 /*Loads the system pointers set_cursor_shape picks from; once, at init*/

@@ -149,6 +149,8 @@ destroy_font :: proc(font:Font)
 is_gamepad_pressed :: proc (button:Button, id:i32 = 0) -> bool
 is_gamepad_held :: proc (button:Button, id:i32 = 0) -> bool
 is_gamepad_released :: proc (button:Button, id:i32 = 0) -> bool
+get_pressed_gamepad_button :: proc(id:i32 = 0) -> (button:Button, ok:bool)
+is_gamepad_connected :: proc(id:i32 = 0) -> bool
 get_thumbstick_value :: proc(thumbstick:Button) -> (axis:[2]f32)
 get_trigger_value :: proc(trigger:Button) -> f32
 is_key_pressed :: proc(key:Key) -> bool
@@ -296,6 +298,17 @@ get_dropped_files :: proc() -> []Dropped_File
 calculate_screen_position_from_window_pixels :: proc(point:[2]f32) -> [2]f32
 get_display_scale :: proc() -> f32
 set_minimum_window_size :: proc(width:i32, height:i32)
+get_pressed_key :: proc() -> (key:Key, ok:bool)
+set_cursor_visible :: proc(visible:bool)
+set_mouse_position :: proc(position:[2]i32)
+set_window_mode :: proc(mode:Window_Mode)
+get_window_mode :: proc() -> Window_Mode
+set_window_size :: proc(width:i32, height:i32)
+set_window_position :: proc(position:[2]i32)
+get_window_position :: proc() -> [2]i32
+get_monitor_size :: proc() -> [2]i32
+get_monitor_refresh_rate :: proc() -> i32
+set_vsync :: proc(enabled:bool)
 
 // Render targets, window read-back and multisampling
 read_window_pixels :: proc(allocator := context.allocator) -> (pixels:[]u8, size:[2]i32)

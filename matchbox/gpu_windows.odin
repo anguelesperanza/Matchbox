@@ -240,7 +240,7 @@ create_gpu_swapchain :: proc(size: [2]u32) {
 		height = nri.Dim_t(size[1]),
 		textureNum = mbi.gpu_settings.swapchain_texture_count,
 		format = .BT709_G22_8BIT, // plain 8-bit; NRI picks the RGBA or BGRA layout the backend has
-		flags = {.VSYNC}, // as D3D11's Present(1)
+		flags = {.ALLOW_TEARING} if mbi.vsync_off else {.VSYNC}, // set_vsync; tearing is what makes vsync off show a frame at once rather than queue it
 		queuedFrameNum = MAX_GPU_FRAMES,
 	}
 	ensure(gpu.swapchain_interface.CreateSwapChain(gpu.device, &description, &swapchain.handle) == .SUCCESS, "CreateSwapChain failed")

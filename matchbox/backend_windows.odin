@@ -137,6 +137,8 @@ Backend_Render_Target :: struct {
 	gpu_depth:^nri.Texture,
 	gpu_color_view:^nri.Descriptor, // the attachment view of what is drawn into
 	gpu_depth_view:^nri.Descriptor,
+	gpu_resolved:^nri.Texture, // multisampled with mipmaps: resolved here, then copied into the first level (gpu_target_windows.odin)
+	gpu_levels:[]Gpu_Target_Level, // a target with mipmaps: the levels after the first, each drawn from the one before at render_target_end
 }
 
 /*What only a PC texture has: the GPU texture and the view a draw samples it through. Embedded in Texture with `using`*/

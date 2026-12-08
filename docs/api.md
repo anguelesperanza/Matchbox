@@ -204,7 +204,7 @@ create_character_controls :: proc(facing:f32 = 0, scheme:Control_Scheme = .TANK,
 steer_character :: proc(controls:^Character_Controls, input:[2]f32, camera:Camera, delta_time:f32)
 walk_character :: proc(controls:^Character_Controls, position:^[3]f32, speed:f32, camera:Camera, delta_time:f32)
 
-render_mesh :: proc(mesh:Mesh, model:matrix[4, 4]f32 = linalg.MATRIX4F32_IDENTITY, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {})
+render_mesh :: proc(mesh:Mesh, model:matrix[4, 4]f32 = linalg.MATRIX4F32_IDENTITY, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1})
 
 calculate_upscaled_rectangle :: proc(target:Render_Target, fit := Fit_Mode.FIT) -> (min, max:[2]f32)
 calculate_target_position :: proc(target:Render_Target, window_position:[2]f32, fit := Fit_Mode.FIT) -> [2]f32
@@ -275,9 +275,10 @@ render_text_lines :: proc(font:Font, lines:[]string, top_left:[3]f32, color:[4]f
 calculate_text_wrapped_size :: proc(font:Font, text:string, max_width:f32, spacing:f32 = mbi.font_settings.line_spacing) -> [2]f32
 
 calculate_texture_frame_rectangle :: proc(texture:Texture, frame:int) -> [4]f32
+calculate_texture_uv_rectangle :: proc(texture:Texture, pixel_rectangle:[4]f32) -> [4]f32
 
-load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture)
-create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR) -> (texture:Texture)
+load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture)
+create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture)
 destroy_texture :: proc(texture:Texture)
 
 calculate_thumbstick_dead_zone :: proc(axis:[2]f32, dead_zone:f32 = mbi.thumbstick_settings.dead_zone) -> [2]f32
@@ -334,7 +335,7 @@ render_texture_rectangle :: proc(texture:Texture, min, max:[2]f32, z:f32 = 0, ti
 
 // Fonts and loading that reports failure instead of stopping (PC)
 create_font_metrics :: proc(bytes:[]byte, pixel_size:f32, pixels_per_unit:f32 = 0) -> Font
-load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture, ok:bool)
+load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture, ok:bool)
 load_skybox_panorama_checked :: proc(filename:string) -> (skybox:Skybox, ok:bool)
 load_skybox_cubemap_checked :: proc(filename:string) -> (skybox:Skybox, ok:bool)
 get_asset_names :: proc(asset_type:Asset_Type, extensions:[]string = {}, allocator := context.temp_allocator) -> []string

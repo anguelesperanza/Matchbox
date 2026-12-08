@@ -13,9 +13,17 @@ Filter_Mode :: enum {
 	LINEAR, // smooth blending -- like photos and 3D
 }
 
+/*What a texture does past its edges, uvs below 0 or above 1. Read when it is drawn, so it can be changed any time*/
+Wrap_Mode :: enum {
+	CLAMP, // the edge pixels carry on: a sprite sheet's frame never bleeds into the next
+	REPEAT, // the picture tiles, like wallpaper
+}
+
 Texture :: struct {
 	using backend:Backend_Texture, // the GPU objects, which differ per target
 	filter:Filter_Mode,
+	wrap:Wrap_Mode, // set it on the texture: `paper.wrap = .REPEAT`. The 3DS and Vita clamp whatever it says, for now
+	mip_count:i32, // how many sizes it has on the GPU: 1 without mipmaps, 0 on the 3DS and Vita, which make none yet
 	width:i32,
 	height:i32,
 
@@ -44,4 +52,16 @@ calculate_texture_frame_rectangle :: proc(texture:Texture, frame:int) -> [4]f32 
 	row := i32(frame) / texture.columns
 
 	return {f32(column * frame_width), f32(row * frame_height), f32(frame_width), f32(frame_height)}
+}
+
+/*A pixel rectangle {x, y, width, height} of the texture as the uv_rectangle render_mesh takes: left, top, right, bottom, 0..1*/
+calculate_texture_uv_rectangle :: proc(texture:Texture, pixel_rectangle:[4]f32) -> [4]f32 {
+	ensure(texture.width > 0 && texture.height > 0, "The texture has no size")
+	size := [2]f32{f32(texture.width), f32(texture.height)}
+	return {
+		pixel_rectangle[0] / size.x,
+		pixel_rectangle[1] / size.y,
+		(pixel_rectangle[0] + pixel_rectangle[2]) / size.x,
+		(pixel_rectangle[1] + pixel_rectangle[3]) / size.y,
+	}
 }

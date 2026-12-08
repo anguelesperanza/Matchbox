@@ -151,7 +151,7 @@ the_shared_resources_exist_on_nri :: proc(t: ^testing.T) {
 	defer stop_gpu(saved)
 	if !testing.expect(t, ok, "no D3D12 WARP device") do return
 	gpu := &mbi.gpu
-	for sampler, mode in gpu.samplers do testing.expectf(t, sampler != nil, "no %v sampler", mode)
+	for wraps, mode in gpu.samplers do for sampler, wrap in wraps do testing.expectf(t, sampler != nil, "no %v %v sampler", mode, wrap)
 	testing.expect(t, gpu.white_texture.gpu_view != nil, "no white texture")
 	testing.expect(t, gpu.constant_buffer_alignment > 0, "no constant buffer alignment")
 }

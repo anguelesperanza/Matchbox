@@ -271,7 +271,11 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 			model.parts[index].mesh_node = part.mesh_node
 			model.parts[index].joint_map = part.joint_map
 		}
-		if part.image >= 0 && part.image < len(textures) do model.parts[index].texture = textures[part.image]
+		if part.image >= 0 && part.image < len(textures) {
+			// A copy of the texture, so two parts sharing an image can wrap differently
+			model.parts[index].texture = textures[part.image]
+			model.parts[index].texture.wrap = part.wrap
+		}
 	}
 	model.bounds_min = data.bounds_min
 	model.bounds_max = data.bounds_max

@@ -50,6 +50,7 @@ Render_Target_Settings :: struct {
 	scale:f32, // used only when width and height are 0: the screen's size times this. 0.5 = a quarter of the pixels. 0 means 1
 	filter:Filter_Mode, // how it is sampled when drawn bigger. POINT (the zero value) is pixel-perfect; LINEAR smooths
 	samples:i32, // PC: 2, 4 or 8 for multisampling, which smooths edges and thin lines; 0 or 1 is off. The picture is resolved into `texture` at render_target_end. A count the GPU lacks drops to the next lower one. The handhelds ignore it
+	mipmaps:bool, // PC: the GPU makes its smaller sizes again at each render_target_end, so it does not shimmer drawn small. The handhelds ignore it
 	no_depth:bool, // a 2D-only target has no depth buffer, which saves memory (the 3DS has 6 MB of VRAM). A world camera cannot draw into it
 }
 
@@ -61,6 +62,7 @@ Render_Target :: struct {
 	height:i32,
 	has_depth:bool,
 	samples:i32, // what the target was made with after the GPU's say, 1 when off
+	mipmaps:bool, // as it was asked for; texture.mip_count says how many sizes it got
 }
 
 /*How the whole game is drawn smaller (or bigger) than the screen, then scaled to it. The zero value is off*/
@@ -198,6 +200,7 @@ create_render_target :: proc(settings := Render_Target_Settings{}) -> (target:Re
 	target.height = size.y
 	target.has_depth = settings.no_depth == false
 	target.samples = settings.samples
+	target.mipmaps = settings.mipmaps
 
 	allocate_render_target(&target, settings.filter)
 
@@ -234,8 +237,9 @@ resize_render_target :: proc(target:^Render_Target, width, height:i32) -> (resiz
 	filter := target.texture.filter
 	no_depth := target.has_depth == false
 	samples := target.samples
+	mipmaps := target.mipmaps
 	destroy_render_target(target)
-	target^ = create_render_target({width = width, height = height, filter = filter, no_depth = no_depth, samples = samples})
+	target^ = create_render_target({width = width, height = height, filter = filter, no_depth = no_depth, samples = samples, mipmaps = mipmaps})
 	return true
 }
 

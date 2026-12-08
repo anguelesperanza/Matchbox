@@ -87,7 +87,7 @@ load_model_checked :: proc(filename:string, filter:Filter_Mode = .POINT) -> (mod
 			narrow := make([]u8, len(pixels))
 			defer delete(narrow)
 			for value, byte_index in pixels do narrow[byte_index] = u8(value >> 8)
-			textures[index] = create_texture_from_pixels(raw_data(narrow), i32(decoded.width), i32(decoded.height), filter)
+			textures[index] = create_texture_from_pixels(raw_data(narrow), i32(decoded.width), i32(decoded.height), filter, mipmaps = true)
 			image.destroy(decoded)
 			continue
 		}
@@ -97,7 +97,8 @@ load_model_checked :: proc(filename:string, filter:Filter_Mode = .POINT) -> (mod
 			if decoded != nil do image.destroy(decoded)
 			continue
 		}
-		textures[index] = create_texture_from_pixels(raw_data(decoded.pixels), i32(decoded.width), i32(decoded.height), filter)
+		// A model's texture is seen at every distance, so it has its smaller sizes
+		textures[index] = create_texture_from_pixels(raw_data(decoded.pixels), i32(decoded.width), i32(decoded.height), filter, mipmaps = true)
 		image.destroy(decoded)
 	}
 	return create_model_from_data(data, textures), true
@@ -299,7 +300,24 @@ read_gltf_material :: proc(file:^gltf.Data, material:Maybe(gltf.Integer), part:^
 	part.color = pbr.base_color_factor
 	part.material = calculate_material_from_roughness(f32(pbr.roughness_factor), f32(pbr.metallic_factor))
 	texture, has_texture := pbr.base_color_texture.?
-	if has_texture do part.image = find_gltf_image(file, texture.index, data, images)
+	if has_texture {
+		part.image = find_gltf_image(file, texture.index, data, images)
+		part.wrap = get_gltf_wrap(file, texture.index)
+	}
+}
+
+/*
+	How a glTF texture's sampler wraps. glTF repeats unless told otherwise, a texture with no sampler included. Matchbox
+	has one wrap for both directions, so it clamps only when both do, and a mirrored repeat repeats unmirrored
+*/
+@(private = "file")
+get_gltf_wrap :: proc(file:^gltf.Data, texture:gltf.Integer) -> Wrap_Mode {
+	if int(texture) >= len(file.textures) do return .REPEAT
+	sampler, has_sampler := file.textures[texture].sampler.?
+	if has_sampler == false || int(sampler) >= len(file.samplers) do return .REPEAT
+	settings := file.samplers[sampler]
+	if settings.wrapS == .Clamp_To_Edge && settings.wrapT == .Clamp_To_Edge do return .CLAMP
+	return .REPEAT
 }
 
 /*

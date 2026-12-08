@@ -15,7 +15,7 @@ package matchbox
 	- textures are descriptor set 0 (register space 1), t0..t7: the draw's texture at the shader's first texture, the
 	  shadow map at t7 once the camera has drawn one, and the white texture everywhere else, which leaves the colour
 	  as it is when it is multiplied in
-	- samplers are descriptor set 1 (register space 2), s0..s6 all the draw's Filter_Mode, and s7 the shadow map's
+	- samplers are descriptor set 1 (register space 2), s0..s6 all the draw's Filter_Mode and Wrap_Mode, and s7 the shadow map's
 	  comparison sampler always: a shader declaring s7 a SamplerComparisonState is never handed a plain one
 	The spaces are what tools/mbsc/hlsl.odin's REGISTER_SPACES gives under dxc; fxc's DXBC has none and the D3D11
 	backend reads flat registers, which is the same layout.
@@ -69,7 +69,7 @@ Gpu_Constant_Binding :: struct {
 Gpu_Descriptor_Pool :: struct {
 	pool: ^nri.DescriptorPool,
 	texture_sets_used: u32,
-	sampler_sets: [Filter_Mode]^nri.DescriptorSet,
+	sampler_sets: [Filter_Mode][Wrap_Mode]^nri.DescriptorSet,
 	sky_sampler_set: ^nri.DescriptorSet, // the skybox's sampler at s0 (skybox_windows.odin)
 }
 
@@ -483,7 +483,7 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil) {
 	slot := pipeline.reflection.textures[0].slot if len(pipeline.reflection.textures) > 0 else 0
 	pool := get_gpu_texture_set(texture_view, slot, get_gpu_shadow_view())
 	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 0, descriptorSet = gpu.draw.texture_set, bindPoint = .GRAPHICS})
-	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = pool.sampler_sets[item.texture.filter], bindPoint = .GRAPHICS})
+	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = pool.sampler_sets[item.texture.filter][item.texture.wrap], bindPoint = .GRAPHICS})
 
 	vertex_buffer := nri.VertexBufferDesc{buffer = item.mesh.gpu_vertex_buffer, stride = stride}
 	gpu.core.CmdSetVertexBuffers(command_buffer, 0, &vertex_buffer, 1)
@@ -532,8 +532,8 @@ create_gpu_descriptor_pool :: proc() -> (pool: Gpu_Descriptor_Pool) {
 	gpu := &mbi.gpu
 	sets := mbi.gpu_settings.texture_sets_per_pool
 	description := nri.DescriptorPoolDesc{
-		descriptorSetMaxNum = sets + len(Filter_Mode) + 1,
-		samplerMaxNum = (len(Filter_Mode) + 1) * MAX_GPU_TEXTURE_REGISTERS,
+		descriptorSetMaxNum = sets + len(Filter_Mode) * len(Wrap_Mode) + 1,
+		samplerMaxNum = (len(Filter_Mode) * len(Wrap_Mode) + 1) * MAX_GPU_TEXTURE_REGISTERS,
 		textureMaxNum = sets * MAX_GPU_TEXTURE_REGISTERS,
 	}
 	ensure(gpu.core.CreateDescriptorPool(gpu.device, &description, &pool.pool) == .SUCCESS, "Create descriptor pool failed")
@@ -542,7 +542,7 @@ create_gpu_descriptor_pool :: proc() -> (pool: Gpu_Descriptor_Pool) {
 }
 
 /*
-	A pool's sampler sets: one per Filter_Mode and the sky's, each that sampler at every register but the shadow map's
+	A pool's sampler sets: one per Filter_Mode and Wrap_Mode, and the sky's, each that sampler at every register but the shadow map's
 	comparison sampler at s7. Again after each reset, which frees them
 */
 @(private = "file")
@@ -558,6 +558,6 @@ allocate_gpu_sampler_sets :: proc(pool: ^Gpu_Descriptor_Pool) {
 		gpu.core.UpdateDescriptorRanges(&update, 1)
 		return
 	}
-	for mode in Filter_Mode do pool.sampler_sets[mode] = allocate(pool, gpu.samplers[mode])
+	for mode in Filter_Mode do for wrap in Wrap_Mode do pool.sampler_sets[mode][wrap] = allocate(pool, gpu.samplers[mode][wrap])
 	pool.sky_sampler_set = allocate(pool, gpu.sky_sampler)
 }

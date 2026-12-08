@@ -68,14 +68,16 @@ create_gpu_shared_resources :: proc() {
 	gpu := &mbi.gpu
 	gpu.constant_buffer_alignment = gpu.core.GetDeviceDesc(gpu.device).memoryAlignment.constantBufferOffset
 	filters := [Filter_Mode]nri.Filter{.POINT = .NEAREST, .LINEAR = .LINEAR}
+	addresses := [Wrap_Mode]nri.AddressMode{.CLAMP = .CLAMP_TO_EDGE, .REPEAT = .REPEAT}
 	for filter, mode in filters {
-		// Clamped, as the D3D11 path's: a sprite sheet's frame must not bleed in the neighbouring frame's edge
-		description := nri.SamplerDesc{
-			filters = {min = filter, mag = filter, mip = filter},
-			mipMax = 16,
-			addressModes = {u = .CLAMP_TO_EDGE, v = .CLAMP_TO_EDGE, w = .CLAMP_TO_EDGE},
+		for address, wrap in addresses {
+			description := nri.SamplerDesc{
+				filters = {min = filter, mag = filter, mip = filter},
+				mipMax = 16,
+				addressModes = {u = address, v = address, w = address},
+			}
+			ensure(gpu.core.CreateSampler(gpu.device, &description, &gpu.samplers[mode][wrap]) == .SUCCESS, "Create sampler failed")
 		}
-		ensure(gpu.core.CreateSampler(gpu.device, &description, &gpu.samplers[mode]) == .SUCCESS, "Create sampler failed")
 	}
 	// The shadow map's (shadow_windows.odin): it answers "is this point nearer than the map", and blends four such
 	// answers bilinearly, as D3D11's COMPARISON_MIN_MAG_LINEAR_MIP_POINT
@@ -103,7 +105,7 @@ destroy_gpu_shared_resources :: proc() {
 	gpu := &mbi.gpu
 	destroy_gpu_texture(gpu.white_texture)
 	gpu.white_texture = {}
-	for sampler in gpu.samplers do if sampler != nil do gpu.core.DestroyDescriptor(sampler)
+	for wraps in gpu.samplers do for sampler in wraps do if sampler != nil do gpu.core.DestroyDescriptor(sampler)
 	gpu.samplers = {}
 	if gpu.shadow_sampler != nil do gpu.core.DestroyDescriptor(gpu.shadow_sampler)
 	if gpu.sky_sampler != nil do gpu.core.DestroyDescriptor(gpu.sky_sampler)
@@ -184,8 +186,9 @@ destroy_gpu_mesh :: proc(mesh: Mesh) {
 	linear light. One mip, uploaded and waited for
 */
 @(private)
-create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mode) -> (texture: Texture) {
+create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mode, mipmaps := false) -> (texture: Texture) {
 	gpu := &mbi.gpu
+	mip_count := calculate_mip_count(width, height) if mipmaps else 1
 	description := nri.TextureDesc{
 		type = .TEXTURE_2D,
 		usage = {.SHADER_RESOURCE},
@@ -193,15 +196,23 @@ create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mo
 		width = nri.Dim_t(width),
 		height = nri.Dim_t(height),
 		depth = 1,
-		mipNum = 1,
+		mipNum = nri.Dim_t(mip_count),
 		layerNum = 1,
 		sampleNum = 1,
 	}
 	ensure(gpu.core.CreatePlacedTexture(gpu.device, nil, u64(nri.MemoryLocation.DEVICE), &description, &texture.gpu_texture) == .SUCCESS, "Create texture failed")
-	row := u32(width) * 4
-	subresource := nri.TextureSubresourceUploadDesc{slices = ([^]u8)(pixels), sliceNum = 1, rowPitch = row, slicePitch = row * u32(height)}
+	// Every level is uploaded at once: NRI wants them all in one upload
+	levels: [][]u8
+	if mip_count > 1 do levels = create_mipmap_levels(([^]u8)(pixels)[:int(width) * int(height) * 4], width, height, context.temp_allocator)
+	subresources := make([]nri.TextureSubresourceUploadDesc, mip_count, context.temp_allocator)
+	for &subresource, level in subresources {
+		size := calculate_mip_size(width, height, i32(level))
+		row := u32(size.x) * 4
+		data := ([^]u8)(pixels) if level == 0 else raw_data(levels[level - 1])
+		subresource = {slices = data, sliceNum = 1, rowPitch = row, slicePitch = row * u32(size.y)}
+	}
 	upload := nri.TextureUploadDesc{
-		subresources = &subresource,
+		subresources = raw_data(subresources),
 		texture = texture.gpu_texture,
 		after = {access = {.SHADER_RESOURCE}, layout = .SHADER_RESOURCE, stages = {.FRAGMENT_SHADER}},
 		planes = {.COLOR},
@@ -212,6 +223,7 @@ create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mo
 	texture.filter = filter
 	texture.width = width
 	texture.height = height
+	texture.mip_count = mip_count
 	return
 }
 

@@ -16,9 +16,9 @@ import "core:image"
 import _ "core:image/png" // registers the PNG decoder
 
 
-load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture) {
+load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture) {
 	ok:bool
-	texture, ok = load_texture_checked(filename, filter)
+	texture, ok = load_texture_checked(filename, filter, mipmaps)
 	ensure(ok, "Failed to load texture") // Might change to a checkered pattern if no image is loaded
 	return
 }
@@ -28,7 +28,7 @@ load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:
 	columns and rows is `ok` = false (with the reason printed) and not a stop. For a tool that opens whatever it is pointed at.
 	Nothing is allocated when `ok` is false
 */
-load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture, ok:bool) {
+load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture, ok:bool) {
 	path, found := find_asset(filename, .IMAGE)
 	if found == false {
 		print("No such image file:", filename)
@@ -54,7 +54,7 @@ load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (
 		return {}, false
 	}
 
-	texture = create_texture_from_pixels(raw_data(loaded_image.pixels), i32(loaded_image.width), i32(loaded_image.height), filter)
+	texture = create_texture_from_pixels(raw_data(loaded_image.pixels), i32(loaded_image.width), i32(loaded_image.height), filter, mipmaps)
 
 	texture.pixels_per_unit = meta.pixels_per_unit
 	texture.source_pixels_per_unit = meta.source_pixels_per_unit
@@ -72,9 +72,10 @@ load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (
 
 	For pictures made at run time, like a font atlas. There is no file, so no .meta:
 	one frame, one pixel per unit. The caller owns `pixels` and can free them afterwards.
+	`mipmaps` makes its smaller sizes too (texture_mipmap.odin), for a texture seen small or from far off.
 */
-create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR) -> (texture:Texture) {
-	texture = create_gpu_texture(pixels, width, height, filter)
+create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture) {
+	texture = create_gpu_texture(pixels, width, height, filter, mipmaps)
 	set_default_texture_meta(&texture)
 	return
 }

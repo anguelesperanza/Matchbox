@@ -52,9 +52,10 @@ Gpu_State :: struct {
 	frame_index: u64, // frames submitted so far
 	recording: Gpu_Recording, // the frame between render_start and render_end; zero while none is
 	retired: [dynamic]Gpu_Retired_Object, // destroyed by the game, waiting for the GPU to finish with them
-	samplers: [Filter_Mode]^nri.Descriptor,
+	samplers: [Filter_Mode][Wrap_Mode]^nri.Descriptor,
 	shadow_sampler: ^nri.Descriptor, // a comparison sampler, at s7 in every sampler set
 	sky_sampler: ^nri.Descriptor,
+	mipmap_program: Render_Pipeline, // draws a render target's mipmaps (gpu_target_windows.odin); made by the first target that has them
 	white_texture: Texture, // the 1x1 white a draw with no texture samples
 	constant_buffer_alignment: u32, // where a constant buffer may start in upload memory
 	draw: Gpu_Draw_State, // pipelines, the layout and what the next draw binds (gpu_draw_windows.odin)
@@ -341,6 +342,7 @@ set_gpu_window_samples :: proc(samples: i32) -> i32 {
 	if i32(count) == mbi.window_samples do return i32(count)
 	gpu := &mbi.gpu
 	gpu.core.QueueWaitIdle(gpu.queue)
+	destroy_gpu_program(&gpu.mipmap_program)
 	destroy_frame_target()
 	create_frame_target(gpu.swapchain.size, count)
 	mbi.window_samples = i32(count)

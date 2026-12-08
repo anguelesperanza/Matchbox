@@ -25,6 +25,8 @@ package matchbox
 	command buffer is lent, since that frame resets it before use anyway.
 */
 
+import "core:strings"
+
 import nri "nri"
 
 // What a pass draws into. The views are nil for what it lacks: no colour (the shadow map), or no depth (a no_depth target)
@@ -188,7 +190,7 @@ get_supported_gpu_samples :: proc(color, depth: nri.Format, wanted: i32) -> u32 
 	keeps between passes; see the top of the file)
 */
 @(private)
-create_gpu_attachment_texture :: proc(format: nri.Format, size: [2]u32, samples: u32, usage: nri.TextureUsageBits, resting: nri.AccessLayoutStage) -> (texture: ^nri.Texture) {
+create_gpu_attachment_texture :: proc(format: nri.Format, size: [2]u32, samples: u32, usage: nri.TextureUsageBits, resting: nri.AccessLayoutStage, mip_count: i32 = 1) -> (texture: ^nri.Texture) {
 	gpu := &mbi.gpu
 	description := nri.TextureDesc{
 		type = .TEXTURE_2D,
@@ -197,7 +199,7 @@ create_gpu_attachment_texture :: proc(format: nri.Format, size: [2]u32, samples:
 		width = nri.Dim_t(size[0]),
 		height = nri.Dim_t(size[1]),
 		depth = 1,
-		mipNum = 1,
+		mipNum = nri.Dim_t(mip_count),
 		layerNum = 1,
 		sampleNum = nri.Sample_t(samples),
 	}
@@ -226,14 +228,21 @@ allocate_gpu_render_target :: proc(target: ^Render_Target, filter: Filter_Mode) 
 	target.samples = i32(samples)
 	size := [2]u32{u32(target.width), u32(target.height)}
 
+	mip_count := calculate_mip_count(target.width, target.height) if target.mipmaps else 1
 	color_usage := nri.TextureUsageBits{.SHADER_RESOURCE}
-	if samples == 1 do color_usage += {.COLOR_ATTACHMENT}
-	target.texture.gpu_texture = create_gpu_attachment_texture(.RGBA8_SRGB, size, 1, color_usage, get_gpu_sampled_state())
-	target.texture.gpu_view = create_gpu_texture_view(target.texture.gpu_texture, .TEXTURE, .RGBA8_SRGB)
+	// The smaller levels are drawn into even when the first is resolved into
+	if samples == 1 || mip_count > 1 do color_usage += {.COLOR_ATTACHMENT}
+	target.texture.gpu_texture = create_gpu_attachment_texture(.RGBA8_SRGB, size, 1, color_usage, get_gpu_sampled_state(), mip_count)
+	target.texture.gpu_view = create_gpu_texture_view(target.texture.gpu_texture, .TEXTURE, .RGBA8_SRGB) // every level: mipNum 0 is all of them
+	target.texture.mip_count = mip_count
+	if mip_count > 1 do target.gpu_levels = create_gpu_target_levels(target.texture.gpu_texture, target.width, target.height, mip_count)
 	drawn_into := target.texture.gpu_texture
 	if samples > 1 {
 		target.gpu_msaa = create_gpu_attachment_texture(.RGBA8_SRGB, size, samples, {.COLOR_ATTACHMENT}, get_gpu_color_attachment_state())
 		drawn_into = target.gpu_msaa
+		// Resolved into a texture of one level and copied into the first, not resolved there: given no region, D3D12
+		// resolves every level the destination has (Close() then fails), and naming one needs a feature WARP lacks
+		if mip_count > 1 do target.gpu_resolved = create_gpu_attachment_texture(.RGBA8_SRGB, size, 1, {.SHADER_RESOURCE}, get_gpu_copy_source_state())
 	}
 	target.gpu_color_view = create_gpu_texture_view(drawn_into, .COLOR_ATTACHMENT, .RGBA8_SRGB)
 	if target.has_depth {
@@ -246,7 +255,12 @@ allocate_gpu_render_target :: proc(target: ^Render_Target, filter: Filter_Mode) 
 @(private)
 free_gpu_render_target :: proc(target: ^Render_Target) {
 	for view in ([2]^nri.Descriptor{target.gpu_color_view, target.gpu_depth_view}) do if view != nil do retire_gpu_object({object = view})
-	for texture in ([2]^nri.Texture{target.gpu_msaa, target.gpu_depth}) do if texture != nil do retire_gpu_object({object = texture})
+	for texture in ([3]^nri.Texture{target.gpu_msaa, target.gpu_depth, target.gpu_resolved}) do if texture != nil do retire_gpu_object({object = texture})
+	for level in target.gpu_levels {
+		retire_gpu_object({object = level.sampled_view})
+		retire_gpu_object({object = level.attachment_view})
+	}
+	delete(target.gpu_levels)
 	destroy_gpu_texture(target.texture)
 }
 
@@ -281,13 +295,109 @@ unbind_gpu_render_target :: proc(target: ^Render_Target) {
 	gpu := &mbi.gpu
 	if !gpu.recording.active do return
 	end_gpu_pass()
-	if target.gpu_msaa != nil {
+	if target.gpu_resolved != nil {
+		record_gpu_resolve(target.gpu_resolved, get_gpu_copy_source_state(), target.gpu_msaa, get_gpu_color_attachment_state())
+		record_gpu_resolved_copy(target^)
+	} else if target.gpu_msaa != nil {
 		record_gpu_resolve(target.texture.gpu_texture, get_gpu_sampled_state(), target.gpu_msaa, get_gpu_color_attachment_state())
 		record_gpu_texture_barrier(target.texture.gpu_texture, get_gpu_resolve_destination_state(), get_gpu_sampled_state())
 	} else {
 		record_gpu_texture_barrier(target.texture.gpu_texture, get_gpu_color_attachment_state(), get_gpu_sampled_state())
 	}
+	if len(target.gpu_levels) > 0 do record_gpu_target_levels(target^)
 	begin_gpu_pass(get_gpu_frame_pass(), nil)
+}
+
+@(private)
+get_gpu_copy_source_state :: proc() -> nri.AccessLayoutStage {
+	return {access = {.COPY_SOURCE}, layout = .COPY_SOURCE, stages = {.COPY}}
+}
+
+/*A multisampled target with mipmaps: its resolved picture into the first level, which ends sampleable like the rest*/
+@(private = "file")
+record_gpu_resolved_copy :: proc(target: Render_Target) {
+	gpu := &mbi.gpu
+	command_buffer := gpu.recording.command_buffer
+	copy_into := nri.AccessLayoutStage{access = {.COPY_DESTINATION}, layout = .COPY_DESTINATION, stages = {.COPY}}
+	before := [2]nri.TextureBarrierDesc{
+		{texture = target.gpu_resolved, before = get_gpu_resolve_destination_state(), after = get_gpu_copy_source_state()},
+		{texture = target.texture.gpu_texture, before = get_gpu_sampled_state(), after = copy_into, mipNum = 1},
+	}
+	gpu.core.CmdBarrier(command_buffer, &{textures = &before[0], textureNum = len(before)})
+	first_level := nri.TextureRegionDesc{planes = {.COLOR}} // zero sizes are the whole level
+	gpu.core.CmdCopyTexture(command_buffer, target.texture.gpu_texture, &first_level, target.gpu_resolved, &first_level)
+	after := nri.TextureBarrierDesc{texture = target.texture.gpu_texture, before = copy_into, after = get_gpu_sampled_state(), mipNum = 1}
+	gpu.core.CmdBarrier(command_buffer, &{textures = &after, textureNum = 1})
+}
+
+/*One mipmap level of a render target after the first, as the downsample reads and writes it*/
+Gpu_Target_Level :: struct {
+	sampled_view: ^nri.Descriptor, // the level before this one, alone, read to make this one
+	attachment_view: ^nri.Descriptor, // this level, drawn into
+	size: [2]u32,
+}
+
+@(private = "file")
+create_gpu_target_levels :: proc(texture: ^nri.Texture, width, height, mip_count: i32) -> []Gpu_Target_Level {
+	levels := make([]Gpu_Target_Level, mip_count - 1)
+	for &level, index in levels {
+		mip := nri.Dim_t(index + 1)
+		read := nri.TextureViewDesc{texture = texture, type = .TEXTURE, format = .RGBA8_SRGB, mipOffset = mip - 1, mipNum = 1}
+		ensure(mbi.gpu.core.CreateTextureView(&read, &level.sampled_view) == .SUCCESS, "Create mipmap level view failed")
+		write := nri.TextureViewDesc{texture = texture, type = .COLOR_ATTACHMENT, format = .RGBA8_SRGB, mipOffset = mip, mipNum = 1}
+		ensure(mbi.gpu.core.CreateTextureView(&write, &level.attachment_view) == .SUCCESS, "Create mipmap level view failed")
+		size := calculate_mip_size(width, height, i32(mip))
+		level.size = {u32(size.x), u32(size.y)}
+	}
+	return levels
+}
+
+/*
+	Each level after the first drawn from the one before, one linear sample per pixel (shaders/mipmap.pc.hlsl). Every
+	level rests sampleable; each in turn becomes an attachment for its own draw and goes back. Drawn rather than
+	computed: D3D11 through NRI has no storage-texture path to the same format, and a draw works on all three APIs
+*/
+@(private = "file")
+record_gpu_target_levels :: proc(target: Render_Target) {
+	gpu := &mbi.gpu
+	command_buffer := gpu.recording.command_buffer
+	if gpu.mipmap_program.gpu.vertex_entry == nil do create_gpu_mipmap_program()
+	key := Gpu_Pipeline_Key{program = &gpu.mipmap_program, depth = .DISABLED, blend = .NONE, cull = .NONE, color_format = .RGBA8_SRGB, depth_format = .UNKNOWN, samples = 1}
+	made := get_gpu_pipeline(key)
+	for level, index in target.gpu_levels {
+		mip := nri.Dim_t(index + 1)
+		to_draw := nri.TextureBarrierDesc{texture = target.texture.gpu_texture, before = get_gpu_sampled_state(), after = get_gpu_color_attachment_state(), mipOffset = mip, mipNum = 1}
+		gpu.core.CmdBarrier(command_buffer, &{textures = &to_draw, textureNum = 1})
+		color := nri.AttachmentDesc{descriptor = level.attachment_view, loadOp = .LOAD, storeOp = .STORE} // every pixel is drawn, so what was there does not matter
+		gpu.core.CmdBeginRendering(command_buffer, &{colors = &color, colorNum = 1})
+		viewport := nri.Viewport{width = f32(level.size[0]), height = f32(level.size[1]), depthMax = 1}
+		gpu.core.CmdSetViewports(command_buffer, &viewport, 1)
+		scissor := nri.Rect{width = nri.Dim_t(level.size[0]), height = nri.Dim_t(level.size[1])}
+		gpu.core.CmdSetScissors(command_buffer, &scissor, 1)
+		if made != gpu.draw.bound_pipeline {
+			gpu.core.CmdSetPipeline(command_buffer, made)
+			gpu.draw.bound_pipeline = made
+		}
+		pool := get_gpu_texture_set(level.sampled_view, 0, get_gpu_shadow_view())
+		gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 0, descriptorSet = gpu.draw.texture_set, bindPoint = .GRAPHICS})
+		gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = pool.sampler_sets[.LINEAR][.CLAMP], bindPoint = .GRAPHICS})
+		gpu.core.CmdDraw(command_buffer, &{vertexNum = 3, instanceNum = 1})
+		gpu.core.CmdEndRendering(command_buffer)
+		to_rest := nri.TextureBarrierDesc{texture = target.texture.gpu_texture, before = get_gpu_color_attachment_state(), after = get_gpu_sampled_state(), mipOffset = mip, mipNum = 1}
+		gpu.core.CmdBarrier(command_buffer, &{textures = &to_rest, textureNum = 1})
+	}
+}
+
+/*The downsample's program, from the bytecode mbsc compiled from the hand-written mipmap.pc.hlsl*/
+@(private = "file")
+create_gpu_mipmap_program :: proc() {
+	program := &mbi.gpu.mipmap_program
+	bytecode := [3][]u8{#load("shaders/mipmap.pc.dxil"), #load("shaders/mipmap.pc.dxbc"), #load("shaders/mipmap.pc.spv")}
+	vertex_name, fragment_name, message: string
+	program.gpu.vertex, program.gpu.fragment, vertex_name, fragment_name, message = decode_gpu_bytecode(bytecode[get_gpu_bytecode_format() - 1], "fragment_main")
+	ensure(message == "", message)
+	program.gpu.vertex_entry = strings.clone_to_cstring(vertex_name)
+	program.gpu.fragment_entry = strings.clone_to_cstring(fragment_name)
 }
 
 /*read_render_target_pixels: its resolved picture, read as it rests (SHADER_RESOURCE)*/

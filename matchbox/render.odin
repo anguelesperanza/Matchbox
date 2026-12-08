@@ -58,8 +58,9 @@ render_mesh :: proc(
 	blend:Blend_Mode = .NONE,
 	cull:Cull_Mode = .BACK,
 	texture:Texture = {},
+	uv_rectangle:[4]f32 = {0, 0, 1, 1}, // the part of the texture the mesh's 0..1 uvs cover: left, top, right, bottom
 ) {
-	queue_render(mesh, model, tint, blend, cull, texture, {0, 0, 1, 1}, 0)
+	queue_render(mesh, model, tint, blend, cull, texture, uv_rectangle, 0)
 }
 
 /*

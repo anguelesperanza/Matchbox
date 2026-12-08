@@ -1,5 +1,7 @@
 package matchbox
 
+import "base:runtime"
+
 /*
 	matchbox_info
 	=============
@@ -60,6 +62,9 @@ Matchbox_Info :: struct {
 	mouse_motion:Mouse_Motion, // pointer drag between frames, sampled by poll_events (camera_input.odin)
 	clock:Clock, // frame timing, sampled by poll_events (clock.odin)
 	graphics_api:Maybe(Graphics_Api), // what set_graphics_api forced; nil for the default, D3D12 then D3D11 (graphics_api.odin)
+	// The logger init used: the game's own if its context had one, otherwise one init made (logger.odin). A game's
+	// context is its own, so it takes this with `context.logger = mb.mbi.logger` to see what Matchbox logs
+	logger:runtime.Logger,
 
 	using backend:Backend_State, // so PC code that wrote `mbi.device` still does
 }

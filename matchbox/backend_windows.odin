@@ -38,6 +38,7 @@ Backend_State :: struct {
 	pressed_key: Maybe(Key), // the first key that went down this frame, for get_pressed_key
 	window_mode: Window_Mode, // set_window_mode
 	windowed_area: win.RECT, // the drawing area in desktop pixels from before FULLSCREEN, put back when the window leaves it
+	logger_made: bool, // init made mbi.logger (the game's context had none), so cleanup destroys it
 	vsync_off: bool, // set_vsync(false); stored inverted so the zero value, before init and under odin test, is vsync on
 
 	mouse_wheel_value:i16,

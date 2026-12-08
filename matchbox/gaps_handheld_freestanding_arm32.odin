@@ -11,6 +11,7 @@ Target_Gap :: enum {
 	SKYBOX,      // P6 draws one; until then the checked loaders answer not-ok
 	ASSET_NAMES, // P7 lists romfs and app0:; until then the list is empty
 	GLTF,        // never: the build packs glTF into .mbm, and the consoles read only that
+	MODEL_PATH,  // the build packs only assets/models, so a model elsewhere was never put on the console
 	AREA_LIGHTS, // a point light at the centre: the 3DS's light unit has none; the Vita could in shader code, which waits on a hardware cost measurement (parity_plan.md section 4)
 	SHADOWS,     // drawn unshadowed: an open hardware-cost question on the Vita, hard on the 3DS (parity_plan.md section 4)
 	TONEMAP,     // the 3DS: clamped, as NONE; its TexEnv stages have no curve, only sums and products of bytes
@@ -44,4 +45,18 @@ find_asset :: proc(filename:string, asset_type:Asset_Type) -> (path:string, foun
 	packed, fits := get_asset(buffer[:], filename, asset_type)
 	if fits == false || file_exists(packed) == false do return "", false
 	return strings.clone(string(packed)), true
+}
+
+/*Not-ok and warns once: the build packs the models in assets/models (load_model); one at another path is not on the console*/
+load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -> (model:Model, ok:bool) {
+	warn_target_gap(.MODEL_PATH, "load_model_from_path does nothing on this target: only assets/models is packed, so use load_model")
+	return {}, false
+}
+
+/*Stops, as load_model does for a model that is not there: see load_model_from_path_checked*/
+load_model_from_path :: proc(path:string, filter:Filter_Mode = .POINT) -> (model:Model) {
+	ok:bool
+	model, ok = load_model_from_path_checked(path, filter)
+	if ok == false do panic("Failed to load model")
+	return
 }

@@ -12,6 +12,8 @@ package matchbox
 */
 
 // Core
+import "base:runtime"
+import "core:log"
 import win "core:sys/windows"
 
 // Vendor
@@ -19,6 +21,10 @@ import gi "vendor:windows/GameInput"
 
 /*Initialize the core of Matchbox: the window, the GPU and input*/
 init :: proc(title:string, width:i32, height:i32) {
+
+	// First, so the GPU's messages (create_gpu keeps this context for NRI's callback) have somewhere to go
+	use_or_create_logger()
+	context.logger = mbi.logger
 
 	win.SetProcessDPIAware()
 
@@ -130,6 +136,28 @@ cleanup :: proc() {
 	delete(mbi.opaque_items)
 	delete(mbi.transparent_items)
 	delete(mbi.skin_state.rows)
+
+	if mbi.logger_made {
+		log.destroy_console_logger(mbi.logger, runtime.heap_allocator())
+		mbi.logger = {}
+		mbi.logger_made = false
+	}
+}
+
+/*
+	mbi.logger: the game's own when its context has one, so Matchbox's messages go where the game's do; otherwise core:log's
+	console logger, from Info up (Debug up in a -debug build). Odin's default logger writes nothing, which is why a game
+	that never thought about logging used to miss everything init said, the graphics API it picked included
+*/
+@(private)
+use_or_create_logger :: proc() {
+	if context.logger.procedure != nil && context.logger.procedure != runtime.default_logger_proc {
+		mbi.logger = context.logger
+		return
+	}
+	lowest := log.Level.Debug when ODIN_DEBUG else log.Level.Info
+	mbi.logger = log.create_console_logger(lowest, allocator = runtime.heap_allocator())
+	mbi.logger_made = true
 }
 
 /*The quad, triangle, line and circle every render_ shape draws*/

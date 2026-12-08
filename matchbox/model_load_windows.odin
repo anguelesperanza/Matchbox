@@ -72,7 +72,22 @@ load_model_checked :: proc(filename:string, filter:Filter_Mode = .POINT) -> (mod
 		return {}, false
 	}
 	defer delete(path)
+	return load_model_from_path_checked(path, filter)
+}
 
+/*
+	A model from the `.gltf` or `.glb` at `path`, a real file path used as given rather than looked up in `models/`: a level's
+	model next to the level, or one the player picked. Stops with a message where load_model_from_path_checked is not ok
+*/
+load_model_from_path :: proc(path:string, filter:Filter_Mode = .POINT) -> (model:Model) {
+	ok:bool
+	model, ok = load_model_from_path_checked(path, filter)
+	if ok == false do panic("Failed to load model")
+	return
+}
+
+/*load_model_from_path, but a file that is missing, isn't glTF or has nothing to draw is `ok` = false (the reason printed)*/
+load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -> (model:Model, ok:bool) {
 	data, read_ok := read_gltf_model(path, mbi.skin_settings.joint_limit)
 	defer destroy_model_data_leftovers(data)
 	if read_ok == false {

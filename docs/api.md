@@ -201,6 +201,8 @@ create_sphere_model :: proc(radius:f32 = 1, rings:int = 16, sectors:int = 24) ->
 create_cylinder_model :: proc(radius:f32 = 0.5, height:f32 = 1, sectors:int = 24) -> Model
 
 load_model :: proc(filename:string, filter:Filter_Mode = .POINT) -> (model:Model)
+load_model_from_path :: proc(path:string, filter:Filter_Mode = .POINT) -> (model:Model)
+load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -> (model:Model, ok:bool)
 
 create_character_controls :: proc(facing:f32 = 0, scheme:Control_Scheme = .TANK, tank_turn_speed:f32 = 3, backward_speed:f32 = 0.6, turn_speed:f32 = 12, hold_basis:bool = true, hold_tolerance:f32 = math.PI / 3) -> Character_Controls
 steer_character :: proc(controls:^Character_Controls, input:[2]f32, camera:Camera, delta_time:f32)
@@ -309,6 +311,8 @@ get_window_position :: proc() -> [2]i32
 get_monitor_size :: proc() -> [2]i32
 get_monitor_refresh_rate :: proc() -> i32
 set_vsync :: proc(enabled:bool)
+open_folder :: proc(path:string) -> bool
+open_url :: proc(url:string) -> bool
 
 // Render targets, window read-back and multisampling
 read_window_pixels :: proc(allocator := context.allocator) -> (pixels:[]u8, size:[2]i32)

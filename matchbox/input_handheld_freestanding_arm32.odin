@@ -300,3 +300,13 @@ get_monitor_refresh_rate :: proc() -> i32 {
 /*Does nothing on the handhelds: a frame always waits for the screen*/
 set_vsync :: proc(enabled:bool) {
 }
+
+/*Always false on the handhelds: there is no file browser to show a folder in*/
+open_folder :: proc(path:string) -> bool {
+	return false
+}
+
+/*Always false on the handhelds: no browser is opened from a game*/
+open_url :: proc(url:string) -> bool {
+	return false
+}

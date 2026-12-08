@@ -33,6 +33,19 @@ import "core:math/linalg"
 	order is the rule everywhere rather than the one that makes a PC game fail on a Vita.
 	`clear_background` on the screen is allowed first: the Vita holds it until the screen scene opens.
 
+	**A target can also be drawn outside a frame**: before render_start or after render_end, in the update
+	or while loading, so a picture made when something happens (a thumbnail, a finished drawing) is ready
+	the same frame instead of one later. The PC records it on its own and sends it to the GPU at
+	render_target_end without waiting; the GPU runs work in the order it is sent, so the frame that draws
+	the texture comes after it. PC only for now: the 3DS and Vita stop with a message (on the Vita it will
+	be a scene of its own, which keeps the order above).
+
+		if piece_finished {
+			mb.render_target_start(&piece.target, mb.WHITE)
+			mb.screen_start(); /* the cells */ mb.screen_end()
+			mb.render_target_end()   // piece.target.texture can be drawn from here
+		}
+
 	The target is the same size for ever (it does not follow a window resize), and does not nest.
 */
 
@@ -84,6 +97,8 @@ Render_Target_State :: struct {
 	internal_frame:bool, // render_start began the internal target and render_end has to finish it
 	suspended:Render_Target, // the 3DS: the active target, set aside while the bottom screen is drawn
 	suspended_active:bool,
+	in_frame:bool, // between render_start and render_end
+	own_recording:bool, // the active target was started outside a frame, so render_target_end sends it to the GPU
 }
 
 /*The size of the screen being drawn for: the window on PC and the Vita, the top screen on the 3DS*/
@@ -246,16 +261,18 @@ resize_render_target :: proc(target:^Render_Target, width, height:i32) -> (resiz
 /*
 	Everything drawn until render_target_end goes into `target`: cameras, screen_start, text, as usual, in the
 	target's pixels. Clears colour (and depth) to `clear_color`; pass nil to keep what was drawn before.
-	Between render_start and render_end, before anything is drawn to the screen, not inside camera_start, not nested
+	Between render_start and render_end before anything is drawn to the screen, or outside a frame (PC only for now);
+	not inside camera_start, not nested
 */
 render_target_start :: proc(target:^Render_Target, clear_color:Maybe([4]f32) = [4]f32{0, 0, 0, 0}) {
 	state := &mbi.render_target_state
 	ensure(mbi.camera_active == false, "render_target_start was called inside camera_start")
 	ensure(state.internal_frame == false, "A render target cannot be drawn while set_internal_resolution is on: it already is one")
 	ensure(state.is_active == false, "Render targets do not nest")
-	ensure(state.screen_drawn == false, "Draw every render target before the screen: something was already drawn to the screen this frame")
+	ensure(state.in_frame == false || state.screen_drawn == false, "Draw every render target before the screen: something was already drawn to the screen this frame")
 	ensure(target.width > 0, "The render target was never created")
 
+	if state.in_frame == false do state.own_recording = begin_render_target_recording()
 	bind_render_target(target, clear_color)
 	state.active = target^
 	state.is_active = true
@@ -268,8 +285,10 @@ render_target_end :: proc() {
 	ensure(mbi.camera_active == false, "render_target_end was called before camera_end")
 
 	unbind_render_target(&state.active)
+	if state.own_recording do end_render_target_recording()
 	state.active = {}
 	state.is_active = false
+	state.own_recording = false
 }
 
 /*
@@ -360,7 +379,9 @@ get_internal_resolution :: proc() -> [2]i32 {
 @(private)
 begin_internal_frame :: proc() {
 	state := &mbi.render_target_state
+	ensure(state.is_active == false, "render_start was called between render_target_start and render_target_end")
 	state.screen_drawn = false
+	state.in_frame = true
 	if is_internal_resolution_on() == false do return
 
 	prepare_internal_target() // a no-op unless the screen changed size (a PC window resized)
@@ -373,6 +394,7 @@ begin_internal_frame :: proc() {
 @(private)
 end_internal_frame :: proc() {
 	state := &mbi.render_target_state
+	defer state.in_frame = false // after the internal target's own render_target_end, which is still inside the frame
 	if state.internal_frame == false do return
 	state.internal_frame = false
 	render_target_end()

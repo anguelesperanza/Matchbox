@@ -103,6 +103,7 @@ Gpu_Recording :: struct {
 	command_buffer: ^nri.CommandBuffer,
 	swapchain_texture: u32,
 	acquire_semaphore: ^nri.Fence,
+	target_only: bool, // a render target drawn outside a frame: no frame pass to go back to, no swapchain texture
 }
 
 // Settings the PC's GPU code works with, in mbi.gpu_settings
@@ -446,6 +447,38 @@ end_gpu_windowless_frame :: proc() {
 	gpu.frame_index += 1
 	gpu.core.Wait(gpu.frame_fence, gpu.frame_index)
 	release_retired_gpu_objects(gpu.frame_index)
+}
+
+/*
+	A render target drawn outside a frame (render_target.odin) records into the next frame slot, like a frame, but with no
+	pass open: the target's pass is the only one. Taking a slot means the frame after it may wait for the GPU one frame
+	sooner, which is the price of drawing it now rather than holding it for the next render_start
+*/
+@(private)
+begin_gpu_target_recording :: proc() {
+	gpu := &mbi.gpu
+	frame := reuse_gpu_frame_slot()
+	ensure(gpu.core.BeginCommandBuffer(frame.command_buffer, nil) == .SUCCESS, "BeginCommandBuffer failed")
+	gpu.recording = {active = true, command_buffer = frame.command_buffer, target_only = true}
+	begin_gpu_draws(frame)
+}
+
+/*
+	Sends the target's commands without waiting for them: the queue runs submissions in order, so any later frame that
+	samples the texture runs after it. The fence is signalled as for a frame, so the slot and retired objects are freed the same way
+*/
+@(private)
+end_gpu_target_recording :: proc() {
+	gpu := &mbi.gpu
+	end_gpu_pass()
+	command_buffer := gpu.recording.command_buffer
+	gpu.recording = {}
+	ensure(gpu.core.EndCommandBuffer(command_buffer) == .SUCCESS, "EndCommandBuffer failed")
+	unmap_gpu_upload_memory(&gpu.frames[gpu.frame_index % MAX_GPU_FRAMES].upload)
+	signal := nri.FenceSubmitDesc{fence = gpu.frame_fence, value = 1 + gpu.frame_index, stages = nri.STAGEBITS_ALL}
+	submit := nri.QueueSubmitDesc{commandBuffers = &command_buffer, commandBufferNum = 1, signalFences = &signal, signalFenceNum = 1}
+	ensure(gpu.core.QueueSubmit(gpu.queue, &submit) == .SUCCESS, "QueueSubmit failed")
+	gpu.frame_index += 1
 }
 
 /*render_end: the frame target goes into the swapchain texture, which is presented*/

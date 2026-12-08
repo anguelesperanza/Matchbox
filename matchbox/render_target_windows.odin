@@ -24,6 +24,22 @@ free_render_target :: proc(target:^Render_Target) {
 	free_gpu_render_target(target)
 }
 
+/*
+	A target started outside a frame records on its own: returns true when it began a recording, which
+	end_render_target_recording then sends. False inside a recording already (a frame, or a pixel test's windowless one)
+*/
+@(private)
+begin_render_target_recording :: proc() -> bool {
+	if mbi.gpu.recording.active do return false
+	begin_gpu_target_recording()
+	return true
+}
+
+@(private)
+end_render_target_recording :: proc() {
+	end_gpu_target_recording()
+}
+
 /*Ends the pass being drawn and begins the target's, cleared to `clear_color` unless it is nil*/
 @(private)
 bind_render_target :: proc(target:^Render_Target, clear_color:Maybe([4]f32)) {

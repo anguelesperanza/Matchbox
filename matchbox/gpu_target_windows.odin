@@ -305,7 +305,8 @@ unbind_gpu_render_target :: proc(target: ^Render_Target) {
 		record_gpu_texture_barrier(target.texture.gpu_texture, get_gpu_color_attachment_state(), get_gpu_sampled_state())
 	}
 	if len(target.gpu_levels) > 0 do record_gpu_target_levels(target^)
-	begin_gpu_pass(get_gpu_frame_pass(), nil)
+	// Outside a frame there is no frame pass, and before the first frame no frame target either
+	if !gpu.recording.target_only do begin_gpu_pass(get_gpu_frame_pass(), nil)
 }
 
 @(private)
@@ -419,7 +420,7 @@ read_gpu_render_target_pixels :: proc(target: Render_Target, allocator := contex
 @(private)
 read_gpu_frame_pixels :: proc(allocator := context.allocator) -> (pixels: []u8, size: [2]i32) {
 	gpu := &mbi.gpu
-	if !gpu.recording.active do return nil, {}
+	if !gpu.recording.active || gpu.recording.target_only do return nil, {}
 	target := &gpu.frame_target
 	begin_gpu_readback()
 	source, state := target.color.texture, get_gpu_color_attachment_state()

@@ -44,6 +44,19 @@ when VITA {
 		free(target.gfx_target)
 	}
 
+	/*
+		A target outside a frame is PC only until the handheld backends get it (it waits on the rendering API being
+		settled). Stopping says so; drawing nothing would leave the game wondering why its picture is blank
+	*/
+	@(private)
+	begin_render_target_recording :: proc() -> bool {
+		ensure(false, "A render target drawn outside a frame (before render_start or after render_end) is PC only for now: draw it between render_start and render_end")
+		return false
+	}
+
+	@(private)
+	end_render_target_recording :: proc() {}
+
 	@(private)
 	bind_render_target :: proc(target:^Render_Target, clear_color:Maybe([4]f32)) {
 		ensure(mbi.screen_scene_open == false, "Draw every render target before the screen: the screen's scene is already open")

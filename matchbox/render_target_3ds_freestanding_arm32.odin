@@ -43,6 +43,19 @@ when !VITA {
 	}
 
 	/*
+		A target outside a frame is PC only until the handheld backends get it (it waits on the rendering API being
+		settled). Stopping says so; drawing nothing would leave the game wondering why its picture is blank
+	*/
+	@(private)
+	begin_render_target_recording :: proc() -> bool {
+		ensure(false, "A render target drawn outside a frame (before render_start or after render_end) is PC only for now: draw it between render_start and render_end")
+		return false
+	}
+
+	@(private)
+	end_render_target_recording :: proc() {}
+
+	/*
 		Points the frame at the target, puts the viewport on the picture in the canvas's corner, and clears unless
 		`clear_color` is nil.
 

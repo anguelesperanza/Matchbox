@@ -161,7 +161,7 @@ Shadow_Settings :: struct {
 	*/
 	center:[3]f32,
 	radius:f32,
-	depth_bias:f32, // how much nearer to the light than the map a point must be to count as lit, in the map's 0..1 depth; 0.002. Too small stripes surfaces, too big lifts shadows off their casters
+	depth_bias:f32, // how much nearer to the light than the map a point must be to count as lit, as a share of the map's depth range, the near plane to `radius` (a sun's box is twice that deep); 0.002, 4 cm at a radius of 20. Too small stripes surfaces, too big lifts shadows off their casters
 	normal_offset:f32, // how far, world units, a point is pushed out along its normal before it is looked up, which cures the stripes on slopes the depth bias cannot; 0.02
 }
 

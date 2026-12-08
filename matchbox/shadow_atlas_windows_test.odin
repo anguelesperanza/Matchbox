@@ -84,6 +84,7 @@ the_shadow_atlas_draws_on_every_api :: proc(t:^testing.T) {
 		check_area_light_shadow(t, &scene, entry.name)
 		check_wide_spot_shadow(t, &scene, entry.name)
 		check_soft_shadow_edge(t, &scene, entry.name)
+		check_thin_wall(t, &scene, entry.name)
 
 		destroy_mesh(scene.caster)
 		destroy_mesh(scene.floor)
@@ -251,4 +252,40 @@ check_soft_shadow_edge :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
 	testing.expectf(t, hard <= 20, "%v: a hard shadow's edges took %d pixels of the row", name, hard)
 	testing.expectf(t, soft >= hard + 16, "%v: a bulb of radius 0.4 gave %d pixels of edge, a hard one %d", name, soft, hard)
 	testing.expectf(t, hard_middle <= 3 && soft_middle <= 3, "%v: under the caster's middle was %v hard and %v soft", name, hard_middle, soft_middle)
+}
+
+/*
+	A bulb 4 m off to the left at knee height, a wall 0.2 m thick standing between it and the floor's middle, which is 0.475 m past the wall's
+	near face along the cube face's axis. Each wall in a house is like this, and the floor just behind it must be dark: when the bias was a
+	step of the map's 1/z-shaped depth it came to 0.69 m out here, and the floor was as bright as with no wall at all (87). Hard and soft
+*/
+@(private = "file")
+check_thin_wall :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
+	set_lighting({enabled = true, shadow = {resolution = 512, radius = 12}})
+	vertices, indices := create_cube_geometry(1, false, context.temp_allocator)
+	box := create_lit_mesh(vertices, indices)
+	defer destroy_mesh(box)
+	wall := linalg.matrix4_translate_f32({-0.2, 0.5, 0}) * linalg.matrix4_scale_f32({0.2, 1, 2})
+
+	for radius in ([2]f32{0, 0.1}) {
+		bulb := create_point_light({-4, 0.8, 0})
+		bulb.specular = {}
+		bulb.casts_shadow = true
+		bulb.source_radius = radius
+		set_lights({bulb})
+		middle: [2]u8
+		for casting, index in ([2]bool{true, false}) {
+			render_target_start(&scene.target, [4]f32{0, 0, 0, 1})
+			camera_start(create_camera_3d({0, 3, 0.001}, {0, 0, 0}, 50))
+			set_shadow_casting(false)
+			render_mesh(scene.floor)
+			set_shadow_casting(casting)
+			render_mesh(box, wall)
+			set_shadow_casting(false)
+			camera_end()
+			render_target_end()
+			middle[index] = read_render_target_pixels(scene.target, context.temp_allocator)[(4 * 8 + 4) * 4]
+		}
+		testing.expectf(t, middle[0] <= 3 && middle[1] > 20, "%v: behind a 0.2 m wall from a bulb of radius %v the floor was %v, %v without the wall's shadow", name, radius, middle[0], middle[1])
+	}
 }

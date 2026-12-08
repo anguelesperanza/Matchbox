@@ -133,6 +133,11 @@ float mbs_shadow_distance(float4 depth, float z) {
     return depth.w > 0.5 ? depth.x * depth.y / (depth.y - z * (depth.y - depth.x)) : depth.x + z * (depth.y - depth.x);
 }
 
+// The other way: the tile's depth for a distance from the light
+float mbs_shadow_depth(float4 depth, float distance) {
+    return depth.w > 0.5 ? depth.y * (distance - depth.x) / (distance * (depth.y - depth.x)) : (distance - depth.x) / (depth.y - depth.x);
+}
+
 // How wide the penumbra is, in the tile's uv, for a blocker and a point at these distances from the light (mbs_light_shadow_tile says why)
 float mbs_shadow_spread(float4 depth, float receiver, float blocker) {
     return depth.w > 0.5 ? depth.z * (receiver - blocker) / (blocker * receiver) : depth.z * (receiver - blocker);
@@ -157,8 +162,12 @@ float mbs_light_shadow_tile(int t, float4 p) {
     float2 low = rect.xy + margin;
     float2 high = rect.xy + rect.zw - margin;
     float2 uv = clamp(rect.xy + local * rect.zw, low, high);
-    float compare = ndc.z - lights_shadow_params.z;
     float4 depth = lights_tile_depth[t];
+    // The bias is taken off the point's distance from the light, not its depth: a perspective tile's depth is 1/z-shaped, so a fixed
+    // step of it was 0.16 m at 2 m from a bulb and 0.64 m at 4 m, and a point that far behind a 0.2 m wall was lit through it. As a
+    // share of the depth range it is what it always was for a sun, whose box's depth is straight
+    float receiver = mbs_shadow_distance(depth, ndc.z);
+    float compare = mbs_shadow_depth(depth, receiver - lights_shadow_params.z * (depth.y - depth.x));
     if (depth.z <= 0.0) {
         float lit = 0.0;
         for (int dy = -1; dy <= 1; dy++) {
@@ -173,7 +182,6 @@ float mbs_light_shadow_tile(int t, float4 p) {
     // search looks where a blocker could hide part of the light, which is widest for one right by the light; both are held to a
     // twentieth of the tile, so a far wall's shadow stays a shadow rather than a smear, and to a texel and a half at least
     float texel = lights_shadow_params.y / rect.z; // one texel, in the tile's uv
-    float receiver = mbs_shadow_distance(depth, ndc.z);
     float search = clamp(mbs_shadow_spread(depth, receiver, depth.x + 1e-3 * (depth.y - depth.x)), texel * 1.5, 0.05);
     // The disk is turned by a hash of the point, so neighbouring pixels sample different spots and the steps between texels become noise
     float turn = frac(sin(dot(p.xyz, float3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2831853;

@@ -94,6 +94,9 @@ LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color",
 	  - lights_eye_to_world_x .. _z: the rows of the matrix taking an eye-space point back to the world, so a world-space
 	    box can be tested from the eye-space point the light functions have
 	  - lights_volume_params: x how many ambient volumes there are
+	  - lights_eye_to_clip_x, _y, _w: the camera's projection's rows, taking an eye-space point to clip space, which finds
+	    the pixel a point is drawn at in the ambient occlusion map
+	  - lights_occlusion_params: x 1 when this camera drew an ambient occlusion map, y and z its size in pixels
 	  - lights_volume_min / _max: an ambient volume's box, world space; lights_volume_color its colour, linear, added to
 	    the ambient of a lit point inside it (Ambient_Volume in light.odin)
 	  - lights_shadow_light: per light slot, x its first tile in the shadow atlas (-1 for no shadow), y how many it has:
@@ -102,7 +105,7 @@ LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color",
 	    lights_tile_rect its place in the atlas, uv: the corner in xy and the size in zw
 */
 @(rodata)
-LIGHT_PC_ROW_NAMES := [?]string{"lights_eye_to_world_x", "lights_eye_to_world_y", "lights_eye_to_world_z", "lights_volume_params"}
+LIGHT_PC_ROW_NAMES := [?]string{"lights_eye_to_world_x", "lights_eye_to_world_y", "lights_eye_to_world_z", "lights_volume_params", "lights_eye_to_clip_x", "lights_eye_to_clip_y", "lights_eye_to_clip_w", "lights_occlusion_params"}
 
 // How many ambient volumes PC's block has room for: the engine's MAX_AMBIENT_VOLUMES must say the same
 MAX_AMBIENT_VOLUMES :: 16
@@ -150,6 +153,7 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	write_light_finish(builder) // first: the sums below are limited by it
 	write_light_shadow(builder)
 	write_light_volume(builder)
+	write_light_occlusion(builder)
 
 	// One light seen from a pixel: the way to it in `l`, and how much of it arrives (the distance fade and a spot's
 	// cone), 1 for a sun. `position` is the pixel in eye space, which is the view vector negated
@@ -202,6 +206,7 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	// A hemisphere blends from the ground's colour (facing down) to the sky's (facing up); a flat ambient has lights_up.w = 0
 	fmt.sbprintln(builder, "    float3 sum = lerp(lights_ambient.rgb, lerp(lights_ground.rgb, lights_ambient.rgb, dot(n, lights_up.xyz) * 0.5 + 0.5), lights_up.w);")
 	fmt.sbprintln(builder, "    sum += mbs_light_volume(-view, n);")
+	fmt.sbprintln(builder, "    sum *= mbs_light_occlusion(-view);")
 	fmt.sbprintfln(builder, "    int total = (int)(%s);", loop_end)
 	fmt.sbprintln(builder, "    for (int i = 0; i < total; i++) {")
 	fmt.sbprintln(builder, "        float3 l;")
@@ -293,6 +298,29 @@ float3 mbs_light_volume(float3 position, float3 n) {
         if (all(world >= lights_volume_min[i].xyz) && all(world <= lights_volume_max[i].xyz)) return lights_volume_color[i].rgb;
     }
     return float3(0.0, 0.0, 0.0);
+}
+`)
+}
+
+/*
+	How much of the ambient reaches a point, from the camera's ambient occlusion map (PC only; Lighting_Settings.ambient_occlusion in
+	light.odin). The map is at t5, one value a pixel at the camera's size, so the point is projected to find its pixel and read with Load:
+	a sampler would blend across an edge between a near and a far surface. Load, not SV_Position, so a per-vertex shader can call it too.
+	With no map (lights_occlusion_params.x 0) nothing is read: white is bound there then, and Load outside a 1 x 1 texture answers 0
+*/
+@(private = "file")
+write_light_occlusion :: proc(builder: ^strings.Builder) {
+	fmt.sbprint(builder, `
+Texture2D<float> mbs_occlusion_map : register(t5 MBS_TEXTURE_SPACE);
+
+float mbs_light_occlusion(float3 position) {
+    if (lights_occlusion_params.x < 0.5) return 1.0;
+    float4 p = float4(position, 1.0);
+    float3 clip = float3(dot(lights_eye_to_clip_x, p), dot(lights_eye_to_clip_y, p), dot(lights_eye_to_clip_w, p));
+    if (clip.z <= 1e-6) return 1.0;
+    float2 pixel = float2(clip.x / clip.z * 0.5 + 0.5, 0.5 - clip.y / clip.z * 0.5) * lights_occlusion_params.yz;
+    int2 at = clamp(int2(pixel), int2(0, 0), int2(lights_occlusion_params.yz) - 1);
+    return mbs_occlusion_map.Load(int3(at, 0));
 }
 `)
 }

@@ -203,6 +203,7 @@ set_lights_constants :: proc() {
 		block = calculate_lights_block(mbi.lighting, mbi.view)
 		// A screen pass draws no shadow atlas (render_shadow_map), so a lit mesh in one is not shadowed by whatever the last world camera left
 		if mbi.screen_pass do for &light in block.shadow_light do light = {-1, 0, 0, 0}
+		set_occlusion_rows(&block)
 	}
 	mbi.gpu.draw.constants[.LIGHTS] = write_gpu_constants(&block, size_of(Lights_Block))
 }
@@ -310,6 +311,7 @@ camera_end :: proc() {
 	sort_render_queue()
 	set_lights_constants()
 	render_shadow_map()
+	render_ambient_occlusion()
 	draw_pending_skybox() // first, so everything else covers it
 
 	target_pixels := get_draw_size()

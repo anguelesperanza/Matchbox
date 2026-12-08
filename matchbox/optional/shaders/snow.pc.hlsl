@@ -62,6 +62,10 @@ cbuffer mbs_lights_block : register(b3) {
     float4 lights_eye_to_world_y;
     float4 lights_eye_to_world_z;
     float4 lights_volume_params;
+    float4 lights_eye_to_clip_x;
+    float4 lights_eye_to_clip_y;
+    float4 lights_eye_to_clip_w;
+    float4 lights_occlusion_params;
     float4 lights_volume_min[16];
     float4 lights_volume_max[16];
     float4 lights_volume_color[16];
@@ -166,6 +170,18 @@ float3 mbs_light_volume(float3 position, float3 n) {
     return float3(0.0, 0.0, 0.0);
 }
 
+Texture2D<float> mbs_occlusion_map : register(t5 MBS_TEXTURE_SPACE);
+
+float mbs_light_occlusion(float3 position) {
+    if (lights_occlusion_params.x < 0.5) return 1.0;
+    float4 p = float4(position, 1.0);
+    float3 clip = float3(dot(lights_eye_to_clip_x, p), dot(lights_eye_to_clip_y, p), dot(lights_eye_to_clip_w, p));
+    if (clip.z <= 1e-6) return 1.0;
+    float2 pixel = float2(clip.x / clip.z * 0.5 + 0.5, 0.5 - clip.y / clip.z * 0.5) * lights_occlusion_params.yz;
+    int2 at = clamp(int2(pixel), int2(0, 0), int2(lights_occlusion_params.yz) - 1);
+    return mbs_occlusion_map.Load(int3(at, 0));
+}
+
 float mbs_light_sample(int i, float3 position, out float3 l) {
     float kind = lights_position[i].w;
     float arrives;
@@ -204,6 +220,7 @@ float4 mbs_light_diffuse(float4 q, float3 view) {
     float3 n = mbs_light_normal(q);
     float3 sum = lerp(lights_ambient.rgb, lerp(lights_ground.rgb, lights_ambient.rgb, dot(n, lights_up.xyz) * 0.5 + 0.5), lights_up.w);
     sum += mbs_light_volume(-view, n);
+    sum *= mbs_light_occlusion(-view);
     int total = (int)(lights_count);
     for (int i = 0; i < total; i++) {
         float3 l;

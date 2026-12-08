@@ -54,6 +54,14 @@ lighting_starts_off :: proc(t:^testing.T) {
 	testing.expect_value(t, MAX_LIGHTS, 8)
 }
 
+// Zero in an ambient occlusion setting is its default, and a strength past 1 is held at 1: more than all of the ambient cannot be taken away
+@(test)
+the_ambient_occlusion_defaults_fill_the_zeros :: proc(t:^testing.T) {
+	testing.expect_value(t, get_ambient_occlusion_settings({enabled = true}), Ambient_Occlusion_Settings{enabled = true, radius = 0.5, strength = 1})
+	testing.expect_value(t, get_ambient_occlusion_settings({radius = 2, strength = 0.25}), Ambient_Occlusion_Settings{radius = 2, strength = 0.25})
+	testing.expect_value(t, get_ambient_occlusion_settings({strength = 3}).strength, 1)
+}
+
 // The block is laid out as mbsc's HLSL declares it: ambient, five arrays of 64 rows, the count, padding to a full row
 @(test)
 the_lights_block_matches_the_hlsl_layout :: proc(t:^testing.T) {

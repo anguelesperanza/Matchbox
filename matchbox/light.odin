@@ -151,6 +151,18 @@ Shadow_Settings :: struct {
 }
 
 /*
+	Screen-space ambient occlusion (PC only): the ambient darkened where nearby surfaces hide a point from it, in corners, under things
+	and where objects meet the floor. Only the ambient is darkened, the flat or hemisphere ambient and the ambient volumes', so a lamp
+	still lights a corner fully. It is worked out from the depth of the opaque things the camera draws, each camera on its own, and lit
+	models read it; unlit ones, sprites and text do not. Zero in a field means its default
+*/
+Ambient_Occlusion_Settings :: struct {
+	enabled:bool,
+	radius:f32, // how far, world units, a surface may be from a point and still hide the ambient from it; 0.5. Bigger darkens wider areas and shows more of the noise the blur hides
+	strength:f32, // how dark a fully hidden point gets, 0..1; 1, which leaves it black
+}
+
+/*
 	A box of extra ambient light, for the light a room's walls bounce around it (PC only; set_ambient_volumes). A lit point
 	inside the box gets `color` added to the scene's ambient. Where boxes overlap, the first in the list counts
 */
@@ -181,6 +193,7 @@ Lighting_Settings :: struct {
 	exposure:f32, // multiplies the lit colour before the tonemap; 0 is read as 1, since an exposure of 0 would be a black screen and not a choice
 	tonemap:Tonemap,
 	shadow:Shadow_Settings,
+	ambient_occlusion:Ambient_Occlusion_Settings, // PC only: the handhelds draw without it and warn once
 	mode:Lighting_Mode, // for every part whose material doesn't choose (Material.lighting)
 }
 
@@ -228,11 +241,16 @@ Lights_Block :: struct {
 	// The shadow: y a texel's width in the atlas, z the depth bias, w the normal offset (PC only, though the row is the handhelds' too)
 	shadow_parameters:Scene_Row,
 	// PC only (mbsc's LIGHT_PC_ROW_NAMES and LIGHT_PC_ARRAYS): the rows taking an eye-space point back to the world, the volume count in x of
-	// volume_parameters, and each ambient volume's box and colour
+	// volume_parameters, the projection's x, y and w rows and the ambient occlusion map's use and size (both filled by set_lights_constants,
+	// which knows the camera's pass), and each ambient volume's box and colour
 	eye_to_world_x:Pc_Row,
 	eye_to_world_y:Pc_Row,
 	eye_to_world_z:Pc_Row,
 	volume_parameters:Pc_Row,
+	eye_to_clip_x:Pc_Row,
+	eye_to_clip_y:Pc_Row,
+	eye_to_clip_w:Pc_Row,
+	occlusion_parameters:Pc_Row, // x 1 when the map was drawn, y and z its size in pixels
 	volume_minimum:[MAX_AMBIENT_VOLUMES]Pc_Row,
 	volume_maximum:[MAX_AMBIENT_VOLUMES]Pc_Row,
 	volume_color:[MAX_AMBIENT_VOLUMES]Pc_Row,
@@ -323,6 +341,9 @@ set_lights :: proc(lights:[]Light) {
 	The whole struct is replaced each call, like set_lights replaces the whole list.
 */
 set_lighting :: proc(settings := Lighting_Settings{enabled = true, ambient = {0.2, 0.2, 0.2, 1}}) {
+	when ODIN_OS != .Windows {
+		if settings.ambient_occlusion.enabled do warn_target_gap(.AMBIENT_OCCLUSION, "Ambient occlusion is PC only: this target draws without it")
+	}
 	mbi.lighting.settings = settings
 }
 
@@ -354,6 +375,15 @@ set_ambient_volumes :: proc(volumes:[]Ambient_Volume) {
 	mbi.lighting.volumes = {}
 	copy(mbi.lighting.volumes[:], volumes)
 	mbi.lighting.volume_count = min(len(volumes), MAX_AMBIENT_VOLUMES)
+}
+
+// get_ambient_occlusion_settings is what set_lighting's Ambient_Occlusion_Settings come to with the defaults filled in where it was left zero.
+get_ambient_occlusion_settings :: proc(settings:Ambient_Occlusion_Settings) -> Ambient_Occlusion_Settings {
+	filled := settings
+	if filled.radius <= 0 do filled.radius = 0.5
+	if filled.strength <= 0 do filled.strength = 1
+	filled.strength = min(filled.strength, 1)
+	return filled
 }
 
 // get_shadow_settings is what set_lighting's Shadow_Settings come to with the defaults filled in where it was left zero.

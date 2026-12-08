@@ -73,6 +73,7 @@ Backend_State :: struct {
 	right_trigger_as_button_value:f32,
 
 	shadow_map:Shadow_Map, // the caster's depth, drawn at camera_end when a light casts (shadow_windows.odin)
+	ambient_occlusion:Ambient_Occlusion_Map, // drawn at camera_end when Lighting_Settings.ambient_occlusion is on (ambient_occlusion_windows.odin)
 	camera_view_projection:matrix[4, 4]f32, // what camera_start set the frame constants to, which the shadow pass puts back
 
 	// The three shaders, each with what it reads (render_windows.odin). `pipeline` (shaders/mesh.mbs) draws

@@ -8,9 +8,10 @@ import "core:testing"
 // The reflection file is read as text and the game's values are written into a plain byte slice, so none of this
 // needs a window or a GPU.
 
-// The mesh shader's own reflection file, and one from tools/mbsc made with every kind of game uniform
+// The mesh shader's own reflection file, and mbsc's golden one with every kind of game uniform. That one lives here, not
+// in tools/mbsc, because a game vendors only matchbox/ and Odin builds _test files too: a load outside it breaks the build
 MESH_REFLECTION :: #load("shaders/mesh.pc.refl", string)
-UNIFORMS_REFLECTION :: #load("../tools/mbsc/testdata/uniforms_pc.refl", string)
+UNIFORMS_REFLECTION :: #load("testdata/uniforms_pc.refl", string)
 
 read_f32 :: proc(block:[]byte, offset:int) -> f32 {
 	return (cast(^f32)&block[offset])^

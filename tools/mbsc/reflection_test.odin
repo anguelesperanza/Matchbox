@@ -66,8 +66,9 @@ every_kind_of_game_uniform_gives_the_golden_reflection :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 
 	text := reflect(t, no_carriage_returns(#load("testdata/uniforms.mbs", string)))
-	want := no_carriage_returns(#load("testdata/uniforms_pc.refl", string))
-	testing.expect(t, text == want, "the reflection of testdata/uniforms.mbs differs from testdata/uniforms_pc.refl")
+	// The golden file is in matchbox/testdata, where the engine's reflection test reads it too
+	want := no_carriage_returns(#load("../../matchbox/testdata/uniforms_pc.refl", string))
+	testing.expect(t, text == want, "the reflection of testdata/uniforms.mbs differs from matchbox/testdata/uniforms_pc.refl")
 	if text != want {
 		fmt.eprintfln("--- got ---\n%s--- want ---\n%s", text, want)
 	}

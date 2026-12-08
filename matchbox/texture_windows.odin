@@ -10,14 +10,10 @@ package matchbox
 	uses core:image for image decoding
 */
 
-import win "core:sys/windows"
 import "core:os"
 import "core:strings"
 import "core:image"
 import _ "core:image/png" // registers the PNG decoder
-
-import "vendor:directx/d3d11"
-
 
 
 load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (texture:Texture) {
@@ -78,36 +74,7 @@ load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR) -> (
 	one frame, one pixel per unit. The caller owns `pixels` and can free them afterwards.
 */
 create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR) -> (texture:Texture) {
-	when NRI {
-		texture = create_gpu_texture(pixels, width, height, filter)
-		set_default_texture_meta(&texture)
-		return
-	}
-	description := d3d11.TEXTURE2D_DESC {
-		Width = cast(u32)width,
-		Height = cast(u32)height,
-		MipLevels = 1,
-		ArraySize = 1,
-		Format = .R8G8B8A8_UNORM_SRGB, // the picture is sRGB, the GPU decodes it to linear light when it is sampled
-		Usage = .IMMUTABLE,
-		BindFlags = {.SHADER_RESOURCE},
-		SampleDesc = {Count = 1},
-	}
-
-	data := d3d11.SUBRESOURCE_DATA {
-		pSysMem = pixels,
-		SysMemPitch = u32(width * 4), // bytes in one row
-	}
-
-	result := mbi.device->CreateTexture2D(&description, &data, &texture.texture)
-	ensure(win.SUCCEEDED(result), "Create texture failed")
-
-	result = mbi.device->CreateShaderResourceView(texture.texture, nil, &texture.view)
-	ensure(win.SUCCEEDED(result), "Create texture view failed")
-
-	texture.filter = filter
-	texture.width = width
-	texture.height = height
+	texture = create_gpu_texture(pixels, width, height, filter)
 	set_default_texture_meta(&texture)
 	return
 }
@@ -153,11 +120,12 @@ load_texture_meta :: proc(image_path:string) -> (meta:Texture_Meta, found:bool) 
 }
 
 
+/*Whether two Textures are the same picture on the GPU, rather than equal copies of the values around it*/
+@(private)
+is_same_texture :: proc(first, second:Texture) -> bool {
+	return first.gpu_texture == second.gpu_texture
+}
+
 destroy_texture :: proc(texture:Texture) {
-	when NRI {
-		destroy_gpu_texture(texture)
-		return
-	}
-	if texture.view != nil do texture.view->Release()
-	if texture.texture != nil do texture.texture->Release()
+	destroy_gpu_texture(texture)
 }

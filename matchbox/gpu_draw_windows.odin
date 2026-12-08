@@ -5,7 +5,7 @@ package matchbox
 /*
 	GPU drawing (PC, through NRI)
 	=============================
-	render_item on NRI: N4 of docs/nri_port_plan.md. What the D3D11 path set as separate states (depth, blend,
+	render_item's draw: N4 of docs/nri_port_plan.md. What D3D11 set as separate states (depth, blend,
 	rasterizer, input layout, shaders) is one pipeline here, made the first time a combination is drawn and kept.
 
 	**Binding.** One pipeline layout serves every shader, built-in and game:
@@ -13,8 +13,8 @@ package matchbox
 	  (checked as each shader is loaded). Each draw's blocks are written into the frame's upload memory and bound by
 	  offset, so no per-draw buffer or view is made
 	- textures are descriptor set 0 (register space 1), t0..t7: the draw's texture at the shader's first texture, the
-	  shadow map at t7 once the camera has drawn one, and the white texture everywhere else, as the D3D11 path left
-	  white in every other slot
+	  shadow map at t7 once the camera has drawn one, and the white texture everywhere else, which leaves the colour
+	  as it is when it is multiplied in
 	- samplers are descriptor set 1 (register space 2), s0..s6 all the draw's Filter_Mode, and s7 the shadow map's
 	  comparison sampler always: a shader declaring s7 a SamplerComparisonState is never handed a plain one
 	The spaces are what tools/mbsc/hlsl.odin's REGISTER_SPACES gives under dxc; fxc's DXBC has none and the D3D11
@@ -316,7 +316,7 @@ get_gpu_pipeline :: proc(key: Gpu_Pipeline_Key) -> ^nri.Pipeline {
 			d3d = {semanticName = strings.clone_to_cstring(attribute.name, context.temp_allocator)},
 			vk = {location = u32(index)},
 			offset = found.offset,
-			format = nri.ConvertDXGIFormatToNRI(u32(found.format)),
+			format = found.format,
 		}
 	}
 	stream := nri.VertexStreamDesc{bindingSlot = 0, stepRate = .PER_VERTEX, stride = u16(key.vertex_stride)}
@@ -400,7 +400,7 @@ write_gpu_constants :: proc(data: rawptr, size: int) -> Gpu_Constant_Binding {
 	return {view = allocation.view, offset = u32(allocation.offset), frame = gpu.frame_index}
 }
 
-/*set_scissor on NRI*/
+/*set_scissor's work: the scissor of the draws that follow*/
 @(private)
 set_gpu_scissor :: proc(rectangle: [4]i32) {
 	gpu := &mbi.gpu
@@ -410,7 +410,7 @@ set_gpu_scissor :: proc(rectangle: [4]i32) {
 }
 
 /*
-	render_item on NRI: the same choice of shader as D3D11's, then one pipeline, the blocks, the texture and the draw.
+	render_item's draw: the shader choose_render_pipeline picks, then one pipeline, the blocks, the texture and the draw.
 	`program` overrides the choice: the shadow pass draws every caster with the unlit shader's vertex stage
 */
 @(private)

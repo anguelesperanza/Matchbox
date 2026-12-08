@@ -4,12 +4,10 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 
-import "vendor:directx/d3d11"
-
 /*
 	What a loaded game shader holds (PC). `Shader.data` points at one. The shader is up to two pipelines, as the built-ins
-	are several: `plain` draws Vertex and Lit_Vertex meshes (name.pc.hlsl), `skinned` draws Skinned_Vertex ones
-	(name_skinned.pc.hlsl). The two share the game's uniforms: one block, written by set_shader_value, so they must
+	are several: `plain` draws Vertex and Lit_Vertex meshes (`name`), `skinned` draws Skinned_Vertex ones
+	(`name_skinned`). The two share the game's uniforms: one block, written by set_shader_value, so they must
 	declare the same ones
 */
 @(private)
@@ -21,16 +19,17 @@ Shader_Data :: struct {
 	skinned:          Render_Pipeline,
 	has_skinned:      bool,
 	reflection_texts: [2]string, // the reflections' strings point into these, so they live as long as the shader
-	game_constants:   ^d3d11.IBuffer,
-	game_shadow:      []byte,
+	game_shadow:      []byte, // the game's uniforms, kept on the CPU and written to the frame's upload memory when a draw needs them
 	game_dirty:       bool,
-	gpu_game_constants: Gpu_Constant_Binding, // where NRI last wrote game_shadow (gpu_draw_windows.odin)
+	gpu_game_constants: Gpu_Constant_Binding, // where game_shadow was last written (gpu_draw_windows.odin)
 }
 
 /*
-	Loads a game's shader by name, from `assets/pc/shaders/` and then `assets/shaders/`: `<name>.pc.hlsl` with its
-	`<name>.pc.refl`, both written by tools/mbsc, and optionally `<name>_skinned.pc.hlsl` and `.pc.refl` for skinned
-	models. Compiles at once, so call it between frames, as with `load_model`. Stops with a message if the files are not there
+	Loads a game's shader by name, from `assets/pc/shaders/` and then `assets/shaders/`: the bytecode for the graphics API
+	in use (`<name>.pc.dxil`, `.pc.dxbc` or `.pc.spv`) with its `<name>.pc.refl`, all written by tools/mbsc, and
+	optionally the same for `<name>_skinned` for skinned models. A game ships all three kinds of bytecode, as it cannot
+	know which API the player's PC will start. Call it between frames, as with `load_model`. Stops with a message if the
+	files are not there
 */
 load_shader :: proc(name: string) -> Shader {
 	shader, ok := load_shader_checked(name)
@@ -39,9 +38,8 @@ load_shader :: proc(name: string) -> Shader {
 }
 
 /*
-	The same as load_shader, but a file that is not there or a reflection that cannot be read is `ok` = false, with the
-	reason printed, instead of a stop. A shader that does not compile still stops, with the compiler's message: that is a
-	mistake in the shader, not in what the game asked for
+	The same as load_shader, but a file that is not there, or bytecode or a reflection that cannot be read, is `ok` =
+	false, with the reason printed, instead of a stop
 */
 load_shader_checked :: proc(name: string) -> (shader: Shader, ok: bool) {
 	data := new(Shader_Data)
@@ -53,9 +51,7 @@ load_shader_checked :: proc(name: string) -> (shader: Shader, ok: bool) {
 	}
 	// Optional: a shader that leaves it out draws skinned meshes with the built-in
 	skinned_name := strings.concatenate({name, "_skinned"}, context.temp_allocator)
-	skinned_extension := ".pc.hlsl"
-	when NRI do skinned_extension = get_gpu_bytecode_extension()
-	if skinned_path, found := find_shader_file(skinned_name, skinned_extension); found {
+	if skinned_path, found := find_shader_file(skinned_name, get_gpu_bytecode_extension()); found {
 		delete(skinned_path)
 		if load_shader_variant(data, skinned_name, true) == false {
 			free_shader_data(data)
@@ -73,74 +69,14 @@ load_shader_checked :: proc(name: string) -> (shader: Shader, ok: bool) {
 	reflection := &data.plain.reflection if data.has_plain else &data.skinned.reflection
 	if reflection.blocks[.GAME].present && reflection.blocks[.GAME].size > 0 {
 		data.game_shadow = make([]byte, reflection.blocks[.GAME].size)
-		when !NRI do data.game_constants = create_constant_buffer(u32(len(data.game_shadow)))
 		data.game_dirty = true
 	}
 	return Shader{data = data}, true
 }
 
-/*Reads one `.pc.hlsl` and `.pc.refl` pair and makes its pipeline in `data`*/
+/*Reads one bytecode and `.pc.refl` pair and makes its program in `data`*/
 @(private = "file")
 load_shader_variant :: proc(data: ^Shader_Data, name: string, skinned: bool) -> bool {
-	when NRI do return load_gpu_shader_variant(data, name, skinned)
-	hlsl_path, hlsl_found := find_shader_file(name, ".pc.hlsl")
-	if hlsl_found == false {
-		print("No such shader file:", name)
-		return false
-	}
-	defer delete(hlsl_path)
-	refl_path, refl_found := find_shader_file(name, ".pc.refl")
-	if refl_found == false {
-		print("No reflection file for shader (build it with mbsc --emit-reflection):", name)
-		return false
-	}
-	defer delete(refl_path)
-
-	source, source_error := os.read_entire_file(hlsl_path, context.allocator)
-	if source_error != nil {
-		print("Could not read shader", hlsl_path)
-		return false
-	}
-	defer delete(source)
-	refl_bytes, refl_error := os.read_entire_file(refl_path, context.allocator)
-	if refl_error != nil {
-		print("Could not read shader reflection", refl_path)
-		return false
-	}
-	// Kept: the pipeline's reflection points into it
-	refl_text := string(refl_bytes)
-	data.reflection_texts[1 if skinned else 0] = refl_text
-
-	// create_render_pipeline parses it again and stops on a bad one; this way a bad file is `ok` = false instead
-	checked, parse_ok, parse_message := parse_reflection(refl_text)
-	if parse_ok == false {
-		print("Shader", name, ":", parse_message)
-		return false
-	}
-	destroy_reflection(&checked)
-
-	label := strings.clone_to_cstring(hlsl_path, context.temp_allocator)
-	pipeline := create_render_pipeline(source, refl_text, label, lit = true, skinned = skinned)
-	if skinned {
-		data.skinned = pipeline
-		data.has_skinned = true
-	} else {
-		data.plain = pipeline
-		data.has_plain = true
-		for attribute in pipeline.reflection.attributes {
-			if attribute.name == "normal" do data.reads_normal = true
-		}
-	}
-	return true
-}
-
-/*
-	load_shader_variant on NRI: the bytecode mbsc --emit-bytecode writes for the API in use (`<name>.pc.dxil`, `.pc.dxbc` or
-	`.pc.spv`) with the `.pc.refl`, rather than the HLSL compiled at load (decision 4): a game ships all three, as it
-	cannot know which API the player's PC will start
-*/
-@(private = "file")
-load_gpu_shader_variant :: proc(data: ^Shader_Data, name: string, skinned: bool) -> bool {
 	extension := get_gpu_bytecode_extension()
 	bytecode_path, bytecode_found := find_shader_file(name, extension)
 	if bytecode_found == false {
@@ -194,14 +130,8 @@ find_shader_file :: proc(name, extension: string) -> (path: string, found: bool)
 
 @(private = "file")
 free_shader_data :: proc(data: ^Shader_Data) {
-	when NRI {
-		if data.has_plain do destroy_gpu_program(&data.plain)
-		if data.has_skinned do destroy_gpu_program(&data.skinned)
-	} else {
-		if data.has_plain do destroy_render_pipeline(&data.plain)
-		if data.has_skinned do destroy_render_pipeline(&data.skinned)
-	}
-	if data.game_constants != nil do data.game_constants->Release()
+	if data.has_plain do destroy_gpu_program(&data.plain)
+	if data.has_skinned do destroy_gpu_program(&data.skinned)
 	for text in data.reflection_texts do delete(text)
 	delete(data.game_shadow)
 	delete(data.name)
@@ -226,14 +156,6 @@ choose_shader :: proc(item: Render_Item) -> ^Shader_Data {
 	facts := Shader_Facts{has_plain = data.has_plain, has_skinned = data.has_skinned, reads_normal = data.reads_normal}
 	// The rule is shared with the 3DS (shader_pica.odin)
 	return data if choose_shader_variant(facts, item.mesh.skinned, item.mesh.lit) != .NONE else nil
-}
-
-/*Copies a game shader's uniforms to the GPU if one was set since the last draw*/
-@(private)
-upload_shader_constants :: proc(data: ^Shader_Data) {
-	if data.game_dirty == false || data.game_constants == nil do return
-	update_buffer(data.game_constants, raw_data(data.game_shadow), len(data.game_shadow))
-	data.game_dirty = false
 }
 
 /*

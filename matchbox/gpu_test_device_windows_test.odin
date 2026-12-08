@@ -5,15 +5,12 @@ package matchbox
 import nri "nri"
 
 /*
-	The NRI half of the pixel tests' start_device and stop_device (render_target_, screen_pass_, shader_ and
-	skybox_windows_test.odin), used when they are built with `-define:MATCHBOX_NRI=true`. The public procs those tests
-	call go to whichever path the build has, so the same test checks D3D11 in the default build and NRI in this one,
-	with the same numbers (decision 7 of docs/nri_port_plan.md).
+	The pixel tests' start_device and stop_device (render_target_, screen_pass_, shader_ and skybox_windows_test.odin).
+	Their numbers are the ones they had on D3D11 (decision 7 of docs/nri_port_plan.md).
 
 	D3D12 on WARP with NRI's validation on, so a misuse it catches stops the test. A test runs inside one windowless
-	frame (begin_gpu_windowless_frame): D3D11 could draw into a target with no frame begun, NRI records into a frame's
-	command buffer, and the read-backs split that frame as they do in a game. The caller holds render_queue_lock and
-	puts `mbi` back, as before
+	frame (begin_gpu_windowless_frame): drawing records into a frame's command buffer, and the read-backs split that
+	frame as they do in a game. The caller holds render_queue_lock and puts `mbi` back
 */
 
 @(private)
@@ -36,7 +33,7 @@ stop_test_gpu :: proc() {
 	destroy_built_in_meshes()
 	mbi.sprite_mesh, mbi.triangle_mesh, mbi.line_mesh, mbi.circle_mesh = {}, {}, {}, {}
 	destroy_gpu()
-	// What destroy_pipeline frees on D3D11, besides its GPU objects
+	// What cleanup frees besides the GPU's objects
 	delete(mbi.opaque_items)
 	delete(mbi.transparent_items)
 	delete(mbi.skin_state.rows)

@@ -16,7 +16,7 @@ import "core:fmt"
 import "core:reflect"
 import "core:strconv"
 import "core:strings"
-import "vendor:directx/dxgi"
+import nri "nri"
 
 Reflected_Block :: struct {
 	present:bool,
@@ -254,7 +254,7 @@ check_engine_blocks :: proc(reflection:^Shader_Reflection) -> string {
 Vertex_Attribute :: struct {
 	name:string, // the `attr:"..."` tag of the shader
 	type:string,
-	format:dxgi.FORMAT,
+	format:nri.Format,
 	offset:u32,
 	lit:bool, // only a Lit_Vertex has it: a shader drawing plain Vertex meshes that read it would read the next vertex
 	skinned:bool, // only a Skinned_Vertex has it

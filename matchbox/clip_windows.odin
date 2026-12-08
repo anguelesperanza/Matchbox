@@ -11,9 +11,5 @@ set_scissor :: proc(item_clip: Clip_Rectangle, clipped: bool, target: [2]i32) {
 	if clipped {
 		rectangle = {item_clip.left, item_clip.top, item_clip.right, item_clip.bottom}
 	}
-	when NRI {
-		set_gpu_scissor({rectangle.left, rectangle.top, rectangle.right, rectangle.bottom})
-		return
-	}
-	mbi.device_context->RSSetScissorRects(1, &rectangle)
+	set_gpu_scissor({rectangle.left, rectangle.top, rectangle.right, rectangle.bottom})
 }

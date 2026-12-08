@@ -3,16 +3,14 @@
 package matchbox
 
 /*
-	The screen pass (the HUD): the order things are painted in, and what a clip does to them. Also the 3D lines, which need the same device. Drawn on a real D3D11 device
-	(the software one, WARP) into a render target and read back pixel by pixel, one unit a pixel so the numbers are by hand.
+	The screen pass (the HUD): the order things are painted in, and what a clip does to them. Also the 3D lines, which need the same device. Drawn on a real device
+	(D3D12 on WARP, the software one) into a render target and read back pixel by pixel, one unit a pixel so the numbers are by hand.
 	Colours are 0, 1 or a half, which sRGB leaves alone at 0 and 1; a see-through black over white is 0.5 linear, 188 in sRGB
 */
 
 import "core:sync"
 import "core:testing"
 
-import win "core:sys/windows"
-import "vendor:directx/d3d11"
 
 @(private = "file")
 Saved_Device :: struct {
@@ -31,59 +29,16 @@ Saved_Device :: struct {
 start_device :: proc() -> (saved: Saved_Device, ok: bool) {
 	sync.mutex_lock(&render_queue_lock)
 	saved = {mbi.backend, mbi.opaque_items, mbi.transparent_items, mbi.sprite_mesh, mbi.line_mesh, mbi.triangle_mesh, mbi.camera_active, mbi.render_target_state, mbi.clip}
-	when NRI {
-		// The NRI path, with what the D3D11 setup below resets (gpu_test_device_windows_test.odin)
-		if !start_test_gpu() do return saved, false
-		mbi.opaque_items = {}
-		mbi.transparent_items = {}
-		mbi.clip = {}
-		return saved, true
-	}
-
-	device: ^d3d11.IDevice
-	device_context: ^d3d11.IDeviceContext
-	result := d3d11.CreateDevice(nil, .WARP, nil, {}, nil, 0, d3d11.SDK_VERSION, &device, nil, &device_context)
-	if win.SUCCEEDED(result) == false do return saved, false
-
-	mbi.device = device
-	mbi.device_context = device_context
+	if !start_test_gpu() do return saved, false
 	mbi.opaque_items = {}
 	mbi.transparent_items = {}
 	mbi.clip = {}
-	mbi.framebuffer_view = nil
-	mbi.depth_view = nil
-	create_pipeline()
-	create_white_texture()
-	vertices, indices := create_quad_geometry()
-	mbi.sprite_mesh = create_mesh(vertices, indices)
-	delete(vertices)
-	delete(indices)
-	line_vertices, line_indices := create_line_geometry()
-	mbi.line_mesh = create_line_mesh(line_vertices, line_indices)
-	delete(line_vertices)
-	delete(line_indices)
-	triangle_vertices, triangle_indices := create_triangle_geometry()
-	mbi.triangle_mesh = create_mesh(triangle_vertices, triangle_indices)
-	delete(triangle_vertices)
-	delete(triangle_indices)
 	return saved, true
 }
 
 @(private = "file")
 stop_device :: proc(saved: Saved_Device) {
-	when NRI do stop_test_gpu()
-	if mbi.device != nil {
-		device := mbi.device
-		device_context := mbi.device_context
-		destroy_mesh(mbi.sprite_mesh)
-		destroy_mesh(mbi.line_mesh)
-		destroy_mesh(mbi.triangle_mesh)
-		mbi.white_texture_view->Release()
-		mbi.white_texture->Release()
-		destroy_pipeline()
-		device_context->Release()
-		device->Release()
-	}
+	stop_test_gpu()
 	mbi.backend = saved.backend
 	mbi.opaque_items = saved.opaque_items
 	mbi.transparent_items = saved.transparent_items

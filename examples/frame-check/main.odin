@@ -2,12 +2,11 @@ package frame_check
 
 /*
 	The frame loop alone: clear, present, resize, minimise, change the window's samples. Written for the NRI port's N2,
-	where the NRI path can do nothing else yet, and kept as the smallest program that shows a backend presents at all.
+	where the NRI path could do nothing else yet, and kept as the smallest program that shows a backend presents at all.
 	Run from the repository root:
 
-		odin run examples/frame-check -debug                          D3D11, as the PC is today
-		odin run examples/frame-check -debug -define:MATCHBOX_NRI=true   NRI: D3D12, falling back to D3D11
-		... -define:MATCHBOX_NRI=true -- vulkan                         forces one API (or d3d11, d3d12): set_graphics_api
+		odin run examples/frame-check -debug              D3D12, falling back to D3D11
+		odin run examples/frame-check -debug -- vulkan    forces one API (or d3d11, d3d12): set_graphics_api
 
 	The first three seconds are a fixed colour, sRGB {0.2, 0.4, 0.6}, so a capture can check the bytes (51, 102, 153 on every
 	backend); then it cycles, so a frozen picture shows presenting stopped. 1, 2, 4 and 8 ask for that many window

@@ -336,6 +336,30 @@ vendored NRI bindings; shia-test and the demo build; the 3DS and Vita checks are
 - The friend's Intel GPU: a build for them to run, which reports the API it chose (a hardware check for the user to arrange).
 - Done when: everything above passes and the old files have no D3D11 left.
 
+**N7 done (2026-12-07), but for the friend's Intel GPU, which waits on the user.** What changed:
+- NRI is the only PC path: the `MATCHBOX_NRI` define is gone, and the engine's D3D11 code with it (about 1500 lines). No
+  engine file imports `vendor:directx` any more, `dxgi` included: the vertex attribute formats are NRI's own. mbsc keeps
+  `d3d_compiler`, which makes the DXBC NRI's D3D11 backend draws with.
+- The pixel tests run on NRI with no define. `is_same_texture` (one per target) replaces a comparison of D3D11 texture
+  pointers in `destroy_render_target`, which was always unequal on NRI.
+- CLAUDE.md's build section: the counts, the bytecode being what the engine loads, the NRI library rebuild, the API choice.
+
+**Checked**, every PC example captured as N0 did, on D3D12, D3D11 and Vulkan, against `nri-testing/d3d11-reference`
+(the window frame and title bar left out):
+- Identical on all three APIs: camera-check (Vulkan within 1 level), clip-check, colour-check, data-check, fog-check,
+  handheld-boot, level-check.
+- msaa-check prints the reference's numbers exactly on D3D12 and D3D11. Vulkan counts 560 half-covered pixels in the
+  window and 321 in the target, against 568 and 324: the same GPU places its Vulkan samples a little differently.
+- line-check and ui-check on Vulkan: one-pixel lines step differently (520 and 1460 pixels along the lines);
+  line-check's probes still pass 9 of 9. Identical on D3D12 and D3D11.
+- What moves with time or frame count differs where it moves, and only there, on all three: billboard-check's coin,
+  gate-check's quad, model-check, text-check's and demo's counters, demo's square, render-target-check's timings and
+  marker, shia-test's idle frame, and ui-bench, whose load steps by frame. skybox-check, copied from the screen, differs
+  only at its edges.
+- 307 tests and mbsc's 147 pass, no leaks. Check and vet are clean apart from the vendored bindings. shia-test and the demo
+  build, and the 3DS and Vita checks are clean.
+- **Not done:** the Intel GPU build for the friend. **Not seen:** a skinned model (no `test_arm.glb`), as in N5.
+
 ## After this plan, not in it
 
 - **Ray tracing.** NRI's `NRIRayTracing` extension on D3D12 and Vulkan. Needs raygen, hit and miss stages from the shader front end:

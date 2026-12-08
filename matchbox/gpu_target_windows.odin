@@ -135,7 +135,7 @@ get_gpu_frame_pass :: proc() -> Gpu_Pass {
 	}
 }
 
-/*clear_background and clear_screen on NRI: fills the colour of the pass being drawn. `color` is sRGB and a clear writes linear values*/
+/*clear_background and clear_screen: fills the colour of the pass being drawn. `color` is sRGB and a clear writes linear values*/
 @(private)
 clear_gpu_pass :: proc(color: [4]f32) {
 	gpu := &mbi.gpu
@@ -216,7 +216,7 @@ create_gpu_texture_view :: proc(texture: ^nri.Texture, type: nri.TextureView, fo
 }
 
 /*
-	allocate_render_target on NRI. RGBA8 sRGB, as D3D11's (render_target_windows.odin says why sRGB). `texture` is the
+	allocate_render_target's work. RGBA8 sRGB (render_target_windows.odin says why). `texture` is the
 	single-sample picture a draw samples; a multisampled target draws into `gpu_msaa` and is resolved into it
 */
 @(private)
@@ -263,7 +263,7 @@ get_gpu_render_target_pass :: proc(target: ^Render_Target) -> Gpu_Pass {
 	}
 }
 
-/*bind_render_target on NRI: the frame's pass ends and the target's begins, cleared to `clear_color` unless it is nil*/
+/*bind_render_target: the frame's pass ends and the target's begins, cleared to `clear_color` unless it is nil*/
 @(private)
 bind_gpu_render_target :: proc(target: ^Render_Target, clear_color: Maybe([4]f32)) {
 	gpu := &mbi.gpu
@@ -275,7 +275,7 @@ bind_gpu_render_target :: proc(target: ^Render_Target, clear_color: Maybe([4]f32
 	begin_gpu_pass(get_gpu_render_target_pass(target), clear)
 }
 
-/*unbind_render_target on NRI: the target's picture is resolved if need be and made sampleable, and the frame drawn on*/
+/*unbind_render_target: the target's picture is resolved if need be and made sampleable, and the frame drawn on*/
 @(private)
 unbind_gpu_render_target :: proc(target: ^Render_Target) {
 	gpu := &mbi.gpu
@@ -290,7 +290,7 @@ unbind_gpu_render_target :: proc(target: ^Render_Target) {
 	begin_gpu_pass(get_gpu_frame_pass(), nil)
 }
 
-/*read_render_target_pixels on NRI: its resolved picture, read as it rests (SHADER_RESOURCE)*/
+/*read_render_target_pixels: its resolved picture, read as it rests (SHADER_RESOURCE)*/
 @(private)
 read_gpu_render_target_pixels :: proc(target: Render_Target, allocator := context.allocator) -> []u8 {
 	state := &mbi.render_target_state
@@ -303,9 +303,8 @@ read_gpu_render_target_pixels :: proc(target: Render_Target, allocator := contex
 }
 
 /*
-	read_window_pixels on NRI: the frame so far, as RGBA bytes, `width * 4` a row, top row first. The frame target is
-	what the window will show (it is copied into the swapchain as it is), so this is the picture D3D11 read from its
-	swapchain buffer
+	read_window_pixels: the frame so far, as RGBA bytes, `width * 4` a row, top row first. The frame target is
+	what the window will show (it is copied into the swapchain as it is), so this is the picture the window gets
 */
 @(private)
 read_gpu_frame_pixels :: proc(allocator := context.allocator) -> (pixels: []u8, size: [2]i32) {

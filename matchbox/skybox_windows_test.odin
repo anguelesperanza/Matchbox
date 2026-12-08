@@ -3,7 +3,7 @@
 package matchbox
 
 /*
-	The sky drawn on a real D3D11 device (the software one, WARP) into a render target and read back pixel by pixel.
+	The sky drawn on a real device (D3D12 on WARP, the software one; gpu_test_device_windows_test.odin) into a render target and read back pixel by pixel.
 	Every face and half is a colour with channels of 0 or 255, which the colour handling leaves alone, so the expected
 	values are exact. Where the view direction is on a seam of the cube the test looks a little off it
 */
@@ -11,8 +11,6 @@ package matchbox
 import "core:sync"
 import "core:testing"
 
-import win "core:sys/windows"
-import "vendor:directx/d3d11"
 
 @(private="file")
 Saved_Device :: struct {
@@ -28,47 +26,15 @@ Saved_Device :: struct {
 start_device :: proc() -> (saved:Saved_Device, ok:bool) {
 	sync.mutex_lock(&render_queue_lock)
 	saved = {mbi.backend, mbi.opaque_items, mbi.transparent_items, mbi.sprite_mesh, mbi.camera_active, mbi.render_target_state}
-	when NRI {
-		// The NRI path, with what the D3D11 setup below resets (gpu_test_device_windows_test.odin)
-		if !start_test_gpu() do return saved, false
-		mbi.opaque_items = {}
-		mbi.transparent_items = {}
-		return saved, true
-	}
-
-	device:^d3d11.IDevice
-	device_context:^d3d11.IDeviceContext
-	result := d3d11.CreateDevice(nil, .WARP, nil, {}, nil, 0, d3d11.SDK_VERSION, &device, nil, &device_context)
-	if win.SUCCEEDED(result) == false do return saved, false
-
-	mbi.device = device
-	mbi.device_context = device_context
+	if !start_test_gpu() do return saved, false
 	mbi.opaque_items = {}
 	mbi.transparent_items = {}
-	mbi.framebuffer_view = nil
-	mbi.depth_view = nil
-	create_pipeline()
-	create_white_texture()
-	vertices, indices := create_quad_geometry()
-	mbi.sprite_mesh = create_mesh(vertices, indices)
-	delete(vertices)
-	delete(indices)
 	return saved, true
 }
 
 @(private="file")
 stop_device :: proc(saved:Saved_Device) {
-	when NRI do stop_test_gpu()
-	if mbi.device != nil {
-		device := mbi.device
-		device_context := mbi.device_context
-		destroy_mesh(mbi.sprite_mesh)
-		mbi.white_texture_view->Release()
-		mbi.white_texture->Release()
-		destroy_pipeline()
-		device_context->Release()
-		device->Release()
-	}
+	stop_test_gpu()
 	mbi.backend = saved.backend
 	mbi.opaque_items = saved.opaque_items
 	mbi.transparent_items = saved.transparent_items

@@ -140,6 +140,12 @@ when !VITA {
 		return
 	}
 
+	/*Whether two Textures are the same picture on the GPU, rather than equal copies of the values around it*/
+	@(private)
+	is_same_texture :: proc(first, second:Texture) -> bool {
+		return first.texture == second.texture
+	}
+
 	destroy_texture :: proc(texture:Texture) {
 		if texture.texture == nil do return
 		// The last frame may still be reading it on the GPU. cleanup waits for its own frees, but a game frees its textures

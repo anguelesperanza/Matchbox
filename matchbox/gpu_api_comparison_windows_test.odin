@@ -10,8 +10,7 @@ import nri "nri"
 
 /*
 	One frame drawn on every graphics API NRI can open here, read back and compared, so a backend that drifts from the
-	others fails a test instead of being found by eye. Built with `-define:MATCHBOX_NRI=true`; the D3D11 build has one
-	API and nothing to compare.
+	others fails a test instead of being found by eye.
 
 	The frame covers what the pixel tests check one at a time: a multisampled render target, a lit mesh, a shadow, a
 	skybox, flat 2D shapes, and the target drawn back into the frame through a screen camera
@@ -26,7 +25,6 @@ Comparison_Api :: struct {
 
 @(test)
 every_graphics_api_draws_the_same_frame :: proc(t:^testing.T) {
-	when !NRI do return
 	defer free_all(context.temp_allocator)
 
 	sync.mutex_lock(&render_queue_lock)

@@ -214,7 +214,7 @@ create_render_target :: proc(settings := Render_Target_Settings{}) -> (target:Re
 
 /*Frees the target's colour and depth. Not while it is being drawn into; the texture copies are dead too*/
 destroy_render_target :: proc(target:^Render_Target) {
-	ensure(mbi.render_target_state.is_active == false || mbi.render_target_state.active.texture.texture != target.texture.texture, "A render target is destroyed while it is being drawn into")
+	ensure(mbi.render_target_state.is_active == false || !is_same_texture(mbi.render_target_state.active.texture, target.texture), "A render target is destroyed while it is being drawn into")
 	free_render_target(target)
 	target^ = {}
 }

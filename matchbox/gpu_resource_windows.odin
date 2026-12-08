@@ -6,8 +6,7 @@ package matchbox
 	GPU resources (PC, through NRI)
 	===============================
 	Meshes, textures, samplers and the per-frame memory constants are written into: N3 of docs/nri_port_plan.md. The
-	public procs (create_mesh, create_texture_from_pixels, destroy_mesh, destroy_texture) call these when built with
-	MATCHBOX_NRI; the tests call them directly, on a WARP device, in the default build.
+	public procs (create_mesh, create_texture_from_pixels, destroy_mesh, destroy_texture) call these.
 
 	**Memory.** Buffers and textures are placed resources with no memory of their own given: NRI then places them
 	through VMA on D3D12 and Vulkan, and makes a committed resource on D3D11, which has no placement. One allocation per
@@ -165,7 +164,7 @@ create_gpu_buffer :: proc(data: []u8, usage: nri.BufferUsageBits, after: nri.Acc
 	return
 }
 
-/*create_mesh_from_bytes on NRI: the vertex and index buffers in GPU memory, uploaded and waited for*/
+/*create_mesh_from_bytes: the vertex and index buffers in GPU memory, uploaded and waited for*/
 @(private)
 create_gpu_mesh :: proc(vertex_bytes: []u8, indices: []u16) -> (mesh: Mesh) {
 	mesh.gpu_vertex_buffer = create_gpu_buffer(vertex_bytes, {.VERTEX}, {access = {.VERTEX_BUFFER}, stages = {.VERTEX_SHADER}})
@@ -181,7 +180,7 @@ destroy_gpu_mesh :: proc(mesh: Mesh) {
 }
 
 /*
-	create_texture_from_pixels on NRI: RGBA8 sRGB, as the D3D11 path's R8G8B8A8_UNORM_SRGB, so sampling decodes to
+	create_texture_from_pixels: RGBA8 sRGB, so sampling decodes to
 	linear light. One mip, uploaded and waited for
 */
 @(private)

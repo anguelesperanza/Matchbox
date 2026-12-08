@@ -5,9 +5,9 @@ package matchbox
 /*
 	GPU (PC, through NRI)
 	=====================
-	The PC's drawing moving from D3D11 to NRI (docs/nri_port_plan.md). Built only with `-define:MATCHBOX_NRI=true` while the
-	port is under way; without it the PC draws through D3D11 as before. This file has the device, the swapchain and the
-	frame loop; drawing is in gpu_draw_windows.odin, passes and render targets in gpu_target_windows.odin.
+	The PC draws through NRI, on D3D12, Vulkan or D3D11 (docs/nri_port_plan.md has why, and how it replaced the engine's own
+	D3D11 code). This file has the device, the swapchain and the frame loop; drawing is in gpu_draw_windows.odin, passes
+	and render targets in gpu_target_windows.odin.
 
 	One frame, as render_start and render_end see it:
 	- wait until the GPU has finished the frame that last used this frame's command buffer (two are in flight)
@@ -18,7 +18,7 @@ package matchbox
 
 	**Why a frame target, not the swapchain** (decision 5). The engine draws into a texture of its own, `RGBA8_SRGB`, at
 	the window's size: the swapchain NRI hands out is `UNORM` on every backend (checked in N0), and D3D12 and Vulkan
-	swapchains cannot be multisampled. Drawing into an sRGB texture keeps what the D3D11 path does today (linear blending,
+	swapchains cannot be multisampled. Drawing into an sRGB texture keeps what the engine's D3D11 code did (linear blending,
 	an sRGB rounding after every draw), so the look and the pixel tests' numbers stay the same; and MSAA becomes one more
 	texture rather than a second path. The last step is a copy rather than a shader pass: the frame target matches the
 	swapchain's size and channel order, and sRGB and UNORM of one layout copy as bytes, which is exactly the encoded
@@ -333,7 +333,7 @@ destroy_frame_target :: proc() {
 	target^ = {}
 }
 
-/*set_window_samples on NRI: the frame target is remade at the new count; the swapchain is not multisampled and stays*/
+/*set_window_samples: the frame target is remade at the new count; the swapchain is not multisampled and stays*/
 @(private)
 set_gpu_window_samples :: proc(samples: i32) -> i32 {
 	ensure(!mbi.gpu.recording.active, "set_window_samples was called during a frame; call it between render_end and render_start")
@@ -348,7 +348,7 @@ set_gpu_window_samples :: proc(samples: i32) -> i32 {
 }
 
 /*
-	render_start on NRI. A minimised window has no size to draw at, so the frame is skipped: nothing records, the calls
+	render_start's work. A minimised window has no size to draw at, so the frame is skipped: nothing records, the calls
 	that would draw do nothing, and render_end only waits a little so the loop does not spin
 */
 @(private)
@@ -446,7 +446,7 @@ end_gpu_windowless_frame :: proc() {
 	release_retired_gpu_objects(gpu.frame_index)
 }
 
-/*render_end on NRI: the frame target goes into the swapchain texture, which is presented*/
+/*render_end: the frame target goes into the swapchain texture, which is presented*/
 @(private)
 end_gpu_frame :: proc() {
 	gpu := &mbi.gpu

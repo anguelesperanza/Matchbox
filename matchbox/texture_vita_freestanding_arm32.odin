@@ -128,6 +128,12 @@ when VITA {
 		Waits for the GPU first, as destroy_mesh does: a texture destroyed the frame after it was
 		drawn may still be read
 	*/
+	/*Whether two Textures are the same picture on the GPU, rather than equal copies of the values around it*/
+	@(private)
+	is_same_texture :: proc(first, second:Texture) -> bool {
+		return first.texture == second.texture
+	}
+
 	destroy_texture :: proc(texture:Texture) {
 		if texture.texture == nil do return
 		gfx.finish()

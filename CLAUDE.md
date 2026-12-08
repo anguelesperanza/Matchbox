@@ -2,11 +2,12 @@
 > grouping data in structs, no callbacks, constants and globals, comments that explain why, and verifying by measuring
 > apply here unchanged. Parts of the text describe `main`'s setup and do not describe `full-rewrite`: SDL3 and `stb` as
 > dependencies, the four packages (`matchbox`), `build_shaders.bat` with committed `.spv` / `.dxil`,
-> and `refactor.md`. This branch targets PC (Windows, D3D11), the New 3DS LL and the PS Vita;
+> and `refactor.md`. This branch targets PC (Windows, through NRI: D3D12, Vulkan or D3D11), the New 3DS LL and the PS Vita;
 > its build and check commands are at the end of "Practical notes", under "Building and checking `full-rewrite`". The body below is left as it was on `main`, except
 > for the rules changed here on 2026-11-21: procedure names read action then thing, one verb per action (`render_`),
 > full words rather than shorthand, the wider `get_` and the new `calculate_` prefix, settings structs in `mbi`, and
-> how tests share `mbi`; and on 2026-11-29 that build section was added and the `main`-only cheatsheet note dropped.
+> how tests share `mbi`; on 2026-11-29 that build section was added and the `main`-only cheatsheet note dropped; and on
+> 2026-12-07 the build section was brought up to date for NRI.
 
 # Working in Matchbox
 
@@ -291,12 +292,12 @@ the G2 brief until 2026-11-29; they are kept here because the handoff is now
 rewritten for each session and would lose them.
 
 **Check everything.** Run these after any change, on all three targets. The
-counts are from 2026-11-22.
+counts are from 2026-12-07.
 
 ```
-PC:    odin check matchbox -no-entry-point          (clean; -vet: the 3 old issues)
-       odin test matchbox                           (69 pass)
-       odin test tools/mbsc                         (120 pass)
+PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
+       odin test matchbox                           (307 pass)
+       odin test tools/mbsc                         (147 pass)
        odin build examples/shia-test ; odin check demo.odin -file
 3DS:   3ds_check.bat                                (the demo at the root)
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local
@@ -344,7 +345,24 @@ Cg's program changed.
 (D3D12), `.pc.dxbc` (D3D11) and `.pc.spv` (Vulkan), with Odin's own dxc and
 d3dcompiler. Run it after the HLSL changes, and for `skybox.pc.hlsl`, which is
 written by hand. It is byte for byte repeatable, and a test fails on stale
-bytecode, including after an Odin upgrade brings a new dxc.
+bytecode, including after an Odin upgrade brings a new dxc. The engine
+`#load`s the bytecode, not the HLSL: a changed `.pc.hlsl` draws nothing new
+until this step has run.
+
+**The NRI libraries** in `matchbox/nri/lib/windows` and `lib/android` are
+committed, built from NRI `06ff6f6`, the commit the bindings in `matchbox/nri`
+match. Rebuild them only when moving NRI to a new commit, and then the bindings
+too: NRI changes its structs without changing its version number.
+
+```
+powershell -NoProfile -File tools/build_nri.ps1 -Source <nri checkout> -Target windows
+powershell -NoProfile -File tools/build_nri.ps1 -Source <nri checkout> -Target android
+```
+
+**The PC's graphics API.** init tries D3D12, then D3D11; `set_graphics_api`
+before init forces one (`.D3D12`, `.D3D11`, `.VULKAN`). The pixel tests run on
+D3D12 on WARP; `every_graphics_api_draws_the_same_frame` draws one frame on all
+three and compares them.
 
 **Building:** `cmd /c ".\3ds_build.bat examples\<x>"` writes `app.3dsx`;
 `cmd /c ".\vita_build.bat examples\<x>"` writes `<TARGET>.vpk`. The 3DS build

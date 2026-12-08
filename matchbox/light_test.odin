@@ -61,9 +61,9 @@ the_lights_block_matches_the_hlsl_layout :: proc(t:^testing.T) {
 	testing.expect_value(t, size_of(Lights_Block) % 16, 0)
 	// then the scene rows, in mbsc's LIGHT_SCENE_NAMES order
 	testing.expect_value(t, offset_of(Lights_Block, ground), 16 + 5 * MAX_PC_LIGHTS * 16 + 16)
-	// then PC's own rows and arrays (mbsc's LIGHT_PC_ROW_NAMES and LIGHT_PC_ARRAYS), the volumes' colours last
+	// then PC's own rows and arrays (mbsc's LIGHT_PC_ROW_NAMES and LIGHT_PC_ARRAYS), the shadow tiles' rectangles last
 	testing.expect_value(t, offset_of(Lights_Block, shadow_parameters) + 16, offset_of(Lights_Block, eye_to_world_x))
-	testing.expect_value(t, offset_of(Lights_Block, volume_color) + MAX_AMBIENT_VOLUMES * 16, size_of(Lights_Block))
+	testing.expect_value(t, offset_of(Lights_Block, tile_rectangle) + MAX_SHADOW_TILES * 16, size_of(Lights_Block))
 }
 
 // The scene's settings reach the block as the shader reads them: a zero Lighting_Settings means "as before", and each setting is worked by hand
@@ -190,7 +190,8 @@ more_lights_than_slots_keep_the_nearest :: proc(t:^testing.T) {
 	// The farthest six, bulbs 0 to 5, are dropped; bulb 6 comes first and the sun last, as the game listed them
 	testing.expect_value(t, block.position[0].w, 1)
 	testing.expect_value(t, block.position[LIGHT_SLOT_COUNT - 1].w, 0)
-	testing.expect_value(t, block.shadow_parameters.x, f32(LIGHT_SLOT_COUNT - 1))
+	// The sun keeps its shadow in the slot it moved to: its tile, the atlas's first
+	testing.expect_value(t, block.shadow_light[LIGHT_SLOT_COUNT - 1], [4]f32{0, 1, 0, 0})
 	near := calculate_lights_block(lighting, calculate_camera_view_matrix({position = {-1000, 0, 0}, target = {0, 0, 0}, up = {0, 1, 0}}))
 	testing.expect_value(t, near.count, i32(LIGHT_SLOT_COUNT))
 	testing.expectf(t, abs(near.position[0].z + 1000) < 0.01, "from the other side bulb 0 is kept first, at %v", near.position[0])

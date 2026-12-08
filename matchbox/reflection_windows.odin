@@ -223,10 +223,6 @@ check_engine_blocks :: proc(reflection:^Shader_Reflection) -> string {
 			case "up": expected = int(offset_of(Lights_Block, up))
 			case "fog_color": expected = int(offset_of(Lights_Block, fog_color))
 			case "fog_range": expected = int(offset_of(Lights_Block, fog_range))
-			case "shadow_x": expected = int(offset_of(Lights_Block, shadow_x))
-			case "shadow_y": expected = int(offset_of(Lights_Block, shadow_y))
-			case "shadow_z": expected = int(offset_of(Lights_Block, shadow_z))
-			case "shadow_w": expected = int(offset_of(Lights_Block, shadow_w))
 			case "shadow_params": expected = int(offset_of(Lights_Block, shadow_parameters))
 			case "eye_to_world_x": expected = int(offset_of(Lights_Block, eye_to_world_x))
 			case "eye_to_world_y": expected = int(offset_of(Lights_Block, eye_to_world_y))
@@ -235,6 +231,12 @@ check_engine_blocks :: proc(reflection:^Shader_Reflection) -> string {
 			case "volume_min": expected = int(offset_of(Lights_Block, volume_minimum))
 			case "volume_max": expected = int(offset_of(Lights_Block, volume_maximum))
 			case "volume_color": expected = int(offset_of(Lights_Block, volume_color))
+			case "shadow_light": expected = int(offset_of(Lights_Block, shadow_light))
+			case "tile_x": expected = int(offset_of(Lights_Block, tile_x))
+			case "tile_y": expected = int(offset_of(Lights_Block, tile_y))
+			case "tile_z": expected = int(offset_of(Lights_Block, tile_z))
+			case "tile_w": expected = int(offset_of(Lights_Block, tile_w))
+			case "tile_rect": expected = int(offset_of(Lights_Block, tile_rectangle))
 			}
 		case .SKIN:
 			limit := mbi.skin_settings.joint_limit

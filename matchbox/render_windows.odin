@@ -197,12 +197,12 @@ set_frame_constants :: proc(view_projection:matrix[4, 4]f32, view:matrix[4, 4]f3
 set_lights_constants :: proc() {
 	if !mbi.gpu.recording.active do return
 	// A lit game shader still reads the block with lighting off, and only what was written this frame is bound, so an
-	// empty block is written: no lights, no shadow
-	block := Lights_Block{shadow_parameters = {-1, 0, 0, 0}}
+	// empty block is written: no lights, so its loops run no turns and no shadow is looked up
+	block:Lights_Block
 	if mbi.lighting.settings.enabled {
 		block = calculate_lights_block(mbi.lighting, mbi.view)
-		// A screen pass draws no shadow map (render_shadow_map), so a lit mesh in one is not shadowed by whatever the last world camera left
-		if mbi.screen_pass do block.shadow_parameters = {-1, 0, 0, 0}
+		// A screen pass draws no shadow atlas (render_shadow_map), so a lit mesh in one is not shadowed by whatever the last world camera left
+		if mbi.screen_pass do for &light in block.shadow_light do light = {-1, 0, 0, 0}
 	}
 	mbi.gpu.draw.constants[.LIGHTS] = write_gpu_constants(&block, size_of(Lights_Block))
 }

@@ -53,10 +53,6 @@ cbuffer mbs_lights_block : register(b3) {
     float4 lights_up;
     float4 lights_fog_color;
     float4 lights_fog_range;
-    float4 lights_shadow_x;
-    float4 lights_shadow_y;
-    float4 lights_shadow_z;
-    float4 lights_shadow_w;
     float4 lights_shadow_params;
     float4 lights_eye_to_world_x;
     float4 lights_eye_to_world_y;
@@ -65,6 +61,12 @@ cbuffer mbs_lights_block : register(b3) {
     float4 lights_volume_min[16];
     float4 lights_volume_max[16];
     float4 lights_volume_color[16];
+    float4 lights_shadow_light[64];
+    float4 lights_tile_x[64];
+    float4 lights_tile_y[64];
+    float4 lights_tile_z[64];
+    float4 lights_tile_w[64];
+    float4 lights_tile_rect[64];
 };
 
 // The light built-ins, following the 3DS's fragment lighting unit (mbsc's lighting.odin says how).
@@ -117,14 +119,15 @@ float4 mbs_light_finish(float4 color, float3 view) {
 Texture2D<float> mbs_shadow_map : register(t7 MBS_TEXTURE_SPACE);
 SamplerComparisonState mbs_shadow_sampler : register(s7 MBS_SAMPLER_SPACE);
 
-float mbs_light_shadow(int i, float3 position, float3 n) {
-    if (abs(lights_shadow_params.x - (float)i) > 0.5) return 1.0;
-    float4 p = float4(position + n * lights_shadow_params.w, 1.0);
-    float4 clip = float4(dot(lights_shadow_x, p), dot(lights_shadow_y, p), dot(lights_shadow_z, p), dot(lights_shadow_w, p));
+float mbs_light_shadow_tile(int t, float4 p) {
+    float4 clip = float4(dot(lights_tile_x[t], p), dot(lights_tile_y[t], p), dot(lights_tile_z[t], p), dot(lights_tile_w[t], p));
     if (clip.w <= 1e-6) return 1.0;
     float3 ndc = clip.xyz / clip.w;
-    float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z > 1.0 || ndc.z < 0.0) return 1.0;
+    float2 local = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0 || ndc.z > 1.0 || ndc.z < 0.0) return 1.0;
+    float4 rect = lights_tile_rect[t];
+    float2 margin = lights_shadow_params.yy * 1.5;
+    float2 uv = clamp(rect.xy + local * rect.zw, rect.xy + margin, rect.xy + rect.zw - margin);
     float lit = 0.0;
     for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
@@ -132,6 +135,21 @@ float mbs_light_shadow(int i, float3 position, float3 n) {
         }
     }
     return lit / 9.0;
+}
+
+float mbs_light_shadow(int i, float3 position, float3 n) {
+    float4 shadow = lights_shadow_light[i];
+    if (shadow.x < -0.5) return 1.0;
+    int tile = (int)(shadow.x + 0.5);
+    if (shadow.y > 1.5) {
+        // A point light's face: the axis the way from the light to the point is longest along, in the world, where the cube's faces are
+        float3 away = position - lights_position[i].xyz;
+        float3 w = float3(dot(lights_eye_to_world_x.xyz, away), dot(lights_eye_to_world_y.xyz, away), dot(lights_eye_to_world_z.xyz, away));
+        float3 a = abs(w);
+        int face = (a.x >= a.y && a.x >= a.z) ? (w.x >= 0.0 ? 0 : 1) : ((a.y >= a.z) ? (w.y >= 0.0 ? 2 : 3) : (w.z >= 0.0 ? 4 : 5));
+        tile += face;
+    }
+    return mbs_light_shadow_tile(tile, float4(position + n * lights_shadow_params.w, 1.0));
 }
 
 float3 mbs_light_volume(float3 position, float3 n) {

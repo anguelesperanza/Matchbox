@@ -1,0 +1,139 @@
+#+build windows
+
+package matchbox
+
+/*
+	The shadow atlas drawn: a point light's shadow through two faces of its cube, and two casting lights at once, each with its own tile.
+	The camera looks straight down on a floor; casters sit out of its middle so the middle pixel is the floor. Drawn on each API NRI has
+*/
+
+import "core:log"
+import "core:math"
+import "core:math/linalg"
+import "core:sync"
+import "core:testing"
+
+import nri "nri"
+
+@(private = "file")
+Atlas_Api :: struct {
+	api:nri.GraphicsAPIEnum,
+	software:bool,
+	name:string,
+}
+
+@(private = "file")
+Atlas_Scene :: struct {
+	target:Render_Target,
+	floor:Mesh,
+	caster:Mesh,
+}
+
+// Each caster is drawn at its matrix, casting or not as the flag says; returns the floor's middle pixel's red
+@(private = "file")
+draw_middle :: proc(scene:^Atlas_Scene, casters:[]matrix[4, 4]f32, casting:[]bool) -> u8 {
+	render_target_start(&scene.target, [4]f32{0, 0, 0, 1})
+	camera_start(create_camera_3d({0, 3, 0.001}, {0, 0, 0}, 50))
+	set_shadow_casting(false)
+	render_mesh(scene.floor)
+	for transform, index in casters {
+		set_shadow_casting(casting[index])
+		render_mesh(scene.caster, transform, cull = .NONE)
+	}
+	set_shadow_casting(false)
+	camera_end()
+	render_target_end()
+	pixels := read_render_target_pixels(scene.target, context.temp_allocator)
+	return pixels[(4 * 8 + 4) * 4]
+}
+
+@(test)
+the_shadow_atlas_draws_on_every_api :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	sync.mutex_lock(&render_queue_lock)
+	defer sync.mutex_unlock(&render_queue_lock)
+	sync.mutex_lock(&mbi_lock)
+	defer sync.mutex_unlock(&mbi_lock)
+	saved_backend, saved_opaque, saved_transparent := mbi.backend, mbi.opaque_items, mbi.transparent_items
+	saved_camera, saved_targets, saved_lighting := mbi.camera_active, mbi.render_target_state, mbi.lighting
+	defer {
+		mbi.backend, mbi.opaque_items, mbi.transparent_items = saved_backend, saved_opaque, saved_transparent
+		mbi.camera_active, mbi.render_target_state, mbi.lighting = saved_camera, saved_targets, saved_lighting
+	}
+
+	for entry in ([3]Atlas_Api{{.D3D12, true, "D3D12"}, {.D3D11, true, "D3D11"}, {.VK, false, "Vulkan"}}) {
+		mbi.opaque_items, mbi.transparent_items = {}, {}
+		mbi.render_target_state = {}
+		if !start_test_gpu({8, 8}, entry.api, entry.software) {
+			log.infof("%v did not start, skipped", entry.name)
+			continue
+		}
+		scene:Atlas_Scene
+		scene.target = create_render_target({width = 8, height = 8})
+		vertices, indices := create_plane_geometry(40, context.temp_allocator)
+		scene.floor = create_lit_mesh(vertices, indices)
+		small_vertices, small_indices := create_plane_geometry(1, context.temp_allocator)
+		scene.caster = create_lit_mesh(small_vertices, small_indices)
+
+		check_point_light_faces(t, &scene, entry.name)
+		check_two_casting_lights(t, &scene, entry.name)
+
+		destroy_mesh(scene.caster)
+		destroy_mesh(scene.floor)
+		destroy_render_target(&scene.target)
+		stop_test_gpu()
+	}
+}
+
+/*
+	A bulb above and to the left, a flat caster between it and the floor's middle: the floor is below the bulb more than beside it, so the
+	-Y face's tile answers. Then a bulb low on the left, a standing caster in the way: the floor is beside it, so +X answers
+*/
+@(private = "file")
+check_point_light_faces :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
+	set_lighting({enabled = true, shadow = {resolution = 512, radius = 12}})
+
+	above := create_point_light({-2, 2.5, 0})
+	above.specular = {}
+	above.casts_shadow = true
+	set_lights({above})
+	flat := []matrix[4, 4]f32{linalg.matrix4_translate_f32({-1, 1, 0})}
+	shadowed := draw_middle(scene, flat, {true})
+	lit := draw_middle(scene, flat, {false})
+	testing.expectf(t, shadowed <= 3 && lit > 40, "%v: below a bulb (-Y face) the middle was %v shadowed and %v lit", name, shadowed, lit)
+
+	beside := create_point_light({-3, 0.6, 0})
+	beside.specular = {}
+	beside.casts_shadow = true
+	set_lights({beside})
+	// The plane turned to stand on its edge, facing the bulb, between x = -1.5 and the light: the ray to the middle crosses it at y = 0.3
+	standing := []matrix[4, 4]f32{linalg.matrix4_translate_f32({-1.5, 0.5, 0}) * linalg.matrix4_rotate_f32(math.PI / 2, {0, 0, 1})}
+	shadowed = draw_middle(scene, standing, {true})
+	lit = draw_middle(scene, standing, {false})
+	testing.expectf(t, shadowed <= 3 && lit > 20, "%v: beside a bulb (+X face) the middle was %v shadowed and %v lit", name, shadowed, lit)
+}
+
+/*
+	A bulb on the left and a sun from the right, each with a caster between it and the floor's middle: seven tiles, a 3 x 3 grid. The middle
+	is black only when both tiles shadow it, and each caster alone takes away only its own light
+*/
+@(private = "file")
+check_two_casting_lights :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
+	set_lighting({enabled = true, shadow = {resolution = 512, radius = 12}})
+	bulb := create_point_light({-2, 2.5, 0})
+	bulb.specular = {}
+	bulb.casts_shadow = true
+	sun := create_directional_light({-1, -1, 0})
+	sun.specular = {}
+	sun.casts_shadow = true
+	set_lights({bulb, sun})
+	casters := []matrix[4, 4]f32{linalg.matrix4_translate_f32({-1, 1, 0}), linalg.matrix4_translate_f32({2, 2, 0})}
+
+	both := draw_middle(scene, casters, {true, true})
+	neither := draw_middle(scene, casters, {false, false})
+	only_bulb_blocked := draw_middle(scene, casters, {true, false})
+	only_sun_blocked := draw_middle(scene, casters, {false, true})
+	testing.expectf(t, both <= 3, "%v: both lights blocked gave %v", name, both)
+	testing.expectf(t, only_bulb_blocked > 20 && only_bulb_blocked < neither, "%v: the sun alone gave %v, both lights %v", name, only_bulb_blocked, neither)
+	testing.expectf(t, only_sun_blocked > 20 && only_sun_blocked < neither, "%v: the bulb alone gave %v, both lights %v", name, only_sun_blocked, neither)
+}

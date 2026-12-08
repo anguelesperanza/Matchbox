@@ -2,12 +2,14 @@
 
 package matchbox
 
+import "core:log"
 import "core:math/linalg"
 
 import nri "nri"
 
 /*
-	PC's shadow map: the depth of everything queued under set_shadow_casting(true), seen from the one light that casts (Light.casts_shadow).
+	PC's shadow atlas: the depth of everything queued under set_shadow_casting(true), seen from each light that casts (Light.casts_shadow),
+	each light in its own tiles of the one texture (Shadow_Plan in light.odin).
 	The lit shaders look it up per pixel at t7 / s7 (mbsc's mbs_light_shadow), through mbi.gpu.shadow_sampler, a comparison sampler: it
 	answers "is this point nearer than the map", and bilinearly blends four such answers. A depth-only pass at the top of camera_end draws
 	it, with the unlit mesh pipeline's vertex shader and no pixel shader, so the map needed no shader of its own.
@@ -53,17 +55,22 @@ destroy_shadow_map :: proc() {
 render_shadow_map :: proc() {
 	mbi.shadow_map.rendered = false
 	if mbi.lighting.settings.enabled == false || mbi.screen_pass do return
-	caster := calculate_shadow_caster(mbi.lighting)
-	if caster < 0 do return
-	render_gpu_shadow_map(caster)
+	chosen, chosen_count := calculate_nearest_lights(mbi.lighting, mbi.view)
+	plan := calculate_shadow_plan(mbi.lighting, chosen, chosen_count)
+	if plan.dropped && !mbi.lighting.warned_shadow_limit {
+		mbi.lighting.warned_shadow_limit = true
+		log.warnf("More casting lights than the shadow atlas's %d tiles (a sun or spot takes 1, a point light 6): the later ones shine unshadowed", MAX_SHADOW_TILES)
+	}
+	if plan.tile_count == 0 do return
+	render_gpu_shadow_map(plan)
 }
 
 /*
-	The camera's pass ends, the map's depth-only pass draws the casters, and the camera's pass is reopened over what it
-	had: a pass is begun on attachments, so the map cannot be drawn in the middle of the camera's
+	The camera's pass ends, the atlas's depth-only pass draws the casters once a tile, each tile through its own viewport, and the camera's
+	pass is reopened over what it had: a pass is begun on attachments, so the atlas cannot be drawn in the middle of the camera's
 */
 @(private = "file")
-render_gpu_shadow_map :: proc(caster:int) {
+render_gpu_shadow_map :: proc(plan:Shadow_Plan) {
 	shadow := &mbi.shadow_map
 	gpu := &mbi.gpu
 	if !gpu.recording.active do return
@@ -86,14 +93,21 @@ render_gpu_shadow_map :: proc(caster:int) {
 	// Cleared to the far plane even with nothing queued to cast, so a lit shader reading it finds light everywhere
 	begin_gpu_pass(map_pass, [4]f32{})
 
-	light_matrix := calculate_shadow_matrix(mbi.lighting.lights[caster], mbi.lighting.settings.shadow)
-	set_frame_constants(light_matrix, linalg.MATRIX4F32_IDENTITY)
+	command_buffer := gpu.recording.command_buffer
 	draws := mbi.draw_count
-	for item in mbi.opaque_items {
-		// A skinned mesh has its own vertex shader, a see-through one does not hide the light, and a screen item is not in the world
-		if item.casts_shadow == false || item.mesh.skinned || item.mesh.lines do continue
-		set_render_state(.OPAQUE, .NONE, item.cull)
-		render_gpu_item(item, &mbi.pipeline)
+	for tile in 0 ..< plan.tile_count {
+		place := calculate_shadow_tile_rectangle(plan, tile, settings.resolution)
+		viewport := nri.Viewport{x = f32(place[0]), y = f32(place[1]), width = f32(place[2]), height = f32(place[3]), depthMax = 1}
+		gpu.core.CmdSetViewports(command_buffer, &viewport, 1)
+		scissor := nri.Rect{x = i16(place[0]), y = i16(place[1]), width = nri.Dim_t(place[2]), height = nri.Dim_t(place[3])}
+		gpu.core.CmdSetScissors(command_buffer, &scissor, 1)
+		set_frame_constants(plan.tile_matrix[tile], linalg.MATRIX4F32_IDENTITY)
+		for item in mbi.opaque_items {
+			// A skinned mesh has its own vertex shader, a see-through one does not hide the light, and a screen item is not in the world
+			if item.casts_shadow == false || item.mesh.skinned || item.mesh.lines do continue
+			set_render_state(.OPAQUE, .NONE, item.cull)
+			render_gpu_item(item, &mbi.pipeline)
+		}
 	}
 	mbi.draw_count = draws // the casters are not the game's draws
 

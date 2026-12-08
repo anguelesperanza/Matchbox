@@ -82,12 +82,11 @@ LIGHT_UNIFORM_NAMES := [?]string{"lights_ambient", "lights_direction", "lights_d
 	  - lights_up: xyz the world's up in eye space, w 1 when the ambient is a hemisphere (the sky is `lights_ambient`)
 	  - lights_fog_color: rgb, w 1 when fog is on
 	  - lights_fog_range: x the distance fog starts, y 1 / (end - start), z the exposure, w the tonemap (0 none, 1 Reinhard, 2 ACES, 3 AgX)
-	  - lights_shadow_x .. _w: the four rows of the matrix taking an eye-space point to the shadow caster's clip space, so each coordinate is a dot product
-	  - lights_shadow_params: x the slot of the light that casts (-1 for none), y one texel of the shadow map in uv, z the depth bias, w how far to push a point out along its normal before looking it up
+	  - lights_shadow_params: y one texel of the shadow atlas in uv, z the depth bias, w how far to push a point out along its normal before looking it up (PC only, as is all of the shadow)
 	A tonemap other than none also stops the light sums being clamped to 1, since it is the curve that brings them back
 */
 @(rodata)
-LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color", "lights_fog_range", "lights_shadow_x", "lights_shadow_y", "lights_shadow_z", "lights_shadow_w", "lights_shadow_params"}
+LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color", "lights_fog_range", "lights_shadow_params"}
 
 /*
 	LIGHT_PC_ROW_NAMES and LIGHT_PC_ARRAYS are what only PC's block carries, after the scene rows: the handhelds' blocks
@@ -97,6 +96,10 @@ LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color",
 	  - lights_volume_params: x how many ambient volumes there are
 	  - lights_volume_min / _max: an ambient volume's box, world space; lights_volume_color its colour, linear, added to
 	    the ambient of a lit point inside it (Ambient_Volume in light.odin)
+	  - lights_shadow_light: per light slot, x its first tile in the shadow atlas (-1 for no shadow), y how many it has:
+	    1 for a sun or a spot, 6 for a point light, one per face of a cube in the order +X, -X, +Y, -Y, +Z, -Z
+	  - lights_tile_x .. _w: per tile, the four rows of the matrix taking an eye-space point to the tile's clip space;
+	    lights_tile_rect its place in the atlas, uv: the corner in xy and the size in zw
 */
 @(rodata)
 LIGHT_PC_ROW_NAMES := [?]string{"lights_eye_to_world_x", "lights_eye_to_world_y", "lights_eye_to_world_z", "lights_volume_params"}
@@ -104,13 +107,26 @@ LIGHT_PC_ROW_NAMES := [?]string{"lights_eye_to_world_x", "lights_eye_to_world_y"
 // How many ambient volumes PC's block has room for: the engine's MAX_AMBIENT_VOLUMES must say the same
 MAX_AMBIENT_VOLUMES :: 16
 
+// How many tiles PC's shadow atlas is cut into at most: the engine's MAX_SHADOW_TILES must say the same
+MAX_SHADOW_TILES :: 64
+
 Light_Array :: struct {
 	name:  string,
 	count: int,
 }
 
 @(rodata)
-LIGHT_PC_ARRAYS := [?]Light_Array{{"lights_volume_min", MAX_AMBIENT_VOLUMES}, {"lights_volume_max", MAX_AMBIENT_VOLUMES}, {"lights_volume_color", MAX_AMBIENT_VOLUMES}}
+LIGHT_PC_ARRAYS := [?]Light_Array {
+	{"lights_volume_min", MAX_AMBIENT_VOLUMES},
+	{"lights_volume_max", MAX_AMBIENT_VOLUMES},
+	{"lights_volume_color", MAX_AMBIENT_VOLUMES},
+	{"lights_shadow_light", 64}, // get_max_lights(.PC); a constant here, as an array's size must be
+	{"lights_tile_x", MAX_SHADOW_TILES},
+	{"lights_tile_y", MAX_SHADOW_TILES},
+	{"lights_tile_z", MAX_SHADOW_TILES},
+	{"lights_tile_w", MAX_SHADOW_TILES},
+	{"lights_tile_rect", MAX_SHADOW_TILES},
+}
 
 // write_light_basics writes the two small functions both forms of the light functions use: the normal from the
 // quaternion, and a normalize that leaves a zero vector zero.
@@ -212,24 +228,29 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	fmt.sbprintln(builder, "}")
 }
 
-// Which share of the light reaches a point, for the one light that casts a shadow (PC only; Lighting_Settings.shadow in light.odin). The map is
-// the depth the caster's pass wrote, looked up with a comparison sampler that does the "is this point nearer than what the light saw" test in
-// hardware and, on a bilinear filter, blends the four tests: the 3 x 3 grid of them below makes the edge soft over about three texels. Outside
-// the map is lit, not dark, so the shadow does not end in a hard wall where the map does
+/*
+	Which share of a light reaches a point (PC only; Light.casts_shadow and Lighting_Settings.shadow in light.odin). Every light that casts has
+	tiles in one shadow atlas: a sun or a spot one, a point light six, the faces of a cube around it, of which the one the point is in is
+	looked up. A tile is the depth that light's pass wrote, looked up with a comparison sampler that does the "is this point nearer than what
+	the light saw" test in hardware and, on a bilinear filter, blends the four tests: the 3 x 3 grid of them makes the edge soft over about
+	three texels. The lookups are held a texel and a half inside the tile, so the grid never reads its neighbour's. Outside a tile is lit, not
+	dark, so a sun's shadow does not end in a hard wall where its tile does
+*/
 @(private = "file")
 write_light_shadow :: proc(builder: ^strings.Builder) {
 	fmt.sbprint(builder, `
 Texture2D<float> mbs_shadow_map : register(t7 MBS_TEXTURE_SPACE);
 SamplerComparisonState mbs_shadow_sampler : register(s7 MBS_SAMPLER_SPACE);
 
-float mbs_light_shadow(int i, float3 position, float3 n) {
-    if (abs(lights_shadow_params.x - (float)i) > 0.5) return 1.0;
-    float4 p = float4(position + n * lights_shadow_params.w, 1.0);
-    float4 clip = float4(dot(lights_shadow_x, p), dot(lights_shadow_y, p), dot(lights_shadow_z, p), dot(lights_shadow_w, p));
+float mbs_light_shadow_tile(int t, float4 p) {
+    float4 clip = float4(dot(lights_tile_x[t], p), dot(lights_tile_y[t], p), dot(lights_tile_z[t], p), dot(lights_tile_w[t], p));
     if (clip.w <= 1e-6) return 1.0;
     float3 ndc = clip.xyz / clip.w;
-    float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z > 1.0 || ndc.z < 0.0) return 1.0;
+    float2 local = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0 || ndc.z > 1.0 || ndc.z < 0.0) return 1.0;
+    float4 rect = lights_tile_rect[t];
+    float2 margin = lights_shadow_params.yy * 1.5;
+    float2 uv = clamp(rect.xy + local * rect.zw, rect.xy + margin, rect.xy + rect.zw - margin);
     float lit = 0.0;
     for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
@@ -237,6 +258,21 @@ float mbs_light_shadow(int i, float3 position, float3 n) {
         }
     }
     return lit / 9.0;
+}
+
+float mbs_light_shadow(int i, float3 position, float3 n) {
+    float4 shadow = lights_shadow_light[i];
+    if (shadow.x < -0.5) return 1.0;
+    int tile = (int)(shadow.x + 0.5);
+    if (shadow.y > 1.5) {
+        // A point light's face: the axis the way from the light to the point is longest along, in the world, where the cube's faces are
+        float3 away = position - lights_position[i].xyz;
+        float3 w = float3(dot(lights_eye_to_world_x.xyz, away), dot(lights_eye_to_world_y.xyz, away), dot(lights_eye_to_world_z.xyz, away));
+        float3 a = abs(w);
+        int face = (a.x >= a.y && a.x >= a.z) ? (w.x >= 0.0 ? 0 : 1) : ((a.y >= a.z) ? (w.y >= 0.0 ? 2 : 3) : (w.z >= 0.0 ? 4 : 5));
+        tile += face;
+    }
+    return mbs_light_shadow_tile(tile, float4(position + n * lights_shadow_params.w, 1.0));
 }
 `)
 }

@@ -325,7 +325,6 @@ create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]
 set_shadow_casting :: proc(enabled:bool)
 set_ambient_volumes :: proc(volumes:[]Ambient_Volume)
 get_shadow_settings :: proc(settings:Shadow_Settings) -> Shadow_Settings
-calculate_shadow_caster :: proc(lighting:Lighting_State) -> int
 calculate_shadow_matrix :: proc(light:Light, settings:Shadow_Settings) -> matrix[4, 4]f32 // PC only
 
 // Clipping (a scissor rectangle for the draws between clip_start and clip_end)

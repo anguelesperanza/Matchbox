@@ -351,7 +351,7 @@ New public names so far (the user reads this list at the end):
 | `set_shadow_casting(enabled)` | procedure | `light.odin` (shared; PC only in effect) |
 | `Light.casts_shadow`, `Lighting_Settings.shadow` | struct fields | `light.odin` (shared) |
 | `Shadow_Settings` (`resolution`, `center`, `radius`, `depth_bias`, `normal_offset`), `get_shadow_settings(settings)` | struct, procedure | `light.odin` (shared) |
-| `calculate_shadow_caster(lighting)`, `calculate_shadow_matrix(light, settings)` | procedures | `light.odin` (the matrix is PC only) |
+| `calculate_shadow_matrix(light, settings)` | procedures | `light.odin` (the matrix is PC only) |
 | `Shadow_Map`, `SHADOW_MAP_REGISTER` | struct, constant (a shader register) | `shadow_windows.odin` |
 | `clip_start(min, max)` | procedure | `clip_windows.odin`, handheld stub |
 | `clip_end()` | procedure | `clip_windows.odin`, handheld stub |

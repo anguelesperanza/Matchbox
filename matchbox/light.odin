@@ -50,6 +50,9 @@ when ODIN_OS == .Windows {
 // How many ambient volumes set_ambient_volumes keeps; mbsc's MAX_AMBIENT_VOLUMES sizes PC's block to the same
 MAX_AMBIENT_VOLUMES :: 16
 
+// How many tiles PC's shadow atlas is cut into at most: a sun or a spot takes one, a point light six. mbsc's MAX_SHADOW_TILES says the same
+MAX_SHADOW_TILES :: 64
+
 // How many lights set_lights keeps for camera_end to choose the nearest slots' worth from; past it a scene is too many to choose from each frame
 @(private)
 LIGHT_STORE_COUNT :: 256
@@ -83,9 +86,10 @@ Light :: struct {
 	right:[3]f32, // AREA_RECT and AREA_DISK: the way the shape's width runs, world space, at right angles to `direction`; need not be unit length
 	area_size:[2]f32, // AREA_RECT: half the width and half the height; AREA_DISK: the radius in x
 	/*
-		PC only: this light throws shadows of what was queued under set_shadow_casting(true). One light does it, the first in the list that
-		asks and is a sun or a spot: a point or area light would need a map for every direction, and more than one caster a map each. The
-		handhelds draw unshadowed and warn once
+		PC only: this light throws shadows of what was queued under set_shadow_casting(true). Any number of suns, spots and point lights can,
+		sharing one shadow atlas (Shadow_Settings): a sun or a spot takes a tile of it and a point light six, the faces of a cube around it. Past
+		MAX_SHADOW_TILES the later lights in the list shine unshadowed, with one warning. An area light casts none. The handhelds draw
+		unshadowed and warn once
 	*/
 	casts_shadow:bool,
 }
@@ -125,15 +129,20 @@ Fog_Settings :: struct {
 }
 
 /*
-	How the one shadow is made (PC only; Light.casts_shadow). Zero in a field means "the default", not zero, since a map of no texels or a
+	How the shadows are made (PC only; Light.casts_shadow). Zero in a field means "the default", not zero, since a map of no texels or a
 	volume of no size is not something anyone is asking for; the defaults are in the comments.
 */
 Shadow_Settings :: struct {
-	resolution:int, // texels along a side of the shadow map; 2048. A bigger one is sharper and costs memory and fill
 	/*
-		What the map covers. A sun's map is a box, `radius` world units either side of `center` and as deep, which is as sharp as it is
-		small: put it where the player is, not around the whole level. A spot's covers its own cone out to `radius` from the light.
-		Outside it nothing is shadowed. 20 units
+		Texels along a side of the shadow atlas, every casting light's maps in one texture; 4096. It is cut into a square grid just big enough
+		for this frame's tiles, so one sun has the whole of it and a scene of 30 tiles a 6 x 6 grid of 682-texel tiles. A bigger atlas is
+		sharper and costs memory and fill
+	*/
+	resolution:int,
+	/*
+		What a light's map covers. A sun's is a box, `radius` world units either side of `center` and as deep, which is as sharp as it is
+		small: put it where the player is, not around the whole level. A spot's covers its own cone out to `radius` from the light, and a
+		point light's every way out to `radius`. Outside it nothing is shadowed. 20 units
 	*/
 	center:[3]f32,
 	radius:f32,
@@ -182,6 +191,7 @@ Lighting_State :: struct {
 	light_count:int,
 	warned_light_limit:bool, // set_lights has logged its one warning about more lights than slots
 	casting:bool, // set_shadow_casting: whether what is queued now throws a shadow
+	warned_shadow_limit:bool, // the shadow pass has logged its one warning about more tiles than MAX_SHADOW_TILES
 	volumes:[MAX_AMBIENT_VOLUMES]Ambient_Volume, // set_ambient_volumes
 	volume_count:int,
 	warned_volume_limit:bool, // set_ambient_volumes has logged its one warning about more volumes than there is room for
@@ -215,11 +225,7 @@ Lights_Block :: struct {
 	up:Scene_Row,
 	fog_color:Scene_Row,
 	fog_range:Scene_Row,
-	// The shadow: the four rows of the matrix from eye space to the caster's clip space, then the caster's slot (-1 for none), a texel's width in the map, the depth bias and the normal offset
-	shadow_x:Scene_Row,
-	shadow_y:Scene_Row,
-	shadow_z:Scene_Row,
-	shadow_w:Scene_Row,
+	// The shadow: y a texel's width in the atlas, z the depth bias, w the normal offset (PC only, though the row is the handhelds' too)
 	shadow_parameters:Scene_Row,
 	// PC only (mbsc's LIGHT_PC_ROW_NAMES and LIGHT_PC_ARRAYS): the rows taking an eye-space point back to the world, the volume count in x of
 	// volume_parameters, and each ambient volume's box and colour
@@ -230,6 +236,13 @@ Lights_Block :: struct {
 	volume_minimum:[MAX_AMBIENT_VOLUMES]Pc_Row,
 	volume_maximum:[MAX_AMBIENT_VOLUMES]Pc_Row,
 	volume_color:[MAX_AMBIENT_VOLUMES]Pc_Row,
+	// Per light slot: x its first tile (-1 for no shadow), y its tile count. Then per tile the rows from eye space to its clip space and its place in the atlas, uv
+	shadow_light:[LIGHT_SLOT_COUNT]Pc_Row,
+	tile_x:[MAX_SHADOW_TILES]Pc_Row,
+	tile_y:[MAX_SHADOW_TILES]Pc_Row,
+	tile_z:[MAX_SHADOW_TILES]Pc_Row,
+	tile_w:[MAX_SHADOW_TILES]Pc_Row,
+	tile_rectangle:[MAX_SHADOW_TILES]Pc_Row,
 }
 
 when ODIN_OS == .Windows || VITA {
@@ -346,20 +359,78 @@ set_ambient_volumes :: proc(volumes:[]Ambient_Volume) {
 // get_shadow_settings is what set_lighting's Shadow_Settings come to with the defaults filled in where it was left zero.
 get_shadow_settings :: proc(settings:Shadow_Settings) -> Shadow_Settings {
 	filled := settings
-	if filled.resolution <= 0 do filled.resolution = 2048
+	if filled.resolution <= 0 do filled.resolution = 4096
 	if filled.radius <= 0 do filled.radius = 20
 	if filled.depth_bias <= 0 do filled.depth_bias = 0.002
 	if filled.normal_offset <= 0 do filled.normal_offset = 0.02
 	return filled
 }
 
-// calculate_shadow_caster finds the light that casts the shadow: the first that asks and is a sun or a spot. -1 when there is none.
-calculate_shadow_caster :: proc(lighting:Lighting_State) -> int {
-	for slot in 0 ..< lighting.light_count {
-		light := lighting.lights[slot]
-		if light.casts_shadow && (light.kind == .DIRECTIONAL || light.kind == .SPOT) do return slot
+when ODIN_OS == .Windows {
+	/*
+		Which tiles of the shadow atlas each light has this camera, and what each tile sees. Worked out the same way twice a camera, for the
+		lights block and for the pass that draws the atlas, from the same lights, so the two agree
+	*/
+	@(private)
+	Shadow_Plan :: struct {
+		first_tile:[LIGHT_SLOT_COUNT]int, // per block slot; -1 for none
+		tile_count_of:[LIGHT_SLOT_COUNT]int, // 1, or 6 for a point light
+		tile_matrix:[MAX_SHADOW_TILES]matrix[4,4]f32, // world space to the tile's D3D clip space
+		tile_count:int,
+		grid:int, // tiles along a side of the atlas
+		dropped:bool, // a light asked for tiles past MAX_SHADOW_TILES and has none
 	}
-	return -1
+
+	// The faces of a point light's cube, in the order mbsc's mbs_light_shadow picks them: the way each looks, and its up
+	@(private, rodata)
+	CUBE_FACES := [6][2][3]f32{{{1, 0, 0}, {0, 1, 0}}, {{-1, 0, 0}, {0, 1, 0}}, {{0, 1, 0}, {0, 0, -1}}, {{0, -1, 0}, {0, 0, 1}}, {{0, 0, 1}, {0, 1, 0}}, {{0, 0, -1}, {0, 1, 0}}}
+
+	/*
+		calculate_shadow_plan hands out the atlas's tiles to the lights in the block's slots that cast, in order, while they last. `chosen` is the
+		block's slots, as calculate_nearest_lights gives them
+	*/
+	@(private)
+	calculate_shadow_plan :: proc(lighting:Lighting_State, chosen:[LIGHT_SLOT_COUNT]int, chosen_count:int) -> (plan:Shadow_Plan) {
+		shadow := get_shadow_settings(lighting.settings.shadow)
+		for slot in 0 ..< LIGHT_SLOT_COUNT do plan.first_tile[slot] = -1
+		for slot in 0 ..< chosen_count {
+			light := lighting.lights[chosen[slot]]
+			if light.casts_shadow == false do continue
+			needed := 0
+			switch light.kind {
+			case .DIRECTIONAL, .SPOT: needed = 1
+			case .POINT: needed = 6
+			case .AREA_RECT, .AREA_DISK: continue
+			}
+			if plan.tile_count + needed > MAX_SHADOW_TILES {
+				plan.dropped = true
+				continue
+			}
+			plan.first_tile[slot] = plan.tile_count
+			plan.tile_count_of[slot] = needed
+			if light.kind == .POINT {
+				// A quarter turn each way, so the six faces meet edge to edge; out to `radius`, as a spot's cone is
+				projection := GL_TO_D3D_DEPTH * linalg.matrix4_perspective_f32(math.PI / 2, 1, 0.05, shadow.radius)
+				for face, index in CUBE_FACES {
+					view := linalg.matrix4_look_at_f32(light.position, light.position + face[0], face[1])
+					plan.tile_matrix[plan.tile_count + index] = projection * view
+				}
+			} else {
+				plan.tile_matrix[plan.tile_count] = calculate_shadow_matrix(light, lighting.settings.shadow)
+			}
+			plan.tile_count += needed
+		}
+		plan.grid = 1
+		for plan.grid * plan.grid < plan.tile_count do plan.grid += 1
+		return plan
+	}
+
+	// calculate_shadow_tile_rectangle is where tile `tile` sits in the atlas, in texels: x, y, width, height
+	@(private)
+	calculate_shadow_tile_rectangle :: proc(plan:Shadow_Plan, tile:int, resolution:int) -> [4]int {
+		size := resolution / plan.grid
+		return {(tile % plan.grid) * size, (tile / plan.grid) * size, size, size}
+	}
 }
 
 /*
@@ -603,24 +674,24 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			calculate_finish_exposure(exposure),
 			f32(int(settings.tonemap)),
 		}
-		block.shadow_parameters = {-1, 0, 0, 0}
 	}
 	when ODIN_OS == .Windows {
-		caster := calculate_shadow_caster(lighting)
-		// The caster's slot in the block, which differs from its place in the game's list only when the nearest were chosen
-		caster_slot := -1
-		for slot in 0 ..< chosen_count do if chosen[slot] == caster do caster_slot = slot
-		if caster >= 0 && caster_slot >= 0 {
-			shadow := get_shadow_settings(settings.shadow)
-			// The block's points are in eye space, so the matrix starts from there: back to the world with the view's inverse, then the caster's
-			eye_to_light := calculate_shadow_matrix(lighting.lights[caster], settings.shadow) * linalg.inverse(view)
-			block.shadow_x = {eye_to_light[0, 0], eye_to_light[0, 1], eye_to_light[0, 2], eye_to_light[0, 3]}
-			block.shadow_y = {eye_to_light[1, 0], eye_to_light[1, 1], eye_to_light[1, 2], eye_to_light[1, 3]}
-			block.shadow_z = {eye_to_light[2, 0], eye_to_light[2, 1], eye_to_light[2, 2], eye_to_light[2, 3]}
-			block.shadow_w = {eye_to_light[3, 0], eye_to_light[3, 1], eye_to_light[3, 2], eye_to_light[3, 3]}
-			block.shadow_parameters = {f32(caster_slot), 1 / f32(shadow.resolution), shadow.depth_bias, shadow.normal_offset}
-		}
+		shadow := get_shadow_settings(settings.shadow)
+		block.shadow_parameters = {0, 1 / f32(shadow.resolution), shadow.depth_bias, shadow.normal_offset}
+		plan := calculate_shadow_plan(lighting, chosen, chosen_count)
+		for slot in 0 ..< LIGHT_SLOT_COUNT do block.shadow_light[slot] = {f32(plan.first_tile[slot]), f32(plan.tile_count_of[slot]), 0, 0}
 		eye_to_world := linalg.inverse(view)
+		for tile in 0 ..< plan.tile_count {
+			// The block's points are in eye space, so each tile's matrix starts from there: back to the world with the view's inverse, then the light's
+			eye_to_tile := plan.tile_matrix[tile] * eye_to_world
+			block.tile_x[tile] = {eye_to_tile[0, 0], eye_to_tile[0, 1], eye_to_tile[0, 2], eye_to_tile[0, 3]}
+			block.tile_y[tile] = {eye_to_tile[1, 0], eye_to_tile[1, 1], eye_to_tile[1, 2], eye_to_tile[1, 3]}
+			block.tile_z[tile] = {eye_to_tile[2, 0], eye_to_tile[2, 1], eye_to_tile[2, 2], eye_to_tile[2, 3]}
+			block.tile_w[tile] = {eye_to_tile[3, 0], eye_to_tile[3, 1], eye_to_tile[3, 2], eye_to_tile[3, 3]}
+			place := calculate_shadow_tile_rectangle(plan, tile, shadow.resolution)
+			scale := 1 / f32(shadow.resolution)
+			block.tile_rectangle[tile] = {f32(place[0]) * scale, f32(place[1]) * scale, f32(place[2]) * scale, f32(place[3]) * scale}
+		}
 		block.eye_to_world_x = {eye_to_world[0, 0], eye_to_world[0, 1], eye_to_world[0, 2], eye_to_world[0, 3]}
 		block.eye_to_world_y = {eye_to_world[1, 0], eye_to_world[1, 1], eye_to_world[1, 2], eye_to_world[1, 3]}
 		block.eye_to_world_z = {eye_to_world[2, 0], eye_to_world[2, 1], eye_to_world[2, 2], eye_to_world[2, 3]}

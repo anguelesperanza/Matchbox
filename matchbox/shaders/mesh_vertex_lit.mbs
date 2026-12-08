@@ -152,6 +152,11 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 // The finish works on the textured colour, which only this stage has: a fog or a curve applied at the corners would be applied before the texture
 fragment_main :: proc(v:Varying) -> [4]f32 {
 	color := sample(tex, v.uv) * v.color
+	// The light the part gives off itself (Material.emissive), after the lights so none of them dims it, and before the
+	// finish so a bright glow rolls off with the scene and fog still covers a far one. PC only for now
+	when TARGET == .PC {
+		color = color + light_emissive(v.uv)
+	}
 	when TARGET != .PICA200 {
 		color = light_finish(color, v.view)
 	}

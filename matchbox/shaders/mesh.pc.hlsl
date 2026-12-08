@@ -32,6 +32,7 @@ cbuffer render_block : register(b1) {
     float render_alpha_cutoff;
     float render_shininess;
     float render_specular_strength;
+    float4 render_emissive;
 };
 
 Texture2D tex : register(t0 MBS_TEXTURE_SPACE);

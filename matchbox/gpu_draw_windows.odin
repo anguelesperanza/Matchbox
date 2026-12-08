@@ -34,6 +34,8 @@ import nri "nri"
 
 // t0..t7 and s0..s7: the shadow map is t7 / s7 (shadow_windows.odin), so eight covers every register a shader uses
 MAX_GPU_TEXTURE_REGISTERS :: 8
+// The emissive texture's register, t6, where mbsc's light_emissive reads it (tools/mbsc/lighting.odin)
+EMISSIVE_TEXTURE_REGISTER :: 6
 
 // The compiled stages of one shader for the API in use, and what meshes it draws. Part of Render_Pipeline
 Gpu_Program :: struct {
@@ -86,6 +88,7 @@ Gpu_Draw_State :: struct {
 	texture_set_view: ^nri.Descriptor,
 	texture_set_slot: int,
 	texture_set_shadow: ^nri.Descriptor, // the shadow map view at t7 in texture_set, or white
+	texture_set_emissive: ^nri.Descriptor, // the emissive texture's view at t6, or white
 	pool_index: int, // into the frame's pools; -1 before the frame's first set
 	pass: Gpu_Pass, // what is being drawn into (gpu_target_windows.odin)
 }
@@ -451,6 +454,8 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil) {
 		shininess = item.material.shininess,
 		specular_strength = item.material.specular_strength,
 	}
+	emissive := calculate_linear_color({item.material.emissive.r, item.material.emissive.g, item.material.emissive.b, 0})
+	render.emissive = {emissive.r, emissive.g, emissive.b, 0}
 	if pipeline.reflection.blocks[.RENDER].present do constants[.RENDER] = write_gpu_constants(&render, size_of(Render_Constants))
 	if item.mesh.skinned && pipeline.reflection.blocks[.SKIN].present {
 		rows := get_skin_rows(item)
@@ -481,7 +486,8 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil) {
 	// The draw's texture at the shader's first texture register; white wherever else
 	texture_view := item.texture.gpu_view if item.texture.gpu_view != nil else gpu.white_texture.gpu_view
 	slot := pipeline.reflection.textures[0].slot if len(pipeline.reflection.textures) > 0 else 0
-	pool := get_gpu_texture_set(texture_view, slot, get_gpu_shadow_view())
+	emissive_view := item.emissive_texture.gpu_view if item.emissive_texture.gpu_view != nil else gpu.white_texture.gpu_view
+	pool := get_gpu_texture_set(texture_view, slot, get_gpu_shadow_view(), emissive_view)
 	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 0, descriptorSet = gpu.draw.texture_set, bindPoint = .GRAPHICS})
 	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = pool.sampler_sets[item.texture.filter][item.texture.wrap], bindPoint = .GRAPHICS})
 
@@ -493,14 +499,14 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil) {
 }
 
 /*
-	Leaves gpu.draw.texture_set holding `view` at `slot`, `shadow` at the shadow map's register and white elsewhere,
+	Leaves gpu.draw.texture_set holding `view` at `slot`, `shadow` at the shadow map's register, `emissive` (if given) at t6 and white elsewhere,
 	making one if the last one differs, and returns the pool it came from (whose sampler sets go with it)
 */
 @(private)
-get_gpu_texture_set :: proc(view: ^nri.Descriptor, slot: int, shadow: ^nri.Descriptor) -> ^Gpu_Descriptor_Pool {
+get_gpu_texture_set :: proc(view: ^nri.Descriptor, slot: int, shadow: ^nri.Descriptor, emissive: ^nri.Descriptor = nil) -> ^Gpu_Descriptor_Pool {
 	gpu := &mbi.gpu
 	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]
-	if gpu.draw.texture_set != nil && gpu.draw.texture_set_view == view && gpu.draw.texture_set_slot == slot && gpu.draw.texture_set_shadow == shadow {
+	if gpu.draw.texture_set != nil && gpu.draw.texture_set_view == view && gpu.draw.texture_set_slot == slot && gpu.draw.texture_set_shadow == shadow && gpu.draw.texture_set_emissive == emissive {
 		return &frame.descriptor_pools[gpu.draw.pool_index]
 	}
 	capacity := mbi.gpu_settings.texture_sets_per_pool
@@ -517,13 +523,15 @@ get_gpu_texture_set :: proc(view: ^nri.Descriptor, slot: int, shadow: ^nri.Descr
 	views: [MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor
 	for &each in views do each = gpu.white_texture.gpu_view
 	views[SHADOW_MAP_REGISTER] = shadow
-	views[slot] = view
+	if emissive != nil do views[EMISSIVE_TEXTURE_REGISTER] = emissive
+	views[slot] = view // last: a game shader's own texture at t6 wins over the emissive one it then can't be reading
 	update := nri.UpdateDescriptorRangeDesc{descriptorSet = set, rangeIndex = 0, descriptors = &views[0], descriptorNum = len(views)}
 	gpu.core.UpdateDescriptorRanges(&update, 1)
 	gpu.draw.texture_set = set
 	gpu.draw.texture_set_view = view
 	gpu.draw.texture_set_slot = slot
 	gpu.draw.texture_set_shadow = shadow
+	gpu.draw.texture_set_emissive = emissive
 	return pool
 }
 

@@ -204,7 +204,7 @@ create_character_controls :: proc(facing:f32 = 0, scheme:Control_Scheme = .TANK,
 steer_character :: proc(controls:^Character_Controls, input:[2]f32, camera:Camera, delta_time:f32)
 walk_character :: proc(controls:^Character_Controls, position:^[3]f32, speed:f32, camera:Camera, delta_time:f32)
 
-render_mesh :: proc(mesh:Mesh, model:matrix[4, 4]f32 = linalg.MATRIX4F32_IDENTITY, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1})
+render_mesh :: proc(mesh:Mesh, model:matrix[4, 4]f32 = linalg.MATRIX4F32_IDENTITY, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1}, material:Material = mbi.model_settings.default_material, emissive_texture:Texture = {})
 
 calculate_upscaled_rectangle :: proc(target:Render_Target, fit := Fit_Mode.FIT) -> (min, max:[2]f32)
 calculate_target_position :: proc(target:Render_Target, window_position:[2]f32, fit := Fit_Mode.FIT) -> [2]f32

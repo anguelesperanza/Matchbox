@@ -33,7 +33,8 @@ Render_Constants :: struct {
 	alpha_cutoff:f32,
 	shininess:f32, // the part's material, read by the light built-ins (G2 L3); zero until lighting fills it (L6)
 	specular_strength:f32,
-	_pad:[1]f32
+	_pad:[1]f32,
+	emissive:[4]f32, // the material's, linear; read by light_emissive (mbsc's lighting.odin), PC only
 }
 
 // HLSL constant buffers are a multiple of 16 bytes

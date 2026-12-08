@@ -1156,7 +1156,7 @@ report_unknown_field :: proc(c: ^Checker, node: ^ast.Selector_Expr, base: ^Type)
 	for uniform in c.module.uniforms {
 		if uniform.block == base.info && uniform.kind != .GAME {
 			block_name = get_engine_block_name(uniform.kind)
-			engine = get_engine_fields(uniform.kind)
+			engine = get_engine_fields(uniform.kind, c.module.target)
 		}
 	}
 

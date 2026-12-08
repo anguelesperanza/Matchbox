@@ -249,6 +249,20 @@ float3 mbs_tonemap(float3 c, float kind) {
 }
 `
 
+/*
+	light_emissive (PC only): the render block's emissive colour, linear, times the emissive texture at `uv`. The texture
+	sits at t6, the register below the shadow map's, and the engine binds white there for a part with none, so the colour
+	alone glows; s6 is the draw's own sampler, so it filters and wraps as the part's texture does. Alpha 0, as the
+	highlight's, so adding it leaves the surface's alpha and its cut-out alone
+*/
+write_light_emissive :: proc(builder: ^strings.Builder, render_block: string) {
+	fmt.sbprintln(builder, "\nTexture2D mbs_emissive_map : register(t6 MBS_TEXTURE_SPACE);")
+	fmt.sbprintln(builder, "SamplerState mbs_emissive_sampler : register(s6 MBS_SAMPLER_SPACE);")
+	fmt.sbprintln(builder, "float4 mbs_light_emissive(float2 uv) {")
+	fmt.sbprintfln(builder, "    return float4(%s_emissive.rgb * mbs_emissive_map.Sample(mbs_emissive_sampler, uv).rgb, 0.0);", render_block)
+	fmt.sbprintln(builder, "}")
+}
+
 // PC's finish, whose colours are linear light already
 @(private = "file")
 write_light_finish :: proc(builder: ^strings.Builder) {
@@ -431,7 +445,7 @@ expression_calls_light :: proc(expression: ^IR_Expr) -> bool {
 	case IR_Construct:
 		return any_calls_light(e.args)
 	case IR_Builtin_Call:
-		return e.name == "light_diffuse" || e.name == "light_specular" || e.name == "light_finish" || any_calls_light(e.args)
+		return e.name == "light_diffuse" || e.name == "light_specular" || e.name == "light_finish" || e.name == "light_emissive" || any_calls_light(e.args)
 	case IR_Proc_Call:
 		// the callee is in ir.procs too, so its body is walked there
 		return any_calls_light(e.args)

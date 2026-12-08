@@ -23,12 +23,14 @@ package matchbox
 	  `byteStride`, and Blockbench writes one even on tightly packed data. Reading by stride
 	  also handles interleaved vertices.
 	- Read: positions, normals, the first texture coordinates and vertex colours, indices, and a
-	  material's base colour factor and texture, alpha mode and cutoff, and double-sidedness.
+	  material's base colour factor and texture, alpha mode and cutoff, double-sidedness, and its
+	  emissive factor (times KHR_materials_emissive_strength) and texture.
 	  Skipped rather than failed on: cameras, morph targets, line and point primitives, and the other
 	  material channels. A skinned primitive keeps its vertices in the mesh's own space (see
 	  model_skin_load.odin) and is cut into parts of at most the target's joint limit
 */
 
+import "core:encoding/json"
 import "core:image"
 import "core:image/jpeg"
 import "core:image/png"
@@ -287,6 +289,7 @@ read_gltf_material :: proc(file:^gltf.Data, material:Maybe(gltf.Integer), part:^
 	part.material = calculate_material_from_roughness(1, 1)
 
 	if source.double_sided do part.cull = .NONE
+	read_gltf_emissive(file, source, part, data, images)
 	switch source.alpha_mode {
 	case .Opaque:
 	case .Mask, .Alpha_Cutoff: // the vendored package's two names for glTF's MASK
@@ -298,11 +301,35 @@ read_gltf_material :: proc(file:^gltf.Data, material:Maybe(gltf.Integer), part:^
 	pbr, has_pbr := source.metallic_roughness.?
 	if has_pbr == false do return
 	part.color = pbr.base_color_factor
+	emissive := part.material.emissive
 	part.material = calculate_material_from_roughness(f32(pbr.roughness_factor), f32(pbr.metallic_factor))
+	part.material.emissive = emissive
 	texture, has_texture := pbr.base_color_texture.?
 	if has_texture {
 		part.image = find_gltf_image(file, texture.index, data, images)
 		part.wrap = get_gltf_wrap(file, texture.index)
+	}
+}
+
+/*
+	A glTF material's glow: emissiveFactor times KHR_materials_emissive_strength's emissiveStrength (the extension lets a
+	factor go past 1, which the core format caps), encoded to sRGB like every API colour, and its emissiveTexture
+*/
+@(private = "file")
+read_gltf_emissive :: proc(file:^gltf.Data, source:gltf.Material, part:^Model_Data_Part, data:^Model_Data, images:^map[gltf.Integer]int) {
+	factor := [3]f32{f32(source.emissive_factor[0]), f32(source.emissive_factor[1]), f32(source.emissive_factor[2])}
+	strength:f32 = 1
+	if extensions, is_object := source.extensions.(json.Object); is_object {
+		if extension, has_extension := extensions["KHR_materials_emissive_strength"].(json.Object); has_extension {
+			if value, has_value := extension["emissiveStrength"].(json.Float); has_value do strength = f32(value)
+		}
+	}
+	light := factor * strength
+	encoded := calculate_srgb_color({light.r, light.g, light.b, 1})
+	part.material.emissive = encoded.rgb
+	if texture, has_texture := source.emissive_texture.?; has_texture {
+		part.emissive_image = find_gltf_image(file, texture.index, data, images)
+		part.emissive_wrap = get_gltf_wrap(file, texture.index)
 	}
 }
 

@@ -53,6 +53,8 @@ Model_Data_Part :: struct {
 	color:[4]f32, // the material's base colour factor: linear from glTF, sRGB from a .mbm (version 4), as are the vertices' colours
 	image:int, // index into the model's images, or -1 for no texture
 	wrap:Wrap_Mode, // the glTF sampler's; a .mbm does not keep it, so its parts clamp (the handhelds clamp anyway)
+	emissive_image:Maybe(int), // index into the model's images of a glTF emissiveTexture; a .mbm keeps none, nor material.emissive (the handhelds do not glow yet)
+	emissive_wrap:Wrap_Mode,
 	blend:Blend_Mode,
 	alpha_cutoff:f32,
 	cull:Cull_Mode,

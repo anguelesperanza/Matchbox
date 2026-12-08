@@ -199,7 +199,7 @@ reserve_global_names :: proc(h: ^Cg) {
 		if uniform.kind == .GAME {
 			h.globals[safe_name(uniform.name)] = true
 		} else {
-			for field in get_engine_fields(uniform.kind) {
+			for field in get_engine_fields(uniform.kind, h.ir.target) {
 				h.globals[block_field_name(uniform.name, field.name)] = true
 			}
 		}
@@ -383,7 +383,7 @@ write_uniforms :: proc(h: ^Cg, builder: ^strings.Builder) {
 			continue
 		}
 		fmt.sbprintfln(builder, "\n// %s", uniform.name)
-		for field in get_engine_fields(uniform.kind) {
+		for field in get_engine_fields(uniform.kind, h.ir.target) {
 			fmt.sbprintfln(builder, "uniform %s %s%s;", engine_type(field.type), block_field_name(uniform.name, field.name), engine_array_suffix(field.type, h.ir.target))
 		}
 	}
@@ -612,7 +612,7 @@ write_light_functions_for :: proc(h: ^Cg, builder: ^strings.Builder) {
 	if render_block == "" {
 		// the specular reads the part's material from the render block, which this shader didn't declare
 		render_block = "render"
-		for field in RENDER_FIELDS {
+		for field in get_engine_fields(.RENDER, .VITA) {
 			fmt.sbprintfln(builder, "uniform %s %s;", engine_type(field.type), block_field_name(render_block, field.name))
 		}
 	}
@@ -972,6 +972,9 @@ builtin_call :: proc(h: ^Cg, e: ^IR_Expr, node: IR_Builtin_Call) -> string {
 		return "discard"
 	case "mod", "round":
 		return fmt.aprintf("%s(%s)", use_math_helper(h, node.name, node.args[0].type, node.args[1].type if len(node.args) > 1 else nil), list(h, node.args))
+	case "light_emissive":
+		problem(h, "light_emissive is PC only for now: call it under `when TARGET == .PC`")
+		return "float4(0.0, 0.0, 0.0, 0.0)"
 	case "light_finish":
 		h.lights = true
 		return fmt.aprintf("mbs_light_finish(%s)", list(h, node.args))

@@ -593,7 +593,7 @@ check_engine_uniforms :: proc(module: ^Module) {
 			continue
 		}
 
-		known := get_engine_fields(uniform.kind)
+		known := get_engine_fields(uniform.kind, module.target)
 		for field in uniform.block.fields {
 			expected, found := find_engine_field(known, field.name)
 			if found == false {

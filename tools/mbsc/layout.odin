@@ -158,7 +158,7 @@ engine_field_type :: proc(key: string, target: Target) -> ^Type {
 engine_layout :: proc(ir: ^IR_Module, kind: Uniform_Kind) -> Layout {
 	layout: Layout
 	layout.entries = make([dynamic]Layout_Entry, 0, 16, context.temp_allocator)
-	fields := get_engine_fields(kind)
+	fields := get_engine_fields(kind, ir.target)
 	cursor := 0
 	for field in fields {
 		type := engine_field_type(field.type, ir.target)

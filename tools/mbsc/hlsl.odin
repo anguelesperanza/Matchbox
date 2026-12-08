@@ -62,6 +62,7 @@ Hlsl :: struct {
 	calls:       map[string][dynamic]string, // the procedures each procedure calls
 	samples:     map[string]bool, // the procedures that call `sample`
 	lights:      bool, // a light built-in is called: the lights block and its functions are written
+	emissive:    bool, // light_emissive is called: its texture and function are written too
 	lights_declared: bool, // the shader declares the lights block itself: the block alone is written
 }
 
@@ -186,7 +187,7 @@ reserve_global_names :: proc(h: ^Hlsl) {
 		if uniform.kind == .GAME {
 			h.globals[safe_name(uniform.name)] = true
 		} else {
-			for field in get_engine_fields(uniform.kind) {
+			for field in get_engine_fields(uniform.kind, h.ir.target) {
 				h.globals[block_field_name(uniform.name, field.name)] = true
 			}
 		}
@@ -385,7 +386,7 @@ write_constant_buffers :: proc(h: ^Hlsl, builder: ^strings.Builder) {
 		register := FRAME_REGISTER if uniform.kind == .FRAME else RENDER_REGISTER
 		if uniform.kind == .SKIN do register = SKIN_REGISTER
 		fmt.sbprintf(builder, "\ncbuffer %s_block : register(b%d) {{\n", safe_name(uniform.name), register)
-		for field in get_engine_fields(uniform.kind) {
+		for field in get_engine_fields(uniform.kind, h.ir.target) {
 			fmt.sbprintfln(builder, "    %s %s%s;", engine_type(field.type), block_field_name(uniform.name, field.name), engine_array_suffix(field.type, h.ir.target))
 		}
 		fmt.sbprintln(builder, "};")
@@ -571,6 +572,7 @@ write_light_functions_for :: proc(h: ^Hlsl, builder: ^strings.Builder) {
 		fmt.sbprintln(builder, "};")
 	}
 	write_light_functions(builder, render_block, "lights_count")
+	if h.emissive do write_light_emissive(builder, render_block)
 }
 
 @(private = "file")
@@ -912,6 +914,10 @@ builtin_call :: proc(h: ^Hlsl, e: ^IR_Expr, node: IR_Builtin_Call) -> string {
 		return fmt.aprintf("%s(%s)", use_math_helper(h, "mod", node.args[0].type, node.args[1].type), list(h, node.args))
 	case "light_diffuse", "light_specular", "light_finish":
 		h.lights = true
+		return fmt.aprintf("mbs_%s(%s)", node.name, list(h, node.args))
+	case "light_emissive":
+		h.lights = true
+		h.emissive = true
 		return fmt.aprintf("mbs_%s(%s)", node.name, list(h, node.args))
 	case "sin_approx", "cos_approx", "normal_quaternion":
 		return fmt.aprintf("%s(%s)", use_math_helper(h, node.name, node.args[0].type, nil), list(h, node.args))

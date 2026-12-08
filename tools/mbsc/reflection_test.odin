@@ -97,11 +97,11 @@ the_committed_mesh_reflection_is_what_mbsc_writes_now :: proc(t: ^testing.T) {
 the_engine_blocks_have_the_sizes_of_the_engines_structs :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 
-	// Frame_Constants and Render_Constants in render_windows.odin are 144 and 112 bytes, and the engine checks its own
+	// Frame_Constants and Render_Constants in render_windows.odin are 144 and 128 bytes (112 on the handhelds, which lack `emissive`), and the engine checks its own
 	// offsets against this file when it starts. `view` starts a new row after `time`, at 80
 	text := reflect(t, no_carriage_returns(#load("testdata/mesh.mbs", string)))
 	testing.expect(t, strings.contains(text, "block frame 0 144\n"), text)
-	testing.expect(t, strings.contains(text, "block render 1 112\n"), text)
+	testing.expect(t, strings.contains(text, "block render 1 128\n"), text)
 	testing.expect(t, strings.contains(text, "value frame time f32 64 4 0 0\n"), text)
 	testing.expect(t, strings.contains(text, "value render alpha_cutoff f32 96 4 0 0\n"), text)
 }
@@ -168,7 +168,7 @@ a_lit_shader_lists_the_lights_block :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(text, "value lights fog_range [4]f32 5200 16 0 0\n"), text)
 	testing.expect(t, strings.contains(text, "value lights shadow_x [4]f32 5216 16 0 0\n"), text)
 	testing.expect(t, strings.contains(text, "value lights shadow_params [4]f32 5280 16 0 0\n"), text)
-	testing.expect(t, strings.contains(text, "block render 1 112\n"), text)
+	testing.expect(t, strings.contains(text, "block render 1 128\n"), text)
 
 	// reached through a procedure of the shader's own, the call still counts
 	helper := strings.concatenate({lit_shader("return shade(v)"), "\nshade :: proc(v: Varying) -> [4]f32 {\n\treturn light_diffuse(v.quat, v.view)\n}\n"}, context.temp_allocator)

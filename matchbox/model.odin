@@ -83,6 +83,7 @@ Material :: struct {
 	shininess:f32, // the highlight's power: higher is smaller and sharper
 	specular_strength:f32, // 0 for no highlight, 1 for the light's whole specular colour
 	lighting:Maybe(Lighting_Mode),
+	emissive:[3]f32, // light it gives off itself, added after the lights: sRGB like every colour, above 1 brighter than white, black (the zero value) none. Read when queued, so set it before each draw. PC only for now
 }
 
 /*Fixed values the engine uses for models, held in mbi.model_settings*/
@@ -100,6 +101,7 @@ Model_Part :: struct {
 	blend:Blend_Mode, // .ALPHA for a glTF material whose alpha mode is BLEND
 	alpha_cutoff:f32, // a glTF MASK material's cutoff; 0 keeps every pixel
 	cull:Cull_Mode, // .NONE for a double-sided glTF material
+	emissive_texture:Texture, // where material.emissive glows (a glTF emissiveTexture); zero for the whole part. One of the model's textures
 
 	// A skinned part only (mesh.skinned): the zero values mean nothing, so read these only when it is
 	skin:int, // which of the skeleton's skins deforms it
@@ -165,7 +167,7 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 	for part in model.parts {
 		blend := part.blend
 		if part.color.a * tint.a < 1 do blend = .ALPHA
-		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color)
+		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture)
 	}
 }
 
@@ -186,7 +188,7 @@ render_model_animated :: proc(model:Model, animator:Animator, transform:Transfor
 		if part.mesh.skinned && index < len(animator.pose.palettes) {
 			joint_offset, joint_count = push_skin_palette(animator.pose.palettes[index])
 		}
-		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color)
+		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture)
 	}
 }
 
@@ -275,6 +277,10 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 			// A copy of the texture, so two parts sharing an image can wrap differently
 			model.parts[index].texture = textures[part.image]
 			model.parts[index].texture.wrap = part.wrap
+		}
+		if emissive, has_emissive := part.emissive_image.?; has_emissive && emissive >= 0 && emissive < len(textures) {
+			model.parts[index].emissive_texture = textures[emissive]
+			model.parts[index].emissive_texture.wrap = part.emissive_wrap
 		}
 	}
 	model.bounds_min = data.bounds_min

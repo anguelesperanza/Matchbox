@@ -25,6 +25,7 @@ Builtin_Rule :: enum {
 	DOT3_SIGNED, // (V, V) -> f32 for [3]f32 or [4]f32
 	NORMAL_QUATERNION, // ([3]f32) -> [4]f32
 	LIGHTING, // (quat: [4]f32, view: [3]f32) -> [4]f32
+	EMISSIVE, // (uv: [2]f32) -> [4]f32
 	TRANSPOSE, // (matrix[R, C]f32) -> matrix[C, R]f32
 	DETERMINANT, // (matrix[N, N]f32) -> f32
 	SAMPLE, // (Texture2D, [2]f32) -> [4]f32
@@ -116,6 +117,9 @@ BUILTINS := [?]Builtin {
 	// PC and the Vita (call it under `when TARGET != .PICA200`): the scene's exposure, tonemap and fog applied to a lit colour, with
 	// `view` the pixel's `out:"view"` varying so the fog can tell how far away it is. See lighting.odin
 	{"light_finish", .LIGHTING, "light_finish(color: [4]f32, view: [3]f32) -> [4]f32", true},
+	// PC only for now (call it under `when TARGET == .PC`): the light the part gives off by itself, its material's
+	// emissive colour times its emissive texture at `uv`, with alpha 0. Added to the lit colour before light_finish
+	{"light_emissive", .EMISSIVE, "light_emissive(uv: [2]f32) -> [4]f32", true},
 
 	// matrices
 	{"transpose", .TRANSPOSE, "transpose(m: matrix[R, C]f32) -> matrix[C, R]f32", false},
@@ -237,6 +241,10 @@ builtin_result :: proc(rule: Builtin_Rule, args: []^Type) -> (result: ^Type, ok:
 		}
 	case .LIGHTING:
 		if count == 2 && is_float_vector(args[0]) && args[0].count == 4 && is_float_vector(args[1]) && args[1].count == 3 {
+			return make_vector(&TYPE_F32, 4), true
+		}
+	case .EMISSIVE:
+		if count == 1 && is_float_vector(args[0]) && args[0].count == 2 {
 			return make_vector(&TYPE_F32, 4), true
 		}
 	case .REFLECT:

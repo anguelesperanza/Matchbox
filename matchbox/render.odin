@@ -38,7 +38,8 @@ Render_Item :: struct {
 	texture:Texture,
 	uv_rectangle:[4]f32,
 	alpha_cutoff:f32,
-	material:Material, // how a lit mesh takes a highlight; an unlit one ignores it
+	material:Material, // how a lit mesh takes a highlight and what it gives off; an unlit one ignores it
+	emissive_texture:Texture, // times material.emissive; zero for none, which glows in the colour alone
 	shader:Shader, // set_shader's, as it was when this was queued; the zero value is the built-in
 	joint_offset:int, // a skinned mesh's palette: where its joints start in mbi.skin_state.rows (skin.odin), in joints
 	joint_count:int, // 0 for a skinned mesh drawn in its bind pose (the identity), and for everything that is not skinned
@@ -59,8 +60,10 @@ render_mesh :: proc(
 	cull:Cull_Mode = .BACK,
 	texture:Texture = {},
 	uv_rectangle:[4]f32 = {0, 0, 1, 1}, // the part of the texture the mesh's 0..1 uvs cover: left, top, right, bottom
+	material:Material = mbi.model_settings.default_material, // a lit mesh's highlight and glow: pass a model part's to draw it as render_model does
+	emissive_texture:Texture = {}, // where on the mesh `material.emissive` glows, read through the same uvs; zero glows everywhere
 ) {
-	queue_render(mesh, model, tint, blend, cull, texture, uv_rectangle, 0)
+	queue_render(mesh, model, tint, blend, cull, texture, uv_rectangle, 0, material, emissive_texture = emissive_texture)
 }
 
 /*
@@ -69,7 +72,7 @@ render_mesh :: proc(
 	rather than not at all. Sprites and shapes aren't lit and leave it
 */
 @(private)
-queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}) {
+queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}, emissive_texture:Texture = {}) {
 	ensure(mbi.camera_active == true, "Drawing must happen between camera_start and camera_end")
 
 	// Decoded apart and then multiplied, since decoding a product of two sRGB colours is not the product of their decodes
@@ -80,7 +83,7 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 		combined_tint = tint * part_color
 	}
 
-	item := Render_Item{mesh = mesh, model = model, tint = combined_tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
+	item := Render_Item{mesh = mesh, model = model, tint = combined_tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, emissive_texture = emissive_texture, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
 	item.blend = blend
 	item.sequence = mbi.queued_items
 	mbi.queued_items += 1

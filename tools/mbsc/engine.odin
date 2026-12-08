@@ -17,7 +17,8 @@ Engine_Field :: struct {
 FRAME_FIELDS := [?]Engine_Field{{"view_projection", "matrix[4,4]f32"}, {"time", "f32"}, {"view", "matrix[4,4]f32"}}
 
 // `shininess` and `specular_strength` are the part's material, which the light built-ins read (G2 L3). They sit in
-// the row `alpha_cutoff` already starts, so the block stays 112 bytes.
+// the row `alpha_cutoff` already starts. `emissive` is the light the part gives off, linear, which light_emissive
+// reads; PC only for now, so its row makes the PC's block 128 bytes and leaves the handhelds' at 112.
 @(rodata)
 RENDER_FIELDS := [?]Engine_Field {
 	{"model", "matrix[4,4]f32"},
@@ -26,7 +27,12 @@ RENDER_FIELDS := [?]Engine_Field {
 	{"alpha_cutoff", "f32"},
 	{"shininess", "f32"},
 	{"specular_strength", "f32"},
+	{"emissive", "[4]f32"}, // PC only: RENDER_PC_ONLY_FIELDS
 }
+
+// How many of RENDER_FIELDS, at its end, only the PC's block has: read only by a PC built-in (light_emissive), so the
+// handhelds' shaders stay as they were
+RENDER_PC_ONLY_FIELDS :: 1
 
 /*
 	The lights block a shader may declare (G2 L5), the same one the light built-ins read: directions towards each
@@ -59,13 +65,14 @@ LIGHTS_FIELDS := [?]Engine_Field {
 @(rodata)
 SKIN_FIELDS := [?]Engine_Field{{"row0", "[JOINT_SLOT_COUNT][4]f32"}, {"row1", "[JOINT_SLOT_COUNT][4]f32"}, {"row2", "[JOINT_SLOT_COUNT][4]f32"}}
 
-// get_engine_fields is an engine block's fields in the engine's order; a game's own uniforms have none.
-get_engine_fields :: proc(kind: Uniform_Kind) -> []Engine_Field {
+// get_engine_fields is an engine block's fields on `target` in the engine's order; a game's own uniforms have none.
+get_engine_fields :: proc(kind: Uniform_Kind, target: Target) -> []Engine_Field {
 	switch kind {
 	case .FRAME:
 		return FRAME_FIELDS[:]
 	case .RENDER:
-		return RENDER_FIELDS[:]
+		if target == .PC do return RENDER_FIELDS[:]
+		return RENDER_FIELDS[:len(RENDER_FIELDS) - RENDER_PC_ONLY_FIELDS]
 	case .LIGHTS:
 		return LIGHTS_FIELDS[:]
 	case .SKIN:

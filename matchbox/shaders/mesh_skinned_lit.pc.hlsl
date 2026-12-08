@@ -43,6 +43,7 @@ cbuffer render_block : register(b1) {
     float render_alpha_cutoff;
     float render_shininess;
     float render_specular_strength;
+    float4 render_emissive;
 };
 
 Texture2D tex : register(t0 MBS_TEXTURE_SPACE);
@@ -195,6 +196,12 @@ float4 mbs_light_specular(float4 q, float3 view) {
     return float4(mbs_light_limit(sum * render_specular_strength), 0.0);
 }
 
+Texture2D mbs_emissive_map : register(t6 MBS_TEXTURE_SPACE);
+SamplerState mbs_emissive_sampler : register(s6 MBS_SAMPLER_SPACE);
+float4 mbs_light_emissive(float2 uv) {
+    return float4(render_emissive.rgb * mbs_emissive_map.Sample(mbs_emissive_sampler, uv).rgb, 0.0);
+}
+
 float4 mbs_normal_quaternion(float3 n) {
     return normalize(float4(-n.y, n.x, 0.0, max(1.0 + n.z, 0.00001)));
 }
@@ -233,6 +240,9 @@ Varying vertex_main(Vertex_In input) {
 float4 fragment_main(Varying v) : SV_TARGET {
     float4 surface = tex.Sample(mbs_sampler, v.uv) * v.color;
     float4 color = (mbs_light_diffuse(v.quat, v.view) * surface) + mbs_light_specular(v.quat, v.view);
+    {
+        color = color + mbs_light_emissive(v.uv);
+    }
     {
         color = mbs_light_finish(color, v.view);
     }

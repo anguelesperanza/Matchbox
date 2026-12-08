@@ -324,6 +324,7 @@ resize_render_target :: proc(target:^Render_Target, width, height:i32) -> (resiz
 create_area_rect_light :: proc(position, direction, right:[3]f32, width, height:f32, color:[4]f32 = WHITE) -> Light
 create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]f32 = WHITE) -> Light
 set_shadow_casting :: proc(enabled:bool)
+set_shadow_group :: proc(group:int) // a light whose skip_shadow_group it is is not shadowed by what is queued after
 set_ambient_volumes :: proc(volumes:[]Ambient_Volume)
 get_shadow_settings :: proc(settings:Shadow_Settings) -> Shadow_Settings
 get_ambient_occlusion_settings :: proc(settings:Ambient_Occlusion_Settings) -> Ambient_Occlusion_Settings // Lighting_Settings.ambient_occlusion

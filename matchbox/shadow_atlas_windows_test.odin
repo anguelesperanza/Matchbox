@@ -29,18 +29,21 @@ Atlas_Scene :: struct {
 	caster:Mesh,
 }
 
-// Each caster is drawn at its matrix, casting or not as the flag says; returns the floor's middle pixel's red
+// Each caster is drawn at its matrix, casting or not as the flag says, in the group `groups` gives it (none when it is
+// shorter); returns the floor's middle pixel's red
 @(private = "file")
-draw_middle :: proc(scene:^Atlas_Scene, casters:[]matrix[4, 4]f32, casting:[]bool) -> u8 {
+draw_middle :: proc(scene:^Atlas_Scene, casters:[]matrix[4, 4]f32, casting:[]bool, groups:[]int = nil) -> u8 {
 	render_target_start(&scene.target, [4]f32{0, 0, 0, 1})
 	camera_start(create_camera_3d({0, 3, 0.001}, {0, 0, 0}, 50))
 	set_shadow_casting(false)
 	render_mesh(scene.floor)
 	for transform, index in casters {
 		set_shadow_casting(casting[index])
+		set_shadow_group(groups[index] if index < len(groups) else 0)
 		render_mesh(scene.caster, transform, cull = .NONE)
 	}
 	set_shadow_casting(false)
+	set_shadow_group(0)
 	camera_end()
 	render_target_end()
 	pixels := read_render_target_pixels(scene.target, context.temp_allocator)
@@ -77,6 +80,8 @@ the_shadow_atlas_draws_on_every_api :: proc(t:^testing.T) {
 
 		check_point_light_faces(t, &scene, entry.name)
 		check_two_casting_lights(t, &scene, entry.name)
+		check_skip_groups(t, &scene, entry.name)
+		check_area_light_shadow(t, &scene, entry.name)
 
 		destroy_mesh(scene.caster)
 		destroy_mesh(scene.floor)
@@ -136,4 +141,45 @@ check_two_casting_lights :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) 
 	testing.expectf(t, both <= 3, "%v: both lights blocked gave %v", name, both)
 	testing.expectf(t, only_bulb_blocked > 20 && only_bulb_blocked < neither, "%v: the sun alone gave %v, both lights %v", name, only_bulb_blocked, neither)
 	testing.expectf(t, only_sun_blocked > 20 && only_sun_blocked < neither, "%v: the bulb alone gave %v, both lights %v", name, only_sun_blocked, neither)
+}
+
+/*
+	A bulb whose caster is in the group it skips shines past it; skipping another group, or none, it is shadowed as before. A sun that skips
+	nothing is still shadowed by a caster in a group: the group only says which light it does not cast for
+*/
+@(private = "file")
+check_skip_groups :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
+	set_lighting({enabled = true, shadow = {resolution = 512, radius = 12}})
+	flat := []matrix[4, 4]f32{linalg.matrix4_translate_f32({-1, 1, 0})}
+	bulb := create_point_light({-2, 2.5, 0})
+	bulb.specular = {}
+	bulb.casts_shadow = true
+	for skip in ([3]int{0, 3, 7}) {
+		bulb.skip_shadow_group = skip
+		set_lights({bulb})
+		middle := draw_middle(scene, flat, {true}, {7})
+		if skip == 7 do testing.expectf(t, middle > 40, "%v: a bulb skipping its caster's group was shadowed to %v", name, middle)
+		else do testing.expectf(t, middle <= 3, "%v: a bulb skipping group %d was lit to %v by a caster in group 7", name, skip, middle)
+	}
+
+	sun := create_directional_light({1, -1, 0})
+	sun.specular = {}
+	sun.casts_shadow = true
+	set_lights({sun})
+	grouped := draw_middle(scene, {linalg.matrix4_translate_f32({-2, 2, 0})}, {true}, {7})
+	testing.expectf(t, grouped <= 3, "%v: a caster in a group no light skips shadowed the sun's light only to %v", name, grouped)
+}
+
+// A window of light up on the left facing the floor's middle, a caster between: shadowed from the light's centre, through the -Y face
+@(private = "file")
+check_area_light_shadow :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
+	set_lighting({enabled = true, shadow = {resolution = 512, radius = 12}})
+	window := create_area_rect_light({-2, 2.5, 0}, {0.62, -0.78, 0}, {0, 0, 1}, 0.4, 0.4)
+	window.specular = {}
+	window.casts_shadow = true
+	set_lights({window})
+	flat := []matrix[4, 4]f32{linalg.matrix4_translate_f32({-1, 1, 0})}
+	shadowed := draw_middle(scene, flat, {true})
+	lit := draw_middle(scene, flat, {false})
+	testing.expectf(t, shadowed <= 3 && lit > 40, "%v: under a window light the middle was %v shadowed and %v lit", name, shadowed, lit)
 }

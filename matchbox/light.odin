@@ -86,12 +86,19 @@ Light :: struct {
 	right:[3]f32, // AREA_RECT and AREA_DISK: the way the shape's width runs, world space, at right angles to `direction`; need not be unit length
 	area_size:[2]f32, // AREA_RECT: half the width and half the height; AREA_DISK: the radius in x
 	/*
-		PC only: this light throws shadows of what was queued under set_shadow_casting(true). Any number of suns, spots and point lights can,
-		sharing one shadow atlas (Shadow_Settings): a sun or a spot takes a tile of it and a point light six, the faces of a cube around it. Past
-		MAX_SHADOW_TILES the later lights in the list shine unshadowed, with one warning. An area light casts none. The handhelds draw
+		PC only: this light throws shadows of what was queued under set_shadow_casting(true). Any number of lights can, sharing one shadow
+		atlas (Shadow_Settings): a sun or a spot takes a tile of it and a point light six, the faces of a cube around it. An area light is
+		shadowed as a point light at its centre, six tiles, so its shadows are as sharp as a bulb's rather than softening with distance as a
+		real window's do. Past MAX_SHADOW_TILES the later lights in the list shine unshadowed, with one warning. The handhelds draw
 		unshadowed and warn once
 	*/
 	casts_shadow:bool,
+	/*
+		PC only: casters queued under set_shadow_group with this group throw no shadow from this light, though they still do from every
+		other. 0, the default, is no group: every caster counts. For a light inside something that is drawn, a lamp in its shade, which
+		would otherwise shadow the whole room from it
+	*/
+	skip_shadow_group:int,
 }
 
 /*
@@ -204,6 +211,7 @@ Lighting_State :: struct {
 	light_count:int,
 	warned_light_limit:bool, // set_lights has logged its one warning about more lights than slots
 	casting:bool, // set_shadow_casting: whether what is queued now throws a shadow
+	shadow_group:int, // set_shadow_group: the group what is queued now is in, which a light's skip_shadow_group leaves out
 	warned_shadow_limit:bool, // the shadow pass has logged its one warning about more tiles than MAX_SHADOW_TILES
 	volumes:[MAX_AMBIENT_VOLUMES]Ambient_Volume, // set_ambient_volumes
 	volume_count:int,
@@ -360,6 +368,15 @@ set_shadow_casting :: proc(enabled:bool) {
 }
 
 /*
+	set_shadow_group puts what is queued from now on in `group`, until it is called again; 0 is no group, where everything starts (PC only,
+	as shadows are). A light whose skip_shadow_group is that group is not shadowed by it. Whether a thing casts at all is still
+	set_shadow_casting's: this only says which light it does not cast for. Many things can share a group, and each light skips one
+*/
+set_shadow_group :: proc(group:int) {
+	mbi.lighting.shadow_group = group
+}
+
+/*
 	set_ambient_volumes replaces the scene's ambient volumes (Ambient_Volume) with `volumes`, as set_lights replaces the
 	lights. More than MAX_AMBIENT_VOLUMES keeps the first ones and logs once. PC only: the handhelds light with the
 	scene's ambient alone and warn once
@@ -406,6 +423,7 @@ when ODIN_OS == .Windows {
 		first_tile:[LIGHT_SLOT_COUNT]int, // per block slot; -1 for none
 		tile_count_of:[LIGHT_SLOT_COUNT]int, // 1, or 6 for a point light
 		tile_matrix:[MAX_SHADOW_TILES]matrix[4,4]f32, // world space to the tile's D3D clip space
+		tile_skip_group:[MAX_SHADOW_TILES]int, // the caster group the tile's light leaves out (Light.skip_shadow_group); 0 for none
 		tile_count:int,
 		grid:int, // tiles along a side of the atlas
 		dropped:bool, // a light asked for tiles past MAX_SHADOW_TILES and has none
@@ -429,8 +447,7 @@ when ODIN_OS == .Windows {
 			needed := 0
 			switch light.kind {
 			case .DIRECTIONAL, .SPOT: needed = 1
-			case .POINT: needed = 6
-			case .AREA_RECT, .AREA_DISK: continue
+			case .POINT, .AREA_RECT, .AREA_DISK: needed = 6
 			}
 			if plan.tile_count + needed > MAX_SHADOW_TILES {
 				plan.dropped = true
@@ -438,7 +455,10 @@ when ODIN_OS == .Windows {
 			}
 			plan.first_tile[slot] = plan.tile_count
 			plan.tile_count_of[slot] = needed
-			if light.kind == .POINT {
+			for tile in plan.tile_count ..< plan.tile_count + needed do plan.tile_skip_group[tile] = light.skip_shadow_group
+			if needed == 6 {
+				// An area light from its centre, as a bulb: one tile wide enough for its half of the world would be coarse across a room, and
+				// the cube's tiles behind it cost texels the light never reads, as it shines from its front only
 				// A quarter turn each way, so the six faces meet edge to edge; out to `radius`, as a spot's cone is
 				projection := GL_TO_D3D_DEPTH * linalg.matrix4_perspective_f32(math.PI / 2, 1, 0.05, shadow.radius)
 				for face, index in CUBE_FACES {

@@ -105,6 +105,7 @@ render_gpu_shadow_map :: proc(plan:Shadow_Plan) {
 		for item in mbi.opaque_items {
 			// A skinned mesh has its own vertex shader, a see-through one does not hide the light, and a screen item is not in the world
 			if item.casts_shadow == false || item.mesh.skinned || item.mesh.lines do continue
+			if plan.tile_skip_group[tile] != 0 && item.shadow_group == plan.tile_skip_group[tile] do continue
 			set_render_state(.OPAQUE, .NONE, item.cull)
 			render_gpu_item(item, &mbi.pipeline)
 		}

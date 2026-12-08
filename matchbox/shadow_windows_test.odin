@@ -102,3 +102,28 @@ the_atlas_tiles_run_out_in_the_lists_order :: proc(t:^testing.T) {
 	testing.expect(t, plan.dropped)
 	testing.expect_value(t, plan.grid, 8)
 }
+
+// An area light takes a cube of tiles at its centre, as a bulb does, and every tile carries the group its light skips
+@(test)
+an_area_light_casts_from_a_cube_of_tiles :: proc(t:^testing.T) {
+	lighting:Lighting_State
+	window := create_area_rect_light({0, 2, 0}, {0, -1, 0}, {1, 0, 0}, 1, 1)
+	window.casts_shadow = true
+	window.skip_shadow_group = 7
+	sun := create_directional_light({0, -1, 0})
+	sun.casts_shadow = true
+	lighting.lights[0] = window
+	lighting.lights[1] = sun
+	lighting.light_count = 2
+	chosen, count := calculate_nearest_lights(lighting, linalg.MATRIX4F32_IDENTITY)
+	plan := calculate_shadow_plan(lighting, chosen, count)
+	testing.expect_value(t, plan.tile_count, 7)
+	for tile in 0 ..< 6 do testing.expect_value(t, plan.tile_skip_group[tile], 7)
+	testing.expect_value(t, plan.tile_skip_group[6], 0)
+	block := calculate_lights_block(lighting, linalg.MATRIX4F32_IDENTITY)
+	testing.expect_value(t, block.shadow_light[0], [4]f32{0, 6, 0, 0})
+	// Straight below the light is the -Y face, the fourth
+	below := lookup_tile(block, 3, {0, 1, 0})
+	centred := abs(below.x / below.w) < 1e-4 && abs(below.y / below.w) < 1e-4
+	testing.expectf(t, centred, "below the light: %v", below)
+}

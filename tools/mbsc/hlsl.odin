@@ -549,6 +549,12 @@ write_light_block :: proc(builder: ^strings.Builder) {
 	for name in LIGHT_SCENE_NAMES {
 		fmt.sbprintfln(builder, "    float4 %s;", name)
 	}
+	for name in LIGHT_PC_ROW_NAMES {
+		fmt.sbprintfln(builder, "    float4 %s;", name)
+	}
+	for array in LIGHT_PC_ARRAYS {
+		fmt.sbprintfln(builder, "    float4 %s[%d];", array.name, array.count)
+	}
 	fmt.sbprintln(builder, "};")
 }
 

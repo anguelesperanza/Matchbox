@@ -63,6 +63,13 @@ cbuffer mbs_lights_block : register(b3) {
     float4 lights_shadow_z;
     float4 lights_shadow_w;
     float4 lights_shadow_params;
+    float4 lights_eye_to_world_x;
+    float4 lights_eye_to_world_y;
+    float4 lights_eye_to_world_z;
+    float4 lights_volume_params;
+    float4 lights_volume_min[16];
+    float4 lights_volume_max[16];
+    float4 lights_volume_color[16];
 };
 
 // The light built-ins, following the 3DS's fragment lighting unit (mbsc's lighting.odin says how).
@@ -132,6 +139,16 @@ float mbs_light_shadow(int i, float3 position, float3 n) {
     return lit / 9.0;
 }
 
+float3 mbs_light_volume(float3 position, float3 n) {
+    float4 p = float4(position + n * 0.1, 1.0);
+    float3 world = float3(dot(lights_eye_to_world_x, p), dot(lights_eye_to_world_y, p), dot(lights_eye_to_world_z, p));
+    int total = (int)(lights_volume_params.x);
+    for (int i = 0; i < total; i++) {
+        if (all(world >= lights_volume_min[i].xyz) && all(world <= lights_volume_max[i].xyz)) return lights_volume_color[i].rgb;
+    }
+    return float3(0.0, 0.0, 0.0);
+}
+
 float mbs_light_sample(int i, float3 position, out float3 l) {
     float kind = lights_position[i].w;
     float arrives;
@@ -169,6 +186,7 @@ float mbs_light_sample(int i, float3 position, out float3 l) {
 float4 mbs_light_diffuse(float4 q, float3 view) {
     float3 n = mbs_light_normal(q);
     float3 sum = lerp(lights_ambient.rgb, lerp(lights_ground.rgb, lights_ambient.rgb, dot(n, lights_up.xyz) * 0.5 + 0.5), lights_up.w);
+    sum += mbs_light_volume(-view, n);
     int total = (int)(lights_count);
     for (int i = 0; i < total; i++) {
         float3 l;

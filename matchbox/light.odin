@@ -47,6 +47,9 @@ when ODIN_OS == .Windows {
 	LIGHT_SLOT_COUNT :: MAX_LIGHTS
 }
 
+// How many ambient volumes set_ambient_volumes keeps; mbsc's MAX_AMBIENT_VOLUMES sizes PC's block to the same
+MAX_AMBIENT_VOLUMES :: 16
+
 // How many lights set_lights keeps for camera_end to choose the nearest slots' worth from; past it a scene is too many to choose from each frame
 @(private)
 LIGHT_STORE_COUNT :: 256
@@ -138,6 +141,16 @@ Shadow_Settings :: struct {
 	normal_offset:f32, // how far, world units, a point is pushed out along its normal before it is looked up, which cures the stripes on slopes the depth bias cannot; 0.02
 }
 
+/*
+	A box of extra ambient light, for the light a room's walls bounce around it (PC only; set_ambient_volumes). A lit point
+	inside the box gets `color` added to the scene's ambient. Where boxes overlap, the first in the list counts
+*/
+Ambient_Volume :: struct {
+	minimum:[3]f32, // the box's lowest corner, world space
+	maximum:[3]f32, // its highest
+	color:[4]f32,
+}
+
 // Settings that belong to the whole scene rather than to one light.
 Lighting_Settings :: struct {
 	/*
@@ -169,6 +182,9 @@ Lighting_State :: struct {
 	light_count:int,
 	warned_light_limit:bool, // set_lights has logged its one warning about more lights than slots
 	casting:bool, // set_shadow_casting: whether what is queued now throws a shadow
+	volumes:[MAX_AMBIENT_VOLUMES]Ambient_Volume, // set_ambient_volumes
+	volume_count:int,
+	warned_volume_limit:bool, // set_ambient_volumes has logged its one warning about more volumes than there is room for
 }
 
 /*
@@ -205,6 +221,15 @@ Lights_Block :: struct {
 	shadow_z:Scene_Row,
 	shadow_w:Scene_Row,
 	shadow_parameters:Scene_Row,
+	// PC only (mbsc's LIGHT_PC_ROW_NAMES and LIGHT_PC_ARRAYS): the rows taking an eye-space point back to the world, the volume count in x of
+	// volume_parameters, and each ambient volume's box and colour
+	eye_to_world_x:Pc_Row,
+	eye_to_world_y:Pc_Row,
+	eye_to_world_z:Pc_Row,
+	volume_parameters:Pc_Row,
+	volume_minimum:[MAX_AMBIENT_VOLUMES]Pc_Row,
+	volume_maximum:[MAX_AMBIENT_VOLUMES]Pc_Row,
+	volume_color:[MAX_AMBIENT_VOLUMES]Pc_Row,
 }
 
 when ODIN_OS == .Windows || VITA {
@@ -213,6 +238,14 @@ when ODIN_OS == .Windows || VITA {
 } else {
 	@(private)
 	Scene_Row :: struct {}
+}
+
+when ODIN_OS == .Windows {
+	@(private)
+	Pc_Row :: [4]f32
+} else {
+	@(private)
+	Pc_Row :: struct {}
 }
 
 // create_directional_light makes a sun shining along `direction`, `color` used for both its diffuse and highlights.
@@ -290,6 +323,24 @@ set_shadow_casting :: proc(enabled:bool) {
 		if enabled do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed (parity_plan.md section 4)")
 	}
 	mbi.lighting.casting = enabled
+}
+
+/*
+	set_ambient_volumes replaces the scene's ambient volumes (Ambient_Volume) with `volumes`, as set_lights replaces the
+	lights. More than MAX_AMBIENT_VOLUMES keeps the first ones and logs once. PC only: the handhelds light with the
+	scene's ambient alone and warn once
+*/
+set_ambient_volumes :: proc(volumes:[]Ambient_Volume) {
+	when ODIN_OS != .Windows {
+		if len(volumes) > 0 do warn_target_gap(.AMBIENT_VOLUMES, "Ambient volumes are PC only: this target lights with the scene's ambient alone")
+	}
+	if len(volumes) > MAX_AMBIENT_VOLUMES && !mbi.lighting.warned_volume_limit {
+		mbi.lighting.warned_volume_limit = true
+		log.warnf("set_ambient_volumes: %d volumes given; the first %d are kept", len(volumes), MAX_AMBIENT_VOLUMES)
+	}
+	mbi.lighting.volumes = {}
+	copy(mbi.lighting.volumes[:], volumes)
+	mbi.lighting.volume_count = min(len(volumes), MAX_AMBIENT_VOLUMES)
 }
 
 // get_shadow_settings is what set_lighting's Shadow_Settings come to with the defaults filled in where it was left zero.
@@ -568,6 +619,17 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			block.shadow_z = {eye_to_light[2, 0], eye_to_light[2, 1], eye_to_light[2, 2], eye_to_light[2, 3]}
 			block.shadow_w = {eye_to_light[3, 0], eye_to_light[3, 1], eye_to_light[3, 2], eye_to_light[3, 3]}
 			block.shadow_parameters = {f32(caster_slot), 1 / f32(shadow.resolution), shadow.depth_bias, shadow.normal_offset}
+		}
+		eye_to_world := linalg.inverse(view)
+		block.eye_to_world_x = {eye_to_world[0, 0], eye_to_world[0, 1], eye_to_world[0, 2], eye_to_world[0, 3]}
+		block.eye_to_world_y = {eye_to_world[1, 0], eye_to_world[1, 1], eye_to_world[1, 2], eye_to_world[1, 3]}
+		block.eye_to_world_z = {eye_to_world[2, 0], eye_to_world[2, 1], eye_to_world[2, 2], eye_to_world[2, 3]}
+		block.volume_parameters = {f32(lighting.volume_count), 0, 0, 0}
+		for index in 0 ..< lighting.volume_count {
+			volume := lighting.volumes[index]
+			block.volume_minimum[index] = {volume.minimum.x, volume.minimum.y, volume.minimum.z, 0}
+			block.volume_maximum[index] = {volume.maximum.x, volume.maximum.y, volume.maximum.z, 0}
+			block.volume_color[index] = calculate_block_color(volume.color)
 		}
 	}
 	return block

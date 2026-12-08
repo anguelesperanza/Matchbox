@@ -9,7 +9,7 @@ attribute normal [3]f32
 block frame 0 144
 block render 1 128
 block game 2 16
-block lights 3 5296
+block lights 3 6128
 
 value frame view_projection matrix[4,4]f32 0 64 0 0
 value frame time f32 64 4 0 0
@@ -38,6 +38,13 @@ value lights shadow_y [4]f32 5232 16 0 0
 value lights shadow_z [4]f32 5248 16 0 0
 value lights shadow_w [4]f32 5264 16 0 0
 value lights shadow_params [4]f32 5280 16 0 0
+value lights eye_to_world_x [4]f32 5296 16 0 0
+value lights eye_to_world_y [4]f32 5312 16 0 0
+value lights eye_to_world_z [4]f32 5328 16 0 0
+value lights volume_params [4]f32 5344 16 0 0
+value lights volume_min [4]f32 5360 256 16 16
+value lights volume_max [4]f32 5616 256 16 16
+value lights volume_color [4]f32 5872 256 16 16
 
 texture tex 0
 sampler 0

@@ -89,6 +89,29 @@ LIGHT_UNIFORM_NAMES := [?]string{"lights_ambient", "lights_direction", "lights_d
 @(rodata)
 LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color", "lights_fog_range", "lights_shadow_x", "lights_shadow_y", "lights_shadow_z", "lights_shadow_w", "lights_shadow_params"}
 
+/*
+	LIGHT_PC_ROW_NAMES and LIGHT_PC_ARRAYS are what only PC's block carries, after the scene rows: the handhelds' blocks
+	stop at the scene rows, so these can grow without touching them (matchbox/light.odin's Pc_Row).
+	  - lights_eye_to_world_x .. _z: the rows of the matrix taking an eye-space point back to the world, so a world-space
+	    box can be tested from the eye-space point the light functions have
+	  - lights_volume_params: x how many ambient volumes there are
+	  - lights_volume_min / _max: an ambient volume's box, world space; lights_volume_color its colour, linear, added to
+	    the ambient of a lit point inside it (Ambient_Volume in light.odin)
+*/
+@(rodata)
+LIGHT_PC_ROW_NAMES := [?]string{"lights_eye_to_world_x", "lights_eye_to_world_y", "lights_eye_to_world_z", "lights_volume_params"}
+
+// How many ambient volumes PC's block has room for: the engine's MAX_AMBIENT_VOLUMES must say the same
+MAX_AMBIENT_VOLUMES :: 16
+
+Light_Array :: struct {
+	name:  string,
+	count: int,
+}
+
+@(rodata)
+LIGHT_PC_ARRAYS := [?]Light_Array{{"lights_volume_min", MAX_AMBIENT_VOLUMES}, {"lights_volume_max", MAX_AMBIENT_VOLUMES}, {"lights_volume_color", MAX_AMBIENT_VOLUMES}}
+
 // write_light_basics writes the two small functions both forms of the light functions use: the normal from the
 // quaternion, and a normalize that leaves a zero vector zero.
 write_light_basics :: proc(builder: ^strings.Builder) {
@@ -110,6 +133,7 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	write_light_basics(builder)
 	write_light_finish(builder) // first: the sums below are limited by it
 	write_light_shadow(builder)
+	write_light_volume(builder)
 
 	// One light seen from a pixel: the way to it in `l`, and how much of it arrives (the distance fade and a spot's
 	// cone), 1 for a sun. `position` is the pixel in eye space, which is the view vector negated
@@ -161,6 +185,7 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	fmt.sbprintln(builder, "    float3 n = mbs_light_normal(q);")
 	// A hemisphere blends from the ground's colour (facing down) to the sky's (facing up); a flat ambient has lights_up.w = 0
 	fmt.sbprintln(builder, "    float3 sum = lerp(lights_ambient.rgb, lerp(lights_ground.rgb, lights_ambient.rgb, dot(n, lights_up.xyz) * 0.5 + 0.5), lights_up.w);")
+	fmt.sbprintln(builder, "    sum += mbs_light_volume(-view, n);")
 	fmt.sbprintfln(builder, "    int total = (int)(%s);", loop_end)
 	fmt.sbprintln(builder, "    for (int i = 0; i < total; i++) {")
 	fmt.sbprintln(builder, "        float3 l;")
@@ -212,6 +237,26 @@ float mbs_light_shadow(int i, float3 position, float3 n) {
         }
     }
     return lit / 9.0;
+}
+`)
+}
+
+/*
+	The ambient volume a point is in adds its colour to the ambient (PC only; Ambient_Volume in light.odin). The point is
+	first moved 0.1 world units out along its normal, so the two faces of a wall a room's box ends at take the light of
+	the room each faces rather than both falling on the same side of the box's edge. The first box that holds it counts
+*/
+@(private = "file")
+write_light_volume :: proc(builder: ^strings.Builder) {
+	fmt.sbprint(builder, `
+float3 mbs_light_volume(float3 position, float3 n) {
+    float4 p = float4(position + n * 0.1, 1.0);
+    float3 world = float3(dot(lights_eye_to_world_x, p), dot(lights_eye_to_world_y, p), dot(lights_eye_to_world_z, p));
+    int total = (int)(lights_volume_params.x);
+    for (int i = 0; i < total; i++) {
+        if (all(world >= lights_volume_min[i].xyz) && all(world <= lights_volume_max[i].xyz)) return lights_volume_color[i].rgb;
+    }
+    return float3(0.0, 0.0, 0.0);
 }
 `)
 }
@@ -473,8 +518,12 @@ write_light_reflection :: proc(builder: ^strings.Builder, values: bool) {
 	array_size := slots * row
 	count_offset := row + (len(LIGHT_UNIFORM_NAMES) - 1) * array_size
 	scene_offset := count_offset + row
+	pc_row_offset := scene_offset + len(LIGHT_SCENE_NAMES) * row
+	array_offset := pc_row_offset + len(LIGHT_PC_ROW_NAMES) * row
+	end := array_offset
+	for array in LIGHT_PC_ARRAYS do end += array.count * row
 	if values == false {
-		fmt.sbprintfln(builder, "block lights %d %d", LIGHTS_REGISTER, scene_offset + len(LIGHT_SCENE_NAMES) * row)
+		fmt.sbprintfln(builder, "block lights %d %d", LIGHTS_REGISTER, end)
 		return
 	}
 	fmt.sbprintfln(builder, "value lights ambient [4]f32 0 %d 0 0", row)
@@ -485,6 +534,14 @@ write_light_reflection :: proc(builder: ^strings.Builder, values: bool) {
 	fmt.sbprintfln(builder, "value lights count i32 %d 4 0 0", count_offset)
 	for name, index in LIGHT_SCENE_NAMES {
 		fmt.sbprintfln(builder, "value lights %s [4]f32 %d %d 0 0", strings.trim_prefix(name, "lights_"), scene_offset + index * row, row)
+	}
+	for name, index in LIGHT_PC_ROW_NAMES {
+		fmt.sbprintfln(builder, "value lights %s [4]f32 %d %d 0 0", strings.trim_prefix(name, "lights_"), pc_row_offset + index * row, row)
+	}
+	offset := array_offset
+	for array in LIGHT_PC_ARRAYS {
+		fmt.sbprintfln(builder, "value lights %s [4]f32 %d %d %d %d", strings.trim_prefix(array.name, "lights_"), offset, array.count * row, array.count, row)
+		offset += array.count * row
 	}
 }
 

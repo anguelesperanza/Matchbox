@@ -11,6 +11,7 @@ Target_Gap :: enum {
 	SKYBOX,      // P6 draws one; until then the checked loaders answer not-ok
 	ASSET_NAMES, // P7 lists romfs and app0:; until then the list is empty
 	GLTF,        // never: the build packs glTF into .mbm, and the consoles read only that
+	AMBIENT_VOLUMES, // PC only for now: the handhelds' blocks end before the volumes
 	MODEL_PATH,  // the build packs only assets/models, so a model elsewhere was never put on the console
 	AREA_LIGHTS, // a point light at the centre: the 3DS's light unit has none; the Vita could in shader code, which waits on a hardware cost measurement (parity_plan.md section 4)
 	SHADOWS,     // drawn unshadowed: an open hardware-cost question on the Vita, hard on the 3DS (parity_plan.md section 4)

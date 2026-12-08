@@ -83,6 +83,7 @@ the_shadow_atlas_draws_on_every_api :: proc(t:^testing.T) {
 		check_skip_groups(t, &scene, entry.name)
 		check_area_light_shadow(t, &scene, entry.name)
 		check_wide_spot_shadow(t, &scene, entry.name)
+		check_soft_shadow_edge(t, &scene, entry.name)
 
 		destroy_mesh(scene.caster)
 		destroy_mesh(scene.floor)
@@ -197,4 +198,57 @@ check_wide_spot_shadow :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
 	shadowed := draw_middle(scene, flat, {true})
 	lit := draw_middle(scene, flat, {false})
 	testing.expectf(t, shadowed <= 3 && lit > 20, "%v: under a wide spot the middle was %v shadowed and %v lit", name, shadowed, lit)
+}
+
+/*
+	A bulb low on the left, a 1 x 1 caster halfway to the floor and out of the camera's view: its shadow is x = -1 to 1, so both edges are in
+	the picture. Along the middle row a hard shadow goes from lit to dark in a few pixels; a bulb of radius 0.4 spreads each edge over a
+	penumbra the comment on calculate_shadow_softness puts at 0.4 of world either side of it (held to a twentieth of the tile), on a floor the light skims, longer still: ten
+	pixels and more each side here, and the middle, half a unit inside both, stays dark
+*/
+@(private = "file")
+check_soft_shadow_edge :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
+	SIDE :: 64
+	set_lighting({enabled = true, shadow = {resolution = 512, radius = 12}})
+	target := create_render_target({width = SIDE, height = SIDE})
+	defer destroy_render_target(&target)
+	caster := []matrix[4, 4]f32{linalg.matrix4_translate_f32({-2, 1.25, 0})}
+
+	// How many pixels of the middle row are between the shadow's darkest and the open floor's light by more than a tenth of the gap
+	count_partial :: proc(scene:^Atlas_Scene, target:^Render_Target, caster:[]matrix[4, 4]f32, radius:f32) -> (partial:int, middle:u8) {
+		bulb := create_point_light({-4, 2.5, 0})
+		bulb.specular = {}
+		bulb.casts_shadow = true
+		bulb.source_radius = radius
+		set_lights({bulb})
+		render_target_start(target, [4]f32{0, 0, 0, 1})
+		camera_start(create_camera_3d({0, 3, 0.001}, {0, 0, 0}, 50))
+		set_shadow_casting(false)
+		render_mesh(scene.floor)
+		set_shadow_casting(true)
+		render_mesh(scene.caster, caster[0], cull = .NONE)
+		set_shadow_casting(false)
+		camera_end()
+		render_target_end()
+		pixels := read_render_target_pixels(target^, context.temp_allocator)
+		row := SIDE / 2
+		darkest, lightest := 255, 0
+		for x in 0 ..< SIDE {
+			value := int(pixels[(row * SIDE + x) * 4])
+			darkest, lightest = min(darkest, value), max(lightest, value)
+		}
+		margin := (lightest - darkest) / 10
+		for x in 0 ..< SIDE {
+			value := int(pixels[(row * SIDE + x) * 4])
+			if value > darkest + margin && value < lightest - margin do partial += 1
+		}
+		return partial, pixels[(row * SIDE + SIDE / 2) * 4]
+	}
+
+	hard, hard_middle := count_partial(scene, &target, caster, 0)
+	soft, soft_middle := count_partial(scene, &target, caster, 0.4)
+	// Hard is about 15: 3 on the left, 9 on the right, where the light skims the floor and a texel lands long, and the floor's own fall-off
+	testing.expectf(t, hard <= 20, "%v: a hard shadow's edges took %d pixels of the row", name, hard)
+	testing.expectf(t, soft >= hard + 16, "%v: a bulb of radius 0.4 gave %d pixels of edge, a hard one %d", name, soft, hard)
+	testing.expectf(t, hard_middle <= 3 && soft_middle <= 3, "%v: under the caster's middle was %v hard and %v soft", name, hard_middle, soft_middle)
 }

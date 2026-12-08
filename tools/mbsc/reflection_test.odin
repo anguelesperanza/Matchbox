@@ -154,7 +154,7 @@ a_lit_shader_lists_the_lights_block :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 
 	text := reflect(t, lit_shader("return light_diffuse(v.quat, v.view) * sample(a, v.uv) + light_specular(v.quat, v.view)"))
-	testing.expect(t, strings.contains(text, "block lights 3 12272\n"), text)
+	testing.expect(t, strings.contains(text, "block lights 3 13296\n"), text)
 	testing.expect(t, strings.contains(text, "value lights ambient [4]f32 0 16 0 0\n"), text)
 	testing.expect(t, strings.contains(text, "value lights direction [4]f32 16 1024 64 16\n"), text)
 	testing.expect(t, strings.contains(text, "value lights diffuse [4]f32 1040 1024 64 16\n"), text)
@@ -173,7 +173,7 @@ a_lit_shader_lists_the_lights_block :: proc(t: ^testing.T) {
 
 	// reached through a procedure of the shader's own, the call still counts
 	helper := strings.concatenate({lit_shader("return shade(v)"), "\nshade :: proc(v: Varying) -> [4]f32 {\n\treturn light_diffuse(v.quat, v.view)\n}\n"}, context.temp_allocator)
-	testing.expect(t, strings.contains(reflect(t, helper), "block lights 3 12272\n"))
+	testing.expect(t, strings.contains(reflect(t, helper), "block lights 3 13296\n"))
 
 	// and a shader that doesn't light has no lights block
 	unlit := reflect(t, lit_shader("return sample(a, v.uv)"))

@@ -73,6 +73,7 @@ cbuffer mbs_lights_block : register(b3) {
     float4 lights_tile_z[64];
     float4 lights_tile_w[64];
     float4 lights_tile_rect[64];
+    float4 lights_tile_depth[64];
 };
 
 // The light built-ins, following the 3DS's fragment lighting unit (mbsc's lighting.odin says how).
@@ -125,6 +126,24 @@ float4 mbs_light_finish(float4 color, float3 view) {
 Texture2D<float> mbs_shadow_map : register(t7 MBS_TEXTURE_SPACE);
 SamplerComparisonState mbs_shadow_sampler : register(s7 MBS_SAMPLER_SPACE);
 
+// A tile's depth back to a distance from the light: a perspective tile's is 1/z-shaped between its planes, a sun's box straight
+float mbs_shadow_distance(float4 depth, float z) {
+    return depth.w > 0.5 ? depth.x * depth.y / (depth.y - z * (depth.y - depth.x)) : depth.x + z * (depth.y - depth.x);
+}
+
+// How wide the penumbra is, in the tile's uv, for a blocker and a point at these distances from the light (mbs_light_shadow_tile says why)
+float mbs_shadow_spread(float4 depth, float receiver, float blocker) {
+    return depth.w > 0.5 ? depth.z * (receiver - blocker) / (blocker * receiver) : depth.z * (receiver - blocker);
+}
+
+// 16 points spread evenly over a disk of radius 1, for the blocker search and the blur
+static const float2 MBS_SHADOW_DISK[16] = {
+    float2(-0.9420, -0.3991), float2(0.9456, -0.7689), float2(-0.0942, -0.9294), float2(0.3450, 0.2939),
+    float2(-0.9159, 0.4577), float2(-0.8154, -0.8791), float2(-0.3828, 0.2768), float2(0.9748, 0.7565),
+    float2(0.4432, -0.9751), float2(0.5374, -0.4737), float2(-0.2650, -0.4189), float2(0.7920, 0.1910),
+    float2(-0.2419, 0.9971), float2(-0.8141, 0.9144), float2(0.1998, 0.7864), float2(0.1438, -0.1410)
+};
+
 float mbs_light_shadow_tile(int t, float4 p) {
     float4 clip = float4(dot(lights_tile_x[t], p), dot(lights_tile_y[t], p), dot(lights_tile_z[t], p), dot(lights_tile_w[t], p));
     if (clip.w <= 1e-6) return 1.0;
@@ -133,14 +152,49 @@ float mbs_light_shadow_tile(int t, float4 p) {
     if (local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0 || ndc.z > 1.0 || ndc.z < 0.0) return 1.0;
     float4 rect = lights_tile_rect[t];
     float2 margin = lights_shadow_params.yy * 1.5;
-    float2 uv = clamp(rect.xy + local * rect.zw, rect.xy + margin, rect.xy + rect.zw - margin);
-    float lit = 0.0;
-    for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -1; dx <= 1; dx++) {
-            lit += mbs_shadow_map.SampleCmpLevelZero(mbs_shadow_sampler, uv + float2(dx, dy) * lights_shadow_params.y, ndc.z - lights_shadow_params.z);
+    float2 low = rect.xy + margin;
+    float2 high = rect.xy + rect.zw - margin;
+    float2 uv = clamp(rect.xy + local * rect.zw, low, high);
+    float compare = ndc.z - lights_shadow_params.z;
+    float4 depth = lights_tile_depth[t];
+    if (depth.z <= 0.0) {
+        float lit = 0.0;
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                lit += mbs_shadow_map.SampleCmpLevelZero(mbs_shadow_sampler, uv + float2(dx, dy) * lights_shadow_params.y, compare);
+            }
+        }
+        return lit / 9.0;
+    }
+
+    // Soft: find how far off what blocks the light is, then blur over as wide a disk as a light that size would cast past it. The
+    // search looks where a blocker could hide part of the light, which is widest for one right by the light; both are held to a
+    // twentieth of the tile, so a far wall's shadow stays a shadow rather than a smear, and to a texel and a half at least
+    float texel = lights_shadow_params.y / rect.z; // one texel, in the tile's uv
+    float receiver = mbs_shadow_distance(depth, ndc.z);
+    float search = clamp(mbs_shadow_spread(depth, receiver, depth.x + 1e-3 * (depth.y - depth.x)), texel * 1.5, 0.05);
+    // The disk is turned by a hash of the point, so neighbouring pixels sample different spots and the steps between texels become noise
+    float turn = frac(sin(dot(p.xyz, float3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2831853;
+    float2x2 rotation = float2x2(cos(turn), -sin(turn), sin(turn), cos(turn));
+    float resolution = 1.0 / lights_shadow_params.y;
+    float blockers = 0.0;
+    float found = 0.0;
+    for (int i = 0; i < 16; i++) {
+        float2 at = clamp(uv + mul(rotation, MBS_SHADOW_DISK[i]) * search * rect.zw, low, high);
+        float z = mbs_shadow_map.Load(int3(int2(at * resolution), 0));
+        if (z < compare) {
+            blockers += mbs_shadow_distance(depth, z);
+            found += 1.0;
         }
     }
-    return lit / 9.0;
+    if (found < 0.5) return 1.0;
+    float spread = clamp(mbs_shadow_spread(depth, receiver, blockers / found), texel * 1.5, 0.05);
+    float lit = 0.0;
+    for (int j = 0; j < 16; j++) {
+        float2 at = clamp(uv + mul(rotation, MBS_SHADOW_DISK[j]) * spread * rect.zw, low, high);
+        lit += mbs_shadow_map.SampleCmpLevelZero(mbs_shadow_sampler, at, compare);
+    }
+    return lit / 16.0;
 }
 
 float mbs_light_shadow(int i, float3 position, float3 n) {

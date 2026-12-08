@@ -10,7 +10,7 @@ attribute weights [4]f32
 
 block frame 0 144
 block render 1 128
-block lights 3 12272
+block lights 3 13296
 block skin 4 12288
 
 value frame view_projection matrix[4,4]f32 0 64 0 0
@@ -52,6 +52,7 @@ value lights tile_y [4]f32 8176 1024 64 16
 value lights tile_z [4]f32 9200 1024 64 16
 value lights tile_w [4]f32 10224 1024 64 16
 value lights tile_rect [4]f32 11248 1024 64 16
+value lights tile_depth [4]f32 12272 1024 64 16
 value skin row0 [4]f32 0 4096 256 16
 value skin row1 [4]f32 4096 4096 256 16
 value skin row2 [4]f32 8192 4096 256 16

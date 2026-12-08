@@ -100,6 +100,13 @@ Light :: struct {
 		would otherwise shadow the whole room from it
 	*/
 	skip_shadow_group:int,
+	/*
+		PC only: how big the light itself is, which softens its shadows the way a real light's are, sharp where a thing meets what it
+		shadows and wider the farther apart they are. POINT and SPOT: the radius of the bulb, world units. DIRECTIONAL: the angle from the
+		middle of the sun to its edge, degrees (the real sun is about 0.27). 0 is a hard shadow, blurred over a texel or two. An area light
+		ignores it and uses its own shape
+	*/
+	source_radius:f32,
 }
 
 /*
@@ -270,6 +277,8 @@ Lights_Block :: struct {
 	tile_z:[MAX_SHADOW_TILES]Pc_Row,
 	tile_w:[MAX_SHADOW_TILES]Pc_Row,
 	tile_rectangle:[MAX_SHADOW_TILES]Pc_Row,
+	// Per tile, for soft shadows: x and y the near and far planes, z how fast the penumbra grows (0: hard), w 1 for a perspective tile, 0 for a sun's box
+	tile_depth:[MAX_SHADOW_TILES]Pc_Row,
 }
 
 when ODIN_OS == .Windows || VITA {
@@ -425,6 +434,7 @@ when ODIN_OS == .Windows {
 		tile_count_of:[LIGHT_SLOT_COUNT]int, // 1, or 6 for a point light
 		tile_matrix:[MAX_SHADOW_TILES]matrix[4,4]f32, // world space to the tile's D3D clip space
 		tile_skip_group:[MAX_SHADOW_TILES]int, // the caster group the tile's light leaves out (Light.skip_shadow_group); 0 for none
+		tile_depth:[MAX_SHADOW_TILES][4]f32, // the lights block's row of the same name (Lights_Block.tile_depth)
 		tile_count:int,
 		grid:int, // tiles along a side of the atlas
 		dropped:bool, // a light asked for tiles past MAX_SHADOW_TILES and has none
@@ -461,7 +471,10 @@ when ODIN_OS == .Windows {
 			}
 			plan.first_tile[slot] = plan.tile_count
 			plan.tile_count_of[slot] = needed
-			for tile in plan.tile_count ..< plan.tile_count + needed do plan.tile_skip_group[tile] = light.skip_shadow_group
+			for tile in plan.tile_count ..< plan.tile_count + needed {
+				plan.tile_skip_group[tile] = light.skip_shadow_group
+				plan.tile_depth[tile] = calculate_shadow_softness(light, shadow, needed == 6)
+			}
 			if needed == 6 {
 				// An area light from its centre, as a bulb: one tile wide enough for its half of the world would be coarse across a room, and
 				// the cube's tiles behind it cost texels the light never reads, as it shines from its front only
@@ -479,6 +492,31 @@ when ODIN_OS == .Windows {
 		plan.grid = 1
 		for plan.grid * plan.grid < plan.tile_count do plan.grid += 1
 		return plan
+	}
+
+	/*
+		The soft-shadow row of a light's tiles (Lights_Block.tile_depth): its near and far planes, so a depth read from the map can be turned
+		back into a distance, and the rate the penumbra grows at, in the tile's own uv (0..1 across it).
+		In a perspective tile the light is a disk of radius r at the apex. A blocker at distance b from it, seen from a point at distance d,
+		covers the disk over r * (d - b) / b of world at the point, and a tile 2 * tan(half angle) * d across puts that at
+		r * k * (d - b) / (b * d) of uv, k being 1 / (2 * tan(half angle)): z holds r * k, and the shader does the rest.
+		A sun's box is parallel: a sun of angle a spreads (d - b) * tan(a) of world, over the box's 2 * radius: z holds tan(a) / (2 * radius)
+	*/
+	@(private)
+	calculate_shadow_softness :: proc(light:Light, shadow:Shadow_Settings, cube:bool) -> [4]f32 {
+		size := light.source_radius
+		switch light.kind {
+		case .AREA_RECT: size = math.sqrt(light.area_size.x * light.area_size.y) // the radius of a square of its area, near enough for a blur
+		case .AREA_DISK: size = light.area_size.x
+		case .DIRECTIONAL, .POINT, .SPOT:
+		}
+		size = max(size, 0)
+		if light.kind == .DIRECTIONAL {
+			return {0, 2 * shadow.radius, math.tan(math.to_radians(min(size, 10))) / (2 * shadow.radius), 0}
+		}
+		if cube do return {0.05, shadow.radius, size * 0.5, 1} // a cube face is 90 degrees: tan 45 is 1
+		field_of_view := math.to_radians(max(min(2 * light.outer_angle, 170), 1))
+		return {0.1, shadow.radius, size / (2 * math.tan(field_of_view * 0.5)), 1}
 	}
 
 	// calculate_shadow_tile_rectangle is where tile `tile` sits in the atlas, in texels: x, y, width, height
@@ -747,6 +785,7 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			place := calculate_shadow_tile_rectangle(plan, tile, shadow.resolution)
 			scale := 1 / f32(shadow.resolution)
 			block.tile_rectangle[tile] = {f32(place[0]) * scale, f32(place[1]) * scale, f32(place[2]) * scale, f32(place[3]) * scale}
+			block.tile_depth[tile] = plan.tile_depth[tile]
 		}
 		block.eye_to_world_x = {eye_to_world[0, 0], eye_to_world[0, 1], eye_to_world[0, 2], eye_to_world[0, 3]}
 		block.eye_to_world_y = {eye_to_world[1, 0], eye_to_world[1, 1], eye_to_world[1, 2], eye_to_world[1, 3]}

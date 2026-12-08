@@ -69,9 +69,9 @@ the_lights_block_matches_the_hlsl_layout :: proc(t:^testing.T) {
 	testing.expect_value(t, size_of(Lights_Block) % 16, 0)
 	// then the scene rows, in mbsc's LIGHT_SCENE_NAMES order
 	testing.expect_value(t, offset_of(Lights_Block, ground), 16 + 5 * MAX_PC_LIGHTS * 16 + 16)
-	// then PC's own rows and arrays (mbsc's LIGHT_PC_ROW_NAMES and LIGHT_PC_ARRAYS), the shadow tiles' rectangles last
+	// then PC's own rows and arrays (mbsc's LIGHT_PC_ROW_NAMES and LIGHT_PC_ARRAYS), the shadow tiles' depth rows last
 	testing.expect_value(t, offset_of(Lights_Block, shadow_parameters) + 16, offset_of(Lights_Block, eye_to_world_x))
-	testing.expect_value(t, offset_of(Lights_Block, tile_rectangle) + MAX_SHADOW_TILES * 16, size_of(Lights_Block))
+	testing.expect_value(t, offset_of(Lights_Block, tile_depth) + MAX_SHADOW_TILES * 16, size_of(Lights_Block))
 }
 
 // The scene's settings reach the block as the shader reads them: a zero Lighting_Settings means "as before", and each setting is worked by hand
@@ -306,4 +306,32 @@ the_3ds_hemisphere_rows_match_the_model :: proc(t:^testing.T) {
 	unit := calculate_pica_unit_ambient(settings)
 	testing.expectf(t, abs(f64(unit.r) - math.pow((math.pow(0.95, 2.2) + math.pow(0.15, 2.2)) / 2, 1 / 2.2)) < 1e-5, "the lighting unit's ambient is the middle encoded, %v", unit)
 	testing.expect_value(t, calculate_pica_unit_ambient(flat), flat.ambient)
+}
+
+// The rate a light's size reaches the shader as, worked by hand from the comment on calculate_shadow_softness rather than from its code
+@(test)
+a_lights_size_reaches_its_shadow_tiles :: proc(t:^testing.T) {
+	shadow := Shadow_Settings{radius = 12}
+	hard := create_point_light({0, 0, 0})
+	testing.expect_value(t, calculate_shadow_softness(hard, shadow, true).z, 0)
+
+	bulb := hard
+	bulb.source_radius = 0.1
+	testing.expect_value(t, calculate_shadow_softness(bulb, shadow, true), [4]f32{0.05, 12, 0.05, 1})
+
+	// A 90 degree spot's single tile is a cube face's: tan 45 is 1, so the same 0.05
+	spot := create_spot_light({0, 0, 0}, {0, -1, 0}, WHITE, 30, 45)
+	spot.source_radius = 0.1
+	testing.expect(t, abs(calculate_shadow_softness(spot, shadow, false).z - 0.05) < 1e-6)
+
+	sun := create_directional_light({0, -1, 0})
+	sun.source_radius = 0.27
+	softness := calculate_shadow_softness(sun, shadow, false)
+	testing.expect(t, softness.x == 0 && softness.y == 24 && softness.w == 0)
+	testing.expect(t, abs(softness.z - math.tan(f32(0.27) * math.PI / 180) / 24) < 1e-7)
+
+	// A 0.4 x 0.4 window: half sides 0.2, so a radius of 0.2 whatever source_radius says
+	window := create_area_rect_light({0, 0, 0}, {0, -1, 0}, {1, 0, 0}, 0.4, 0.4)
+	window.source_radius = 5
+	testing.expect(t, abs(calculate_shadow_softness(window, shadow, true).z - 0.1) < 1e-6)
 }

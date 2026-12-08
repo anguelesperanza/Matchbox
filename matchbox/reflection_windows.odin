@@ -241,6 +241,7 @@ check_engine_blocks :: proc(reflection:^Shader_Reflection) -> string {
 			case "tile_z": expected = int(offset_of(Lights_Block, tile_z))
 			case "tile_w": expected = int(offset_of(Lights_Block, tile_w))
 			case "tile_rect": expected = int(offset_of(Lights_Block, tile_rectangle))
+			case "tile_depth": expected = int(offset_of(Lights_Block, tile_depth))
 			}
 		case .SKIN:
 			limit := mbi.skin_settings.joint_limit

@@ -60,21 +60,28 @@ GL_TO_D3D_DEPTH :: matrix[4, 4]f32 {
 	0, 0, 0,   1,
 }
 
-// Geometry on the GPU. `create_mesh` makes one, `destroy_mesh` frees it.
+// Geometry on the GPU. `create_mesh` makes one, `update_mesh` changes it, `destroy_mesh` frees it.
 Mesh :: struct {
-	gpu_vertex_buffer:^nri.Buffer,
-	gpu_index_buffer:^nri.Buffer,
-	index_count:u32,
+	gpu:^Gpu_Mesh, // the buffers, held once and pointed at by every copy of this Mesh, so update_mesh reaches a model's copy too
 	lit:bool, // made by create_lit_mesh: Lit_Vertex, 48 bytes a vertex, with normals
 	skinned:bool, // made by create_skinned_mesh: Skinned_Vertex, 56 bytes a vertex, with joints and weights (also lit)
 	lines:bool, // drawn as a line list, one pixel wide, not as triangles (create_line_mesh)
 }
 
-/*Copies vertices and indices to the GPU. The slices can be freed afterwards*/
-create_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
-	decoded := make([]Vertex, len(vertices), context.temp_allocator)
-	for vertex, index in vertices do decoded[index] = {position = vertex.position, uv = vertex.uv, color = calculate_linear_color(vertex.color)}
-	return create_mesh_from_bytes(mem.slice_to_bytes(decoded), len(decoded), indices)
+/*
+	Copies vertices and indices to the GPU. The slices can be freed afterwards. u32 indices reach past 65,536 vertices, on PC
+	only: the handhelds draw with u16 and take u32 indices only while every one fits
+*/
+create_mesh :: proc{create_mesh_u16, create_mesh_u32}
+create_lit_mesh :: proc{create_lit_mesh_u16, create_lit_mesh_u32}
+create_skinned_mesh :: proc{create_skinned_mesh_u16, create_skinned_mesh_u32}
+
+create_mesh_u16 :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
+	return create_mesh_from_bytes(mem.slice_to_bytes(decode_mesh_vertices(vertices)), len(vertices), mem.slice_to_bytes(indices), false)
+}
+
+create_mesh_u32 :: proc(vertices:[]Vertex, indices:[]u32) -> (mesh:Mesh) {
+	return create_mesh_from_bytes(mem.slice_to_bytes(decode_mesh_vertices(vertices)), len(vertices), mem.slice_to_bytes(indices), true)
 }
 
 /*Copies two or more vertices and their indices to the GPU as a line list, each pair of indices one line*/
@@ -85,60 +92,90 @@ create_line_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
 }
 
 /*Copies vertices with normals and indices to the GPU, for a model part. The slices can be freed afterwards*/
-create_lit_mesh :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh) {
-	decoded := make([]Lit_Vertex, len(vertices), context.temp_allocator)
-	for vertex, index in vertices {
-		decoded[index] = vertex
-		decoded[index].color = calculate_linear_color(vertex.color)
-	}
-	return create_lit_mesh_from_linear(decoded, indices)
+create_lit_mesh_u16 :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh) {
+	return create_lit_mesh_from_linear(decode_mesh_vertices(vertices), indices)
+}
+
+create_lit_mesh_u32 :: proc(vertices:[]Lit_Vertex, indices:[]u32) -> (mesh:Mesh) {
+	return create_lit_mesh_from_linear(decode_mesh_vertices(vertices), indices)
 }
 
 /*Copies skinned vertices and indices to the GPU, for a skinned model part. The slices can be freed afterwards*/
-create_skinned_mesh :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
-	decoded := make([]Skinned_Vertex, len(vertices), context.temp_allocator)
+create_skinned_mesh_u16 :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
+	return create_skinned_mesh_from_linear(decode_mesh_vertices(vertices), indices)
+}
+
+create_skinned_mesh_u32 :: proc(vertices:[]Skinned_Vertex, indices:[]u32) -> (mesh:Mesh) {
+	return create_skinned_mesh_from_linear(decode_mesh_vertices(vertices), indices)
+}
+
+/*
+	Replaces a mesh's vertices and indices, as many as wanted, more or fewer than before; the vertices must be the kind it was made
+	with. The mesh gets new buffers and the old ones are freed once no frame in flight draws them, so a frame never sees one half
+	written, and every copy of `mesh` (a model's part, an item queued earlier) draws the new geometry. The new buffers are in memory
+	the CPU writes and the GPU reads across the bus, as D3D11's dynamic buffers were: an update never waits for the GPU, and a mesh
+	that changes every frame costs no more than one that does not. PC only for now
+*/
+update_mesh :: proc(mesh:^Mesh, vertices:[]$V, indices:[]$I) where (V == Vertex || V == Lit_Vertex || V == Skinned_Vertex) && (I == u16 || I == u32) {
+	ensure(mesh.gpu != nil, "update_mesh needs a mesh made by create_mesh")
+	when V == Vertex do ensure(!mesh.lit, "update_mesh was given Vertex for a lit or skinned mesh")
+	when V == Lit_Vertex do ensure(mesh.lit && !mesh.skinned, "update_mesh was given Lit_Vertex for a mesh that is not lit, or is skinned")
+	when V == Skinned_Vertex do ensure(mesh.skinned, "update_mesh was given Skinned_Vertex for a mesh that is not skinned")
+	check_mesh_sizes(len(vertices), len(indices), I == u32)
+	update_gpu_mesh(mesh.gpu, mem.slice_to_bytes(decode_mesh_vertices(vertices)), mem.slice_to_bytes(indices), I == u32)
+}
+
+/*The vertices with their colours decoded from sRGB to linear, as the GPU blends: a copy in the temp allocator*/
+@(private = "file")
+decode_mesh_vertices :: proc(vertices:[]$V) -> []V {
+	decoded := make([]V, len(vertices), context.temp_allocator)
 	for vertex, index in vertices {
 		decoded[index] = vertex
 		decoded[index].color = calculate_linear_color(vertex.color)
 	}
-	return create_skinned_mesh_from_linear(decoded, indices)
+	return decoded
 }
 
 // create_lit_mesh without the sRGB decode, for glTF's vertex colours, which the spec makes linear already
 @(private)
-create_lit_mesh_from_linear :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh) {
-	mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
+create_lit_mesh_from_linear :: proc(vertices:[]Lit_Vertex, indices:[]$I) -> (mesh:Mesh) {
+	mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), mem.slice_to_bytes(indices), I == u32)
 	mesh.lit = true
 	return
 }
 
 // create_skinned_mesh without the sRGB decode, as create_lit_mesh_from_linear
 @(private)
-create_skinned_mesh_from_linear :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
-	mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
+create_skinned_mesh_from_linear :: proc(vertices:[]Skinned_Vertex, indices:[]$I) -> (mesh:Mesh) {
+	mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), mem.slice_to_bytes(indices), I == u32)
 	mesh.lit = true
 	mesh.skinned = true
 	return
 }
 
-
 /*The three kinds of mesh differ only in how many bytes a vertex has; the buffers are made the same way*/
 @(private = "file")
-create_mesh_from_bytes :: proc(vertex_bytes:[]u8, vertex_count:int, indices:[]u16) -> (mesh:Mesh) {
-	assert(vertex_count > 0 && len(indices) > 0, "A mesh needs vertices and indices")
-	assert(vertex_count <= 65536, "A mesh with 16-bit indices can have at most 65536 vertices")
-	return create_gpu_mesh(vertex_bytes, indices)
+create_mesh_from_bytes :: proc(vertex_bytes:[]u8, vertex_count:int, index_bytes:[]u8, wide_indices:bool) -> (mesh:Mesh) {
+	check_mesh_sizes(vertex_count, len(index_bytes) / (4 if wide_indices else 2), wide_indices)
+	mesh.gpu = create_gpu_mesh(vertex_bytes, index_bytes, wide_indices)
+	return
+}
+
+@(private = "file")
+check_mesh_sizes :: proc(vertex_count, index_count:int, wide_indices:bool) {
+	ensure(vertex_count > 0 && index_count > 0, "A mesh needs vertices and indices")
+	ensure(wide_indices || vertex_count <= 65536, "A mesh with u16 indices can have at most 65536 vertices; give it u32 indices")
 }
 
 destroy_mesh :: proc(mesh:Mesh) {
-	destroy_gpu_mesh(mesh)
+	destroy_gpu_mesh(mesh.gpu)
 }
 
 /*What render.odin's sort groups opaque items by: the texture, then the mesh, so the same
 GPU objects are bound back to back*/
 @(private)
 calculate_render_item_sort_key :: proc(item:Render_Item) -> [2]uintptr {
-	return {uintptr(item.texture.gpu_view), uintptr(item.mesh.gpu_vertex_buffer)}
+	return {uintptr(item.texture.gpu_view), uintptr(item.mesh.gpu)}
 }
 
 /*Issues the draw call for one queued item. The render state is already set*/
@@ -176,10 +213,10 @@ choose_render_pipeline :: proc(item:Render_Item) -> (pipeline:^Render_Pipeline, 
 	return
 }
 
-/*Picks the depth, blend and cull of the draws that follow: they are part of the pipeline render_gpu_item chooses*/
+/*Picks the depth, blend, cull and stencil of the draws that follow: they are part of the pipeline render_gpu_item chooses*/
 @(private)
-set_render_state :: proc(depth:Depth_Mode, blend:Blend_Mode, cull:Cull_Mode) {
-	mbi.gpu.draw.depth, mbi.gpu.draw.blend, mbi.gpu.draw.cull = depth, blend, cull
+set_render_state :: proc(depth:Depth_Mode, blend:Blend_Mode, cull:Cull_Mode, stencil:Stencil_Settings = {}) {
+	mbi.gpu.draw.depth, mbi.gpu.draw.blend, mbi.gpu.draw.cull, mbi.gpu.draw.stencil = depth, blend, cull, stencil
 }
 
 /*Sets the combined view * projection matrix used by everything drawn until it is called again*/
@@ -329,17 +366,17 @@ camera_end :: proc() {
 				was_clipped = item.clipped
 				previous = item.clip
 			}
-			set_render_state(.DISABLED, item.blend, item.cull)
+			set_render_state(item.depth_mode.? or_else .DISABLED, item.blend, item.cull, item.stencil)
 			render_item(item)
 		}
 	} else {
 		for item in mbi.opaque_items {
-			set_render_state(depth_opaque, .NONE, item.cull)
+			set_render_state(item.depth_mode.? or_else depth_opaque, .NONE, item.cull, item.stencil)
 			render_item(item)
 		}
 
 		for item in mbi.transparent_items {
-			set_render_state(depth_transparent, .ALPHA, item.cull)
+			set_render_state(item.depth_mode.? or_else depth_transparent, item.blend, item.cull, item.stencil)
 			render_item(item)
 		}
 	}

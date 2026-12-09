@@ -23,6 +23,7 @@ package matchbox
 	game settles on one chunk per frame after its busiest one.
 */
 
+import "base:runtime"
 import "core:mem"
 
 import nri "nri"
@@ -33,6 +34,7 @@ Gpu_Retired_Object :: struct {
 		^nri.Texture,
 		^nri.Descriptor,
 		^nri.Pipeline,
+		^Gpu_Mesh,
 	},
 	fence_value: u64, // released once mbi.gpu.frame_fence reaches this
 }
@@ -152,6 +154,7 @@ release_gpu_object :: proc(object: Gpu_Retired_Object) {
 	case ^nri.Texture: gpu.core.DestroyTexture(handle)
 	case ^nri.Descriptor: gpu.core.DestroyDescriptor(handle)
 	case ^nri.Pipeline: gpu.core.DestroyPipeline(handle)
+	case ^Gpu_Mesh: free(handle, runtime.heap_allocator())
 	}
 }
 
@@ -166,19 +169,62 @@ create_gpu_buffer :: proc(data: []u8, usage: nri.BufferUsageBits, after: nri.Acc
 	return
 }
 
+/*
+	A mesh's buffers, behind a pointer every copy of the Mesh shares, so update_mesh swaps them for all of them. On the heap
+	allocator rather than the game's: it is freed through the retired list, perhaps frames later and under another context
+*/
+Gpu_Mesh :: struct {
+	vertex_buffer: ^nri.Buffer,
+	index_buffer: ^nri.Buffer,
+	index_count: u32,
+	wide_indices: bool, // u32 indices rather than u16
+}
+
 /*create_mesh_from_bytes: the vertex and index buffers in GPU memory, uploaded and waited for*/
 @(private)
-create_gpu_mesh :: proc(vertex_bytes: []u8, indices: []u16) -> (mesh: Mesh) {
-	mesh.gpu_vertex_buffer = create_gpu_buffer(vertex_bytes, {.VERTEX}, {access = {.VERTEX_BUFFER}, stages = {.VERTEX_SHADER}})
-	mesh.gpu_index_buffer = create_gpu_buffer(mem.slice_to_bytes(indices), {.INDEX}, {access = {.INDEX_BUFFER}, stages = {.INDEX_INPUT}})
-	mesh.index_count = u32(len(indices))
+create_gpu_mesh :: proc(vertex_bytes, index_bytes: []u8, wide_indices: bool) -> (mesh: ^Gpu_Mesh) {
+	mesh = new(Gpu_Mesh, runtime.heap_allocator())
+	mesh.vertex_buffer = create_gpu_buffer(vertex_bytes, {.VERTEX}, {access = {.VERTEX_BUFFER}, stages = {.VERTEX_SHADER}})
+	mesh.index_buffer = create_gpu_buffer(index_bytes, {.INDEX}, {access = {.INDEX_BUFFER}, stages = {.INDEX_INPUT}})
+	mesh.index_count = u32(len(index_bytes) / (4 if wide_indices else 2))
+	mesh.wide_indices = wide_indices
+	return
+}
+
+/*
+	update_mesh: new buffers in memory the CPU writes directly, so nothing is recorded or waited for, and the old ones retired, so
+	a frame in flight goes on reading what it was given. Written in place instead, a frame the GPU was still drawing would read
+	half the old mesh and half the new
+*/
+@(private)
+update_gpu_mesh :: proc(mesh: ^Gpu_Mesh, vertex_bytes, index_bytes: []u8, wide_indices: bool) {
+	retire_gpu_object({object = mesh.vertex_buffer})
+	retire_gpu_object({object = mesh.index_buffer})
+	mesh.vertex_buffer = create_gpu_written_buffer(vertex_bytes, {.VERTEX})
+	mesh.index_buffer = create_gpu_written_buffer(index_bytes, {.INDEX})
+	mesh.index_count = u32(len(index_bytes) / (4 if wide_indices else 2))
+	mesh.wide_indices = wide_indices
+}
+
+/*A buffer in upload memory holding `data`, written through a mapping: the GPU reads it where it is*/
+@(private = "file")
+create_gpu_written_buffer :: proc(data: []u8, usage: nri.BufferUsageBits) -> (buffer: ^nri.Buffer) {
+	gpu := &mbi.gpu
+	description := nri.BufferDesc{size = u64(len(data)), usage = usage}
+	ensure(gpu.core.CreatePlacedBuffer(gpu.device, nil, u64(nri.MemoryLocation.HOST_UPLOAD), &description, &buffer) == .SUCCESS, "Create buffer failed")
+	memory := gpu.core.MapBuffer(buffer, 0, u64(len(data)))
+	ensure(memory != nil, "Map buffer failed")
+	mem.copy(memory, raw_data(data), len(data))
+	gpu.core.UnmapBuffer(buffer)
 	return
 }
 
 @(private)
-destroy_gpu_mesh :: proc(mesh: Mesh) {
-	if mesh.gpu_vertex_buffer != nil do retire_gpu_object({object = mesh.gpu_vertex_buffer})
-	if mesh.gpu_index_buffer != nil do retire_gpu_object({object = mesh.gpu_index_buffer})
+destroy_gpu_mesh :: proc(mesh: ^Gpu_Mesh) {
+	if mesh == nil do return
+	if mesh.vertex_buffer != nil do retire_gpu_object({object = mesh.vertex_buffer})
+	if mesh.index_buffer != nil do retire_gpu_object({object = mesh.index_buffer})
+	retire_gpu_object({object = mesh}) // queued items still read it until their frame is done
 }
 
 /*
@@ -225,6 +271,74 @@ create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mo
 	texture.height = height
 	texture.mip_count = mip_count
 	return
+}
+
+/*
+	update_texture: `pixels` (region width * 4 bytes a row) copied into `region` {x, y, width, height} of mip level 0, or into every
+	level when `levels` holds the smaller ones too. The texture keeps its GPU objects, so every copy of the Texture (a sprite's, a
+	model part's) shows the change. The copy is recorded where the frame is being recorded, outside its pass: draws recorded
+	before it sample the old pixels and draws after the new, and the barrier around it waits for every frame in flight that
+	samples it, so none reads a half-written texture. Between frames there is nothing to record into, so the GPU is made idle and
+	a command buffer lent, as a read-back does
+*/
+@(private)
+update_gpu_texture :: proc(texture: Texture, pixels: rawptr, region: [4]i32, levels: [][]u8 = nil) {
+	gpu := &mbi.gpu
+	alignment := gpu.core.GetDeviceDesc(gpu.device).memoryAlignment
+	row_alignment := u64(max(alignment.uploadBufferTextureRow, 1))
+	slice_alignment := u64(max(alignment.uploadBufferTextureSlice, 1))
+
+	// One staging buffer for every level, each starting where a texture copy may and with its rows padded as the GPU wants them
+	level_count := 1 + len(levels)
+	offsets := make([]u64, level_count, context.temp_allocator)
+	pitches := make([]u32, level_count, context.temp_allocator)
+	sizes := make([][2]i32, level_count, context.temp_allocator)
+	total: u64 = 0
+	for level in 0 ..< level_count {
+		sizes[level] = {region[2], region[3]} if level == 0 else calculate_mip_size(texture.width, texture.height, i32(level))
+		pitches[level] = u32((u64(sizes[level].x) * 4 + row_alignment - 1) / row_alignment * row_alignment)
+		offsets[level] = (total + slice_alignment - 1) / slice_alignment * slice_alignment
+		total = offsets[level] + u64(pitches[level]) * u64(sizes[level].y)
+	}
+	staging: ^nri.Buffer
+	description := nri.BufferDesc{size = total}
+	ensure(gpu.core.CreatePlacedBuffer(gpu.device, nil, u64(nri.MemoryLocation.HOST_UPLOAD), &description, &staging) == .SUCCESS, "Create staging buffer failed")
+	mapped := ([^]u8)(gpu.core.MapBuffer(staging, 0, total))
+	ensure(mapped != nil, "Map staging buffer failed")
+	for level in 0 ..< level_count {
+		source := ([^]u8)(pixels) if level == 0 else raw_data(levels[level - 1])
+		row_bytes := int(sizes[level].x) * 4
+		for row in 0 ..< int(sizes[level].y) {
+			mem.copy(&mapped[offsets[level] + u64(row) * u64(pitches[level])], &source[row * row_bytes], row_bytes)
+		}
+	}
+	gpu.core.UnmapBuffer(staging)
+
+	in_frame := gpu.recording.active
+	was_open := gpu.draw.pass.open
+	if in_frame {
+		end_gpu_pass()
+	} else {
+		begin_gpu_readback()
+	}
+	command_buffer := gpu.recording.command_buffer
+	copy_into := nri.AccessLayoutStage{access = {.COPY_DESTINATION}, layout = .COPY_DESTINATION, stages = {.COPY}}
+	record_gpu_texture_barrier(texture.gpu_texture, get_gpu_sampled_state(), copy_into)
+	for level in 0 ..< level_count {
+		destination := nri.TextureRegionDesc{width = nri.Dim_t(sizes[level].x), height = nri.Dim_t(sizes[level].y), depth = 1, mipOffset = nri.Dim_t(level), planes = {.COLOR}}
+		if level == 0 do destination.x, destination.y = nri.Dim_t(region[0]), nri.Dim_t(region[1])
+		layout := nri.TextureDataLayoutDesc{offset = offsets[level], rowPitch = pitches[level], slicePitch = pitches[level] * u32(sizes[level].y)}
+		gpu.core.CmdUploadBufferToTexture(command_buffer, texture.gpu_texture, &destination, staging, &layout)
+	}
+	record_gpu_texture_barrier(texture.gpu_texture, copy_into, get_gpu_sampled_state())
+
+	if in_frame {
+		if was_open do begin_gpu_pass(gpu.draw.pass, nil)
+		retire_gpu_object({object = staging}) // read when the frame runs
+	} else {
+		finish_gpu_readback()
+		gpu.core.DestroyBuffer(staging)
+	}
 }
 
 @(private)

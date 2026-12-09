@@ -43,6 +43,7 @@ Sprite :: struct {
 	source:[4]f32, // x, y, width, height in pixels from the image's top left. All zero = use `frame`
 }
 
+// For additive, multiply or premultiplied sprites, set_blend_mode around the draw (render.odin); CUTOUT's alpha test still applies
 Sprite_Mode :: enum {
 	CUTOUT, // anything under 50% alpha is discarded
 	BLENDED, // smooth see-through sorted by z

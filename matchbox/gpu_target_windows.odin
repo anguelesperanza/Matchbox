@@ -104,7 +104,9 @@ begin_gpu_pass :: proc(pass: Gpu_Pass, clear: Maybe([4]f32)) {
 		description.colorNum = 1
 	}
 	if pass.depth.view != nil {
-		description.depth = {descriptor = pass.depth.view, loadOp = load, storeOp = .STORE, clearValue = {depthStencil = {depth = 1}}}
+		description.depth = {descriptor = pass.depth.view, loadOp = load, storeOp = .STORE, clearValue = {depthStencil = {depth = 1, stencil = 0}}}
+		// The stencil plane is named on its own too, so it is cleared and kept with the depth on every API
+		if is_gpu_stencil_format(pass.depth_format) do description.stencil = description.depth
 	}
 	gpu.core.CmdBeginRendering(command_buffer, &description)
 	viewport := nri.Viewport{width = f32(pass.size[0]), height = f32(pass.size[1]), depthMax = 1}
@@ -132,7 +134,7 @@ get_gpu_frame_pass :: proc() -> Gpu_Pass {
 		depth = target.depth,
 		size = gpu.swapchain.size,
 		color_format = get_frame_format(),
-		depth_format = mbi.gpu_settings.depth_format,
+		depth_format = mbi.gpu_settings.depth_stencil_format,
 		samples = target.samples,
 	}
 }
@@ -204,7 +206,8 @@ create_gpu_attachment_texture :: proc(format: nri.Format, size: [2]u32, samples:
 		sampleNum = nri.Sample_t(samples),
 	}
 	ensure(gpu.core.CreatePlacedTexture(gpu.device, nil, u64(nri.MemoryLocation.DEVICE), &description, &texture) == .SUCCESS, "Create render target texture failed")
-	planes := nri.PlaneBits{.DEPTH} if .DEPTH_STENCIL_ATTACHMENT in usage else nri.PlaneBits{.COLOR}
+	planes := nri.PlaneBits{.COLOR}
+	if .DEPTH_STENCIL_ATTACHMENT in usage do planes = {.DEPTH, .STENCIL} if is_gpu_stencil_format(format) else {.DEPTH}
 	layout := nri.TextureUploadDesc{texture = texture, after = resting, planes = planes}
 	ensure(gpu.helper.UploadData(gpu.queue, &layout, 1, nil, 0) == .SUCCESS, "Setting a render target texture's layout failed")
 	return
@@ -223,7 +226,7 @@ create_gpu_texture_view :: proc(texture: ^nri.Texture, type: nri.TextureView, fo
 */
 @(private)
 allocate_gpu_render_target :: proc(target: ^Render_Target, filter: Filter_Mode) {
-	depth_format := mbi.gpu_settings.depth_format if target.has_depth else nri.Format.UNKNOWN
+	depth_format := mbi.gpu_settings.depth_stencil_format if target.has_depth else nri.Format.UNKNOWN
 	samples := get_supported_gpu_samples(.RGBA8_SRGB, depth_format, target.samples)
 	target.samples = i32(samples)
 	size := [2]u32{u32(target.width), u32(target.height)}
@@ -272,7 +275,7 @@ get_gpu_render_target_pass :: proc(target: ^Render_Target) -> Gpu_Pass {
 		depth = {texture = target.gpu_depth, view = target.gpu_depth_view},
 		size = {u32(target.width), u32(target.height)},
 		color_format = .RGBA8_SRGB,
-		depth_format = mbi.gpu_settings.depth_format if target.has_depth else .UNKNOWN,
+		depth_format = mbi.gpu_settings.depth_stencil_format if target.has_depth else .UNKNOWN,
 		samples = u32(target.samples),
 	}
 }
@@ -436,7 +439,7 @@ read_gpu_frame_pixels :: proc(allocator := context.allocator) -> (pixels: []u8, 
 }
 
 /*Makes a command buffer ready to record a read-back into: the frame's, its pass ended, or a lent one between frames*/
-@(private = "file")
+@(private)
 begin_gpu_readback :: proc() {
 	gpu := &mbi.gpu
 	if gpu.recording.active {
@@ -452,7 +455,7 @@ begin_gpu_readback :: proc() {
 }
 
 /*Runs what was recorded and waits for it. Within a frame, recording then carries on in the same pass, over what it had*/
-@(private = "file")
+@(private)
 finish_gpu_readback :: proc() {
 	gpu := &mbi.gpu
 	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]

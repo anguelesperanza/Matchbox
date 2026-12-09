@@ -49,6 +49,7 @@ import "core:mem"
 Model_Data_Part :: struct {
 	vertices:[]Lit_Vertex,
 	indices:[]u16,
+	wide_indices:[]u32, // in place of `indices` for a part past 65536 vertices, which only the PC draws: a .mbm leaves it out
 	material:Material,
 	color:[4]f32, // the material's base colour factor: linear from glTF, sRGB from a .mbm (version 4), as are the vertices' colours
 	image:int, // index into the model's images, or -1 for no texture
@@ -97,6 +98,7 @@ destroy_model_data_leftovers :: proc(data:Model_Data) {
 		delete(part.vertices)
 		delete(part.skinned_vertices)
 		delete(part.indices)
+		delete(part.wide_indices)
 	}
 	for encoded in data.images do delete(encoded)
 	for name in data.image_names do delete(name)
@@ -114,7 +116,10 @@ write_model_file :: proc(data:Model_Data, image_names:[]string) -> []u8 {
 	out := make([dynamic]u8)
 	write_bytes(&out, transmute([4]u8)u32(0x314D424D)) // "MBM1"
 	write_value(&out, get_model_file_version())
-	write_value(&out, u32(len(data.parts)))
+	// The handhelds draw with u16 indices, so a part that needs u32 ones is not written
+	kept := 0
+	for part in data.parts do if len(part.wide_indices) == 0 do kept += 1
+	write_value(&out, u32(kept))
 	write_value(&out, u32(len(image_names)))
 	write_value(&out, data.bounds_min)
 	write_value(&out, data.bounds_max)
@@ -124,6 +129,10 @@ write_model_file :: proc(data:Model_Data, image_names:[]string) -> []u8 {
 		pad_to_four(&out)
 	}
 	for part in data.parts {
+		if len(part.wide_indices) > 0 {
+			print("A part has", len(part.vertices) + len(part.skinned_vertices), "vertices; the handhelds take at most 65536 a part. Left out")
+			continue
+		}
 		write_value(&out, u32(len(part.skinned_vertices) if len(part.skinned_vertices) > 0 else len(part.vertices)))
 		write_value(&out, u32(len(part.indices)))
 		// Encoded here at pack time, not at load: the console then does no pow per vertex, and the version bump refuses an old pack

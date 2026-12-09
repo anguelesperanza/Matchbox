@@ -213,11 +213,6 @@ gather_gltf_mesh :: proc(file:^gltf.Data, index:gltf.Integer, world:matrix[4, 4]
 		positions, positions_ok := read_gltf_vec3(file, position_accessor)
 		if positions_ok == false do continue
 		count := len(positions)
-		if count > 65536 {
-			// A Mesh has 16-bit indices because the 3DS and the Vita draw with them
-			print("A glTF primitive has", count, "vertices; a part takes at most 65536. Skipped")
-			continue
-		}
 
 		_, has_normals := primitive.attributes["NORMAL"]
 		normals := read_gltf_vec3_optional(file, primitive.attributes, "NORMAL", count)
@@ -244,18 +239,13 @@ gather_gltf_mesh :: proc(file:^gltf.Data, index:gltf.Integer, world:matrix[4, 4]
 			delete(part.vertices)
 			continue
 		}
-		part.indices = indices
 
 		if skin >= 0 {
-			if gather_gltf_skinned_primitive(file, primitive, &part, skin, mesh_node, count, joint_limit, data, images) do continue
+			if gather_gltf_skinned_primitive(file, primitive, &part, indices, skin, mesh_node, count, joint_limit, data, images) do continue
 			// Nothing to skin it with: drawn as an ordinary part, in the mesh's own space
 		}
-		if has_normals == false && split_gltf_flat_normals(&part) == false {
-			delete(part.vertices)
-			delete(part.indices)
-			print("A glTF primitive without normals has", len(indices), "corners; lit flat, a part takes at most 65536. Skipped")
-			continue
-		}
+		if has_normals == false do split_gltf_flat_normals(&part.vertices, indices)
+		set_gltf_part_indices(&part, indices, len(part.vertices))
 		read_gltf_material(file, primitive.material, &part, data, images)
 		append(&data.parts, part)
 	}
@@ -265,25 +255,38 @@ gather_gltf_mesh :: proc(file:^gltf.Data, index:gltf.Integer, world:matrix[4, 4]
 	glTF says a primitive with no normals is lit flat: every triangle its own face's normal.
 	A vertex shared by two triangles can hold only one normal, so each corner becomes a vertex
 	of its own (three per triangle) and the indices count straight up. The positions are
-	already in the model's space, so the face normal is too. False when that is more vertices
-	than a part's 16-bit indices reach
+	already in the model's space, so the face normal is too. Past 65536 corners the part takes
+	u32 indices (set_gltf_part_indices), which only the PC draws
 */
 @(private)
-split_gltf_flat_normals :: proc(part:^Model_Data_Part) -> bool {
-	if len(part.indices) > 65536 do return false
-	split := make([]Lit_Vertex, len(part.indices))
-	for i := 0; i + 2 < len(part.indices); i += 3 {
-		a := part.vertices[part.indices[i]]
-		b := part.vertices[part.indices[i + 1]]
-		c := part.vertices[part.indices[i + 2]]
+split_gltf_flat_normals :: proc(vertices:^[]Lit_Vertex, indices:[]u32) {
+	split := make([]Lit_Vertex, len(indices))
+	for i := 0; i + 2 < len(indices); i += 3 {
+		a := vertices[indices[i]]
+		b := vertices[indices[i + 1]]
+		c := vertices[indices[i + 2]]
 		normal := linalg.normalize0(linalg.cross(b.position - a.position, c.position - a.position))
 		a.normal, b.normal, c.normal = normal, normal, normal
 		split[i], split[i + 1], split[i + 2] = a, b, c
 	}
-	for &index, i in part.indices do index = u16(i)
-	delete(part.vertices)
-	part.vertices = split
-	return true
+	for &index, i in indices do index = u32(i)
+	delete(vertices^)
+	vertices^ = split
+}
+
+/*
+	Gives a part its indices, which it then owns: u16 when its vertices fit them, as every handheld draws and half the memory,
+	and u32 past 65536, which the PC draws and a .mbm leaves out. Takes `indices` either way, freeing it when narrowed
+*/
+@(private)
+set_gltf_part_indices :: proc(part:^Model_Data_Part, indices:[]u32, vertex_count:int) {
+	if vertex_count > 65536 {
+		part.wide_indices = indices
+		return
+	}
+	part.indices = make([]u16, len(indices))
+	for index, at in indices do part.indices[at] = u16(index)
+	delete(indices)
 }
 
 /*
@@ -524,20 +527,20 @@ read_gltf_color_optional :: proc(file:^gltf.Data, attributes:map[string]gltf.Int
 }
 
 /*
-	A primitive's indices as u16. glTF stores bytes, shorts or ints; a u32 index above 65535
-	can't be, since the part already has at most 65536 vertices. No indices at all is legal and
-	means the vertices are already in order
+	A primitive's indices as u32, glTF's widest; set_gltf_part_indices narrows them when they fit.
+	glTF stores bytes, shorts or ints. No indices at all is legal and means the vertices are
+	already in order
 */
 @(private)
-read_gltf_indices :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, vertex_count:int) -> (indices:[]u16, ok:bool) {
+read_gltf_indices :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, vertex_count:int) -> (indices:[]u32, ok:bool) {
 	index, present := primitive.indices.?
 	if present == false {
-		indices = make([]u16, vertex_count)
-		for i in 0 ..< vertex_count do indices[i] = u16(i)
+		indices = make([]u32, vertex_count)
+		for i in 0 ..< vertex_count do indices[i] = u32(i)
 		return indices, true
 	}
 	bytes, stride, count := read_gltf_accessor(file, index) or_return
-	indices = make([]u16, count)
+	indices = make([]u32, count)
 	for i in 0 ..< count {
 		at := &bytes[i * stride]
 		value:u32
@@ -554,7 +557,7 @@ read_gltf_indices :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, vertex
 			delete(indices)
 			return nil, false
 		}
-		indices[i] = u16(value)
+		indices[i] = value
 	}
 	return indices, true
 }
@@ -566,15 +569,15 @@ read_gltf_indices :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, vertex
 	an ordinary part
 */
 @(private)
-gather_gltf_skinned_primitive :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, part:^Model_Data_Part, skin, mesh_node, count, joint_limit:int, data:^Model_Data, images:^map[gltf.Integer]int) -> bool {
+gather_gltf_skinned_primitive :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, part:^Model_Data_Part, indices:[]u32, skin, mesh_node, count, joint_limit:int, data:^Model_Data, images:^map[gltf.Integer]int) -> bool {
 	influences, influences_ok := read_gltf_influences(file, primitive.attributes, count)
 	if influences_ok == false do return false
 
-	pieces, split_ok := split_skinned_primitive(part.vertices, influences, part.indices, len(file.skins[skin].joints), joint_limit)
+	pieces, split_ok := split_skinned_primitive(part.vertices, influences, indices, len(file.skins[skin].joints), joint_limit)
 	if split_ok == false {
 		print("A skinned glTF primitive needs more joints in one triangle than this target's limit of", joint_limit, "allows; it is skipped")
 		delete(part.vertices)
-		delete(part.indices)
+		delete(indices)
 		return true
 	}
 	defer delete(pieces)
@@ -583,7 +586,7 @@ gather_gltf_skinned_primitive :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primi
 	for piece in pieces {
 		piece_part := part^
 		piece_part.vertices = nil
-		piece_part.indices = piece.indices
+		set_gltf_part_indices(&piece_part, piece.indices, len(piece.vertices))
 		piece_part.skinned_vertices = piece.vertices
 		piece_part.skin = skin
 		piece_part.mesh_node = mesh_node
@@ -591,6 +594,6 @@ gather_gltf_skinned_primitive :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primi
 		append(&data.parts, piece_part)
 	}
 	delete(part.vertices)
-	delete(part.indices)
+	delete(indices)
 	return true
 }

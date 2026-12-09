@@ -11,9 +11,57 @@ package matchbox
 import "core:math/linalg"
 import "core:slice"
 
+/*
+	How a draw's colour meets what is already there. Everything but NONE is see-through: queued after the solid things and drawn
+	farthest first. PC blends in linear light, as the frame is stored; the handhelds have NONE and ALPHA only for now
+*/
 Blend_Mode :: enum {
-	NONE,
-	ALPHA,
+	NONE, // replaces what is there
+	ALPHA, // mixed by the colour's alpha
+	ADDITIVE, // the colour times its alpha, added: glows, fire, light that only brightens
+	MULTIPLY, // multiplies what is there, alpha unused: shade and tint. A cut-out sprite still drops its clear pixels
+	PREMULTIPLIED, // the colour already times its alpha, added over what is there times one minus the alpha; fade a tint as {a, a, a, a}
+}
+
+/*How the stored stencil value is compared with Stencil_Settings.reference: LESS draws where the reference is less than the stored value*/
+Stencil_Compare :: enum {
+	ALWAYS,
+	NEVER,
+	EQUAL,
+	NOT_EQUAL,
+	LESS,
+	LESS_EQUAL,
+	GREATER,
+	GREATER_EQUAL,
+}
+
+/*What a draw does to the stored stencil value where it passes both the stencil and the depth test*/
+Stencil_Operation :: enum {
+	KEEP,
+	REPLACE, // writes the reference
+	ZERO,
+	INCREMENT, // up by one, stopping at 255
+	DECREMENT, // down by one, stopping at 0
+	INVERT,
+}
+
+/*
+	set_stencil's: a mask, outline or portal is one draw writing the reference and others tested against it. The zero value is off.
+	The stencil is cleared to 0 with the depth, when the frame or a render target begins. PC only; a render target made with
+	no_depth has no stencil, and draws into it ignore this
+*/
+Stencil_Settings :: struct {
+	compare:Stencil_Compare,
+	operation:Stencil_Operation,
+	reference:u8,
+	hide_color:bool, // writes the stencil alone and leaves the colour as it was, for an invisible mask
+}
+
+/*What the set_ procs below chose, recorded on every item queued while it holds (render.odin's queue_render)*/
+Draw_State :: struct {
+	blend:Maybe(Blend_Mode), // set_blend_mode's; nil lets each draw choose its own
+	depth:Maybe(Depth_Mode), // set_depth_mode's; nil leaves it to camera_end
+	stencil:Stencil_Settings, // set_stencil's
 }
 
 /*How a draw uses the depth buffer. camera_end picks it: OPAQUE and TRANSPARENT in a world pass,
@@ -49,6 +97,39 @@ Render_Item :: struct {
 	clipped:bool,
 	casts_shadow:bool, // set_shadow_casting's, as it was when this was queued (light.odin); PC draws it into the shadow map
 	shadow_group:int, // set_shadow_group's, as it was when this was queued: a light whose skip_shadow_group it is leaves it out of its tiles
+	depth_mode:Maybe(Depth_Mode), // set_depth_mode's, as it was when this was queued; nil leaves it to camera_end
+	stencil:Stencil_Settings, // set_stencil's, as it was when this was queued
+}
+
+/*
+	Makes everything queued from now on blend as `mode`, whatever it would have chosen (a shape's alpha, a sprite's mode, render_mesh's
+	`blend`), until it is called again; nil hands the choice back. The handhelds take NONE and ALPHA only
+*/
+set_blend_mode :: proc(mode:Maybe(Blend_Mode)) {
+	when ODIN_OS != .Windows {
+		if forced, is_forced := mode.?; is_forced && forced > .ALPHA do panic("Blend modes past ALPHA are PC only for now")
+	}
+	mbi.draw_state.blend = mode
+}
+
+/*
+	Makes everything queued from now on use the depth buffer as `mode` says (draw through walls with .DISABLED, or test without writing
+	with .TRANSPARENT), until it is called again; nil hands it back to camera_end, which tests and writes solid things and only tests
+	see-through ones. PC only for now
+*/
+set_depth_mode :: proc(mode:Maybe(Depth_Mode)) {
+	when ODIN_OS != .Windows {
+		if mode != nil do panic("set_depth_mode is PC only for now")
+	}
+	mbi.draw_state.depth = mode
+}
+
+/*Makes everything queued from now on test and write the stencil as `settings` says, until it is called again; the zero value turns it off. PC only for now*/
+set_stencil :: proc(settings:Stencil_Settings) {
+	when ODIN_OS != .Windows {
+		if settings != {} do panic("set_stencil is PC only for now")
+	}
+	mbi.draw_state.stencil = settings
 }
 
 /*Queues a mesh to be drawn at camera_end. `model` places it in the world.
@@ -75,11 +156,22 @@ render_mesh :: proc(
 @(private)
 queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}, emissive_texture:Texture = {}) {
 	ensure(mbi.camera_active == true, "Drawing must happen between camera_start and camera_end")
+	blend := blend
+	if forced, is_forced := mbi.draw_state.blend.?; is_forced do blend = forced
+	when ODIN_OS != .Windows {
+		ensure(blend <= .ALPHA, "Blend modes past ALPHA are PC only for now")
+	}
 
 	// Decoded apart and then multiplied, since decoding a product of two sRGB colours is not the product of their decodes
 	combined_tint:[4]f32
 	when ODIN_OS == .Windows {
 		combined_tint = calculate_linear_color(tint) * calculate_linear_color(part_color)
+		// A premultiplied colour's red, green and blue are already times its alpha: decoded as they stand, {a, a, a, a} would
+		// darken twice. Divided out, decoded, and multiplied back, so the fade stays linear in alpha
+		if blend == .PREMULTIPLIED && tint.a > 0 {
+			unmultiplied := calculate_linear_color({tint.r / tint.a, tint.g / tint.a, tint.b / tint.a, tint.a})
+			combined_tint = {unmultiplied.r * tint.a, unmultiplied.g * tint.a, unmultiplied.b * tint.a, tint.a} * calculate_linear_color(part_color)
+		}
 	} else {
 		combined_tint = tint * part_color
 	}
@@ -92,9 +184,11 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 	item.clipped = mbi.clip.active
 	item.casts_shadow = mbi.lighting.casting
 	item.shadow_group = mbi.lighting.shadow_group
+	item.depth_mode = mbi.draw_state.depth
+	item.stencil = mbi.draw_state.stencil
 
 	// A screen pass paints see-through and solid items in one order, so both need a depth; a world pass only sorts the see-through
-	if blend == .ALPHA || mbi.screen_pass {
+	if blend != .NONE || mbi.screen_pass {
 		// Where the model's origin is in view space. The camera looks down -Z,
 		// so things in front of it have a negative z; flip it so bigger = farther
 		// Only z is needed: the view's third row times the model's origin (its last column), written out rather than
@@ -102,11 +196,9 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 		item.depth = -(mbi.view[2, 0] * model[0, 3] + mbi.view[2, 1] * model[1, 3] + mbi.view[2, 2] * model[2, 3] + mbi.view[2, 3] * model[3, 3])
 	}
 
-	switch blend {
-	case .NONE:
+	if blend == .NONE {
 		append(&mbi.opaque_items, item)
-
-	case .ALPHA:
+	} else {
 		append(&mbi.transparent_items, item)
 	}
 }

@@ -39,7 +39,7 @@ stop_gpu :: proc(saved: Backend_State) {
 @(private = "file")
 make_pipeline :: proc(t: ^testing.T, program: ^Render_Pipeline, name: string) {
 	stride := u32(size_of(Skinned_Vertex) if program.gpu.skinned else size_of(Lit_Vertex))
-	key := Gpu_Pipeline_Key{program, stride, .TRANSPARENT, .ALPHA, .BACK, false, .RGBA8_SRGB, mbi.gpu_settings.depth_format, 4}
+	key := Gpu_Pipeline_Key{program, stride, .TRANSPARENT, .ALPHA, .BACK, false, .RGBA8_SRGB, mbi.gpu_settings.depth_format, 4, {}}
 	testing.expectf(t, get_gpu_pipeline(key) != nil, "%s: no pipeline", name)
 }
 

@@ -7,7 +7,7 @@ package matchbox
 	Positions are [3]f32 where z is the layer.
 
 	A color with alpha below 1 is drawn blended and sorted.
-	Anything else is	rawn solid with depth
+	Anything else is drawn solid with depth. set_blend_mode overrides both (render.odin)
 	Overlapping solid shapes need different z values
 */
 

@@ -60,6 +60,7 @@ Gpu_Pipeline_Key :: struct {
 	color_format: nri.Format,
 	depth_format: nri.Format,
 	samples: u32,
+	stencil: Stencil_Settings, // its reference zeroed: that is set per draw (CmdSetStencilReference), not made into pipelines
 }
 
 // Where a constant block was written this frame, for CmdSetRootDescriptor
@@ -83,6 +84,7 @@ Gpu_Draw_State :: struct {
 	depth: Depth_Mode, // set_render_state's, for the next draw
 	blend: Blend_Mode,
 	cull: Cull_Mode,
+	stencil: Stencil_Settings,
 	bound_pipeline: ^nri.Pipeline, // reset each frame
 	constants: [Block_Kind]Gpu_Constant_Binding, // FRAME and LIGHTS per camera; RENDER, SKIN and the built-in's GAME per draw
 	texture_set: ^nri.DescriptorSet, // the last one made, reused while the texture stays the same
@@ -330,11 +332,26 @@ get_gpu_pipeline :: proc(key: Gpu_Pipeline_Key) -> ^nri.Pipeline {
 	vertex_input_pointer: ^nri.VertexInputDesc = &vertex_input if key.vertex_stride > 0 else nil
 
 	color := nri.ColorAttachmentDesc{format = key.color_format, colorWriteMask = nri.COLORWRITEBITS_RGBA}
-	if key.blend == .ALPHA {
-		color.blendEnabled = true
+	color.blendEnabled = key.blend != .NONE
+	// Alpha is coverage where it is kept: what a render target drawn over something else later is blended by
+	switch key.blend {
+	case .NONE:
+	case .ALPHA:
 		color.colorBlend = {srcFactor = .SRC_ALPHA, dstFactor = .ONE_MINUS_SRC_ALPHA, op = .ADD}
 		color.alphaBlend = {srcFactor = .ONE, dstFactor = .ONE_MINUS_SRC_ALPHA, op = .ADD}
+	case .ADDITIVE:
+		color.colorBlend = {srcFactor = .SRC_ALPHA, dstFactor = .ONE, op = .ADD}
+		color.alphaBlend = {srcFactor = .ONE, dstFactor = .ONE, op = .ADD}
+	case .MULTIPLY:
+		// The source's alpha is left out: weighing it in needs the colour premultiplied (dst * (src * a + 1 - a)), which the
+		// shaders do not output. The destination's alpha stays, as shading changes no coverage
+		color.colorBlend = {srcFactor = .DST_COLOR, dstFactor = .ZERO, op = .ADD}
+		color.alphaBlend = {srcFactor = .ZERO, dstFactor = .ONE, op = .ADD}
+	case .PREMULTIPLIED:
+		color.colorBlend = {srcFactor = .ONE, dstFactor = .ONE_MINUS_SRC_ALPHA, op = .ADD}
+		color.alphaBlend = {srcFactor = .ONE, dstFactor = .ONE_MINUS_SRC_ALPHA, op = .ADD}
 	}
+	if key.stencil.hide_color do color.colorWriteMask = {}
 	depth := [Depth_Mode]nri.DepthAttachmentDesc{
 		.OPAQUE = {compareOp = .LESS, write = true},
 		.TRANSPARENT = {compareOp = .LESS, write = false},
@@ -342,6 +359,14 @@ get_gpu_pipeline :: proc(key: Gpu_Pipeline_Key) -> ^nri.Pipeline {
 	}
 	depth_state := depth[key.depth]
 	if key.depth_format == .UNKNOWN do depth_state = {} // a no_depth target: nothing to test against
+	stencil_state: nri.StencilAttachmentDesc
+	if is_stencil_used(key.stencil) {
+		compares := [Stencil_Compare]nri.CompareOp{.ALWAYS = .ALWAYS, .NEVER = .NEVER, .EQUAL = .EQUAL, .NOT_EQUAL = .NOT_EQUAL, .LESS = .LESS, .LESS_EQUAL = .LESS_EQUAL, .GREATER = .GREATER, .GREATER_EQUAL = .GREATER_EQUAL}
+		operations := [Stencil_Operation]nri.StencilOp{.KEEP = .KEEP, .REPLACE = .REPLACE, .ZERO = .ZERO, .INCREMENT = .INCREMENT_AND_CLAMP, .DECREMENT = .DECREMENT_AND_CLAMP, .INVERT = .INVERT}
+		// Both faces alike: sprites and two-sided parts show their backs, and a mask should not care which way it was wound
+		face := nri.StencilDesc{compareOp = compares[key.stencil.compare], failOp = .KEEP, passOp = operations[key.stencil.operation], depthFailOp = .KEEP, writeMask = 0xFF, compareMask = 0xFF}
+		stencil_state = {front = face, back = face}
+	}
 	multisample := nri.MultisampleDesc{sampleMask = max(u32), sampleNum = nri.Sample_t(key.samples)}
 	// A pass with no colour (the shadow map) runs the vertex stage alone: depth is all it wants, written without shading
 	color_count: u32 = 1 if key.color_format != .UNKNOWN else 0
@@ -356,7 +381,7 @@ get_gpu_pipeline :: proc(key: Gpu_Pipeline_Key) -> ^nri.Pipeline {
 		// Counter-clockwise is the front, as the D3D11 path's FrontCounterClockwise
 		rasterization = {fillMode = .SOLID, cullMode = .BACK if key.cull == .BACK else .NONE, frontCounterClockwise = true},
 		multisample = &multisample,
-		outputMerger = {colors = &color, colorNum = color_count, depth = depth_state, depthStencilFormat = key.depth_format},
+		outputMerger = {colors = &color, colorNum = color_count, depth = depth_state, stencil = stencil_state, depthStencilFormat = key.depth_format},
 		shaders = &shaders[0],
 		shaderNum = 1 + color_count,
 	}
@@ -364,6 +389,18 @@ get_gpu_pipeline :: proc(key: Gpu_Pipeline_Key) -> ^nri.Pipeline {
 	ensure(gpu.core.CreateGraphicsPipeline(gpu.device, &description, &made) == .SUCCESS, "Create pipeline failed")
 	gpu.draw.pipelines[key] = made
 	return made
+}
+
+/*Whether a draw reads or writes the stencil at all: comparing ALWAYS and keeping is the same as no stencil*/
+@(private)
+is_stencil_used :: proc(stencil: Stencil_Settings) -> bool {
+	return stencil.compare != .ALWAYS || stencil.operation != .KEEP
+}
+
+/*Whether a depth format has a stencil plane*/
+@(private)
+is_gpu_stencil_format :: proc(format: nri.Format) -> bool {
+	return format == .D32_SFLOAT_S8_UINT || format == .D24_UNORM_S8_UINT
 }
 
 /*Called by begin_gpu_frame once recording has begun: the layout, and a fresh start for the frame's descriptor sets*/
@@ -440,11 +477,15 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil) {
 		depth_format = pass.depth_format,
 		samples = pass.samples,
 	}
+	// Only a depth buffer with a stencil plane has one to test (the shadow map and a no_depth target do not); hide_color holds without
+	key.stencil = {hide_color = gpu.draw.stencil.hide_color}
+	if is_gpu_stencil_format(pass.depth_format) do key.stencil = {compare = gpu.draw.stencil.compare, operation = gpu.draw.stencil.operation, hide_color = gpu.draw.stencil.hide_color}
 	made := get_gpu_pipeline(key)
 	if made != gpu.draw.bound_pipeline {
 		gpu.core.CmdSetPipeline(command_buffer, made)
 		gpu.draw.bound_pipeline = made
 	}
+	if is_stencil_used(key.stencil) do gpu.core.CmdSetStencilReference(command_buffer, gpu.draw.stencil.reference, gpu.draw.stencil.reference)
 
 	// The blocks this draw writes; FRAME and LIGHTS were written for the camera
 	constants := &gpu.draw.constants
@@ -493,10 +534,11 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil) {
 	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 0, descriptorSet = gpu.draw.texture_set, bindPoint = .GRAPHICS})
 	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = pool.sampler_sets[item.texture.filter][item.texture.wrap], bindPoint = .GRAPHICS})
 
-	vertex_buffer := nri.VertexBufferDesc{buffer = item.mesh.gpu_vertex_buffer, stride = stride}
+	buffers := item.mesh.gpu
+	vertex_buffer := nri.VertexBufferDesc{buffer = buffers.vertex_buffer, stride = stride}
 	gpu.core.CmdSetVertexBuffers(command_buffer, 0, &vertex_buffer, 1)
-	gpu.core.CmdSetIndexBuffer(command_buffer, item.mesh.gpu_index_buffer, 0, .UINT16)
-	gpu.core.CmdDrawIndexed(command_buffer, &{indexNum = item.mesh.index_count, instanceNum = 1})
+	gpu.core.CmdSetIndexBuffer(command_buffer, buffers.index_buffer, 0, .UINT32 if buffers.wide_indices else .UINT16)
+	gpu.core.CmdDrawIndexed(command_buffer, &{indexNum = buffers.index_count, instanceNum = 1})
 	mbi.draw_count += 1
 }
 

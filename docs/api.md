@@ -191,7 +191,7 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 render_model_animated :: proc(model:Model, animator:Animator, transform:Transform, tint:[4]f32 = {1, 1, 1, 1})
 render_model_at :: proc(model:Model, position:[3]f32, tint:[4]f32 = {1, 1, 1, 1})
 render_model_pivoted :: proc(model:Model, pivot:[3]f32, transform:Transform, tint:[4]f32 = {1, 1, 1, 1})
-create_model_from_mesh :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (model:Model)
+create_model_from_mesh :: proc{create_model_from_mesh_u16, create_model_from_mesh_u32}   // indices []u16 or []u32
 create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Model)
 destroy_model :: proc(model:Model)
 calculate_material_from_roughness :: proc(roughness, metallic:f32) -> Material
@@ -210,6 +210,14 @@ walk_character :: proc(controls:^Character_Controls, position:^[3]f32, speed:f32
 
 render_mesh :: proc(mesh:Mesh, model:matrix[4, 4]f32 = linalg.MATRIX4F32_IDENTITY, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1}, material:Material = mbi.model_settings.default_material, emissive_texture:Texture = {})
 
+// Draw state, recorded on everything queued while it holds, as set_shader is (render.odin). Blend_Mode is NONE, ALPHA, ADDITIVE,
+// MULTIPLY, PREMULTIPLIED; set_blend_mode is how sprites, billboards, shapes and text choose one. Stencil_Settings{compare:Stencil_Compare,
+// operation:Stencil_Operation, reference:u8, hide_color:bool}; the zero value is off, and the stencil clears to 0 with the depth.
+// PC only past ALPHA and for depth and stencil: the handhelds panic on anything else
+set_blend_mode :: proc(mode:Maybe(Blend_Mode))
+set_depth_mode :: proc(mode:Maybe(Depth_Mode))
+set_stencil :: proc(settings:Stencil_Settings)
+
 calculate_upscaled_rectangle :: proc(target:Render_Target, fit := Fit_Mode.FIT) -> (min, max:[2]f32)
 calculate_target_position :: proc(target:Render_Target, window_position:[2]f32, fit := Fit_Mode.FIT) -> [2]f32
 create_render_target :: proc(settings := Render_Target_Settings{}) -> (target:Render_Target)
@@ -222,9 +230,12 @@ get_internal_resolution :: proc() -> [2]i32
 
 read_render_target_pixels :: proc(target:Render_Target, allocator := context.allocator) -> []u8
 
-create_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh)
-create_lit_mesh :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh)
-create_skinned_mesh :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh)
+// Each takes []u16 or []u32 indices (create_mesh_u16 / create_mesh_u32, and so on). u32 reaches past 65,536 vertices on PC; the
+// handhelds narrow u32 indices that fit and panic on any that do not. A literal like {0, 1, 2} is ambiguous: type it []u16{0, 1, 2}
+create_mesh :: proc{create_mesh_u16, create_mesh_u32}
+create_lit_mesh :: proc{create_lit_mesh_u16, create_lit_mesh_u32}
+create_skinned_mesh :: proc{create_skinned_mesh_u16, create_skinned_mesh_u32}
+update_mesh :: proc(mesh:^Mesh, vertices:[]$V, indices:[]$I)   // V the mesh's vertex type, I u16 or u32; PC only
 destroy_mesh :: proc(mesh:Mesh)
 set_shader_value :: proc(name:string, value:any, shader := Shader{})
 
@@ -305,6 +316,7 @@ calculate_texture_uv_rectangle :: proc(texture:Texture, pixel_rectangle:[4]f32) 
 
 load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture)
 create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture)
+update_texture :: proc(texture:Texture, pixels:rawptr, region:[4]i32 = {})   // region {x, y, width, height}, zero = whole; PC only
 destroy_texture :: proc(texture:Texture)
 
 calculate_thumbstick_dead_zone :: proc(axis:[2]f32, dead_zone:f32 = mbi.thumbstick_settings.dead_zone) -> [2]f32

@@ -90,13 +90,13 @@ a_mesh_on_nri_holds_its_vertices_and_indices :: proc(t: ^testing.T) {
 	}
 	indices := []u16{0, 1, 2}
 	vertex_bytes := mem.slice_to_bytes(vertices)
-	mesh := create_gpu_mesh(vertex_bytes, indices)
+	mesh := create_gpu_mesh(vertex_bytes, mem.slice_to_bytes(indices), false)
 	defer destroy_gpu_mesh(mesh)
 
 	testing.expect_value(t, mesh.index_count, 3)
-	read_vertices := read_gpu_buffer(mesh.gpu_vertex_buffer, u64(len(vertex_bytes)), {access = {.VERTEX_BUFFER}, stages = {.VERTEX_SHADER}})
+	read_vertices := read_gpu_buffer(mesh.vertex_buffer, u64(len(vertex_bytes)), {access = {.VERTEX_BUFFER}, stages = {.VERTEX_SHADER}})
 	testing.expect(t, mem.compare(read_vertices, vertex_bytes) == 0, "the vertex buffer does not hold the vertices")
-	read_indices := read_gpu_buffer(mesh.gpu_index_buffer, 6, {access = {.INDEX_BUFFER}, stages = {.INDEX_INPUT}})
+	read_indices := read_gpu_buffer(mesh.index_buffer, 6, {access = {.INDEX_BUFFER}, stages = {.INDEX_INPUT}})
 	testing.expect(t, mem.compare(read_indices, mem.slice_to_bytes(indices)) == 0, "the index buffer does not hold the indices")
 }
 
@@ -212,7 +212,7 @@ a_thousand_meshes_and_textures_do_not_leak :: proc(t: ^testing.T) {
 	defer delete(resources.vertices)
 	defer delete(resources.pixels)
 	cycle :: proc(resources: Cycle) {
-		mesh := create_gpu_mesh(mem.slice_to_bytes(resources.vertices), resources.indices)
+		mesh := create_gpu_mesh(mem.slice_to_bytes(resources.vertices), mem.slice_to_bytes(resources.indices), false)
 		texture := create_gpu_texture(raw_data(resources.pixels), 256, 256, .LINEAR)
 		destroy_gpu_mesh(mesh)
 		destroy_gpu_texture(texture)

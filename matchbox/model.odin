@@ -19,8 +19,9 @@ package matchbox
 	alike (G2 L4-2), so a model lights whenever the scene does (set_lighting) and draws as it
 	always did when it doesn't.
 
-	A Mesh holds 16-bit indices, because the 3DS and the Vita draw with them, so a part has at
-	most 65536 vertices. The glTF loader splits nothing: a bigger primitive stops with a message
+	The 3DS and the Vita draw with 16-bit indices, so a part there has at most 65536 vertices. The PC
+	takes 32-bit ones too, and its glTF loader gives a bigger primitive them; a .mbm for a handheld
+	leaves such a part out with a message (model_file.odin)
 */
 
 import "core:math/linalg"
@@ -166,7 +167,7 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 	model_matrix := calculate_transform_matrix(transform)
 	for part in model.parts {
 		blend := part.blend
-		if part.color.a * tint.a < 1 do blend = .ALPHA
+		if blend == .NONE && part.color.a * tint.a < 1 do blend = .ALPHA // a part set to another mode keeps it
 		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture)
 	}
 }
@@ -182,7 +183,7 @@ render_model_animated :: proc(model:Model, animator:Animator, transform:Transfor
 	model_matrix := calculate_transform_matrix(transform)
 	for part, index in model.parts {
 		blend := part.blend
-		if part.color.a * tint.a < 1 do blend = .ALPHA
+		if blend == .NONE && part.color.a * tint.a < 1 do blend = .ALPHA // a part set to another mode keeps it
 
 		joint_offset, joint_count := 0, 0
 		if part.mesh.skinned && index < len(animator.pose.palettes) {
@@ -215,9 +216,20 @@ render_model_pivoted :: proc(model:Model, pivot:[3]f32, transform:Transform, tin
 /*
 	A model of one untextured white part, from geometry made in code, with the default
 	material. Bounds are measured off the vertices on the way past, since they are here now and
-	will not be later. The slices can be freed afterwards
+	will not be later. The slices can be freed afterwards. u32 indices as create_lit_mesh takes them
 */
-create_model_from_mesh :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (model:Model) {
+create_model_from_mesh :: proc{create_model_from_mesh_u16, create_model_from_mesh_u32}
+
+create_model_from_mesh_u16 :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (model:Model) {
+	return create_model_from_mesh_indexed(vertices, indices)
+}
+
+create_model_from_mesh_u32 :: proc(vertices:[]Lit_Vertex, indices:[]u32) -> (model:Model) {
+	return create_model_from_mesh_indexed(vertices, indices)
+}
+
+@(private = "file")
+create_model_from_mesh_indexed :: proc(vertices:[]Lit_Vertex, indices:[]$I) -> (model:Model) {
 	model.parts = make([]Model_Part, 1)
 	model.parts[0] = Model_Part {
 		mesh = create_lit_mesh(vertices, indices),
@@ -256,9 +268,9 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 			// glTF gives the base colour factor and COLOR_0 as linear: the part colour is a public field a game may set, so it is stored as the API's sRGB, and the vertices skip the decode a game's go through
 			model.parts[index].color = calculate_srgb_color(part.color)
 			if len(part.skinned_vertices) > 0 {
-				model.parts[index].mesh = create_skinned_mesh_from_linear(part.skinned_vertices, part.indices)
+				model.parts[index].mesh = create_skinned_mesh_from_linear(part.skinned_vertices, part.wide_indices) if len(part.wide_indices) > 0 else create_skinned_mesh_from_linear(part.skinned_vertices, part.indices)
 			} else {
-				model.parts[index].mesh = create_lit_mesh_from_linear(part.vertices, part.indices)
+				model.parts[index].mesh = create_lit_mesh_from_linear(part.vertices, part.wide_indices) if len(part.wide_indices) > 0 else create_lit_mesh_from_linear(part.vertices, part.indices)
 			}
 		} else {
 			// The handhelds read a .mbm, whose colours modelpack already encoded to sRGB (model_file.odin, version 4)

@@ -80,6 +80,28 @@ create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filt
 	return
 }
 
+/*
+	Replaces a texture's pixels with RGBA ones (8 bits per channel), all of them or the rectangle `region` {x, y, width, height} in
+	pixels from the top left; a region of zero size is the whole texture. `pixels` is the region's: `width * 4` bytes a row. Every
+	copy of the Texture shows it from the next draw on, a sprite's or a model part's included, and what a camera has queued but not
+	yet drawn draws with it too, as that happens at camera_end. Works inside a frame and between frames; between, it waits for the
+	GPU. A texture with mipmaps is updated whole, its smaller sizes made again; a region of one stops. PC only for now
+*/
+update_texture :: proc(texture:Texture, pixels:rawptr, region:[4]i32 = {}) {
+	ensure(texture.gpu_texture != nil, "update_texture needs a texture")
+	state := &mbi.render_target_state
+	ensure(!state.is_active || state.active.texture.gpu_texture != texture.gpu_texture, "update_texture was called on the render target being drawn into")
+	whole := region[2] == 0 && region[3] == 0
+	area := [4]i32{0, 0, texture.width, texture.height} if whole else region
+	ensure(area[2] > 0 && area[3] > 0 && area[0] >= 0 && area[1] >= 0 && area[0] + area[2] <= texture.width && area[1] + area[3] <= texture.height, "update_texture's region is not inside the texture")
+	levels: [][]u8
+	if texture.mip_count > 1 {
+		ensure(whole, "update_texture can only update a texture with mipmaps whole: its smaller sizes are made from all of it")
+		levels = create_mipmap_levels(([^]u8)(pixels)[:int(texture.width) * int(texture.height) * 4], texture.width, texture.height, context.temp_allocator)
+	}
+	update_gpu_texture(texture, pixels, area, levels)
+}
+
 /*A picture with no .meta: one frame, one pixel per unit*/
 @(private = "file")
 set_default_texture_meta :: proc(texture:^Texture) {

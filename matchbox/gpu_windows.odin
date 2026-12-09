@@ -109,7 +109,8 @@ Gpu_Recording :: struct {
 // Settings the PC's GPU code works with, in mbi.gpu_settings
 Gpu_Settings :: struct {
 	frame_format: nri.Format, // the frame target's format when the swapchain is RGBA; BGRA8_SRGB when it is BGRA
-	depth_format: nri.Format,
+	depth_format: nri.Format, // the shadow map's and ambient occlusion's, which are sampled and want no stencil
+	depth_stencil_format: nri.Format, // the window's and render targets': depth with a stencil plane, for set_stencil
 	swapchain_texture_count: u8, // asked for; the driver may give more
 	// Where Vulkan finds HLSL's registers: binding = register + shift, for s, t, b and u. mbsc compiles the SPIR-V with
 	// the same numbers and writes them in every .pc.spv (tools/mbsc/bytecode.odin), so the two must change together
@@ -303,7 +304,7 @@ create_frame_target :: proc(size: [2]u32, samples: u32) {
 		return
 	}
 	target.color.texture = create(frame_format, size, samples, {.COLOR_ATTACHMENT})
-	target.depth.texture = create(mbi.gpu_settings.depth_format, size, samples, {.DEPTH_STENCIL_ATTACHMENT})
+	target.depth.texture = create(mbi.gpu_settings.depth_stencil_format, size, samples, {.DEPTH_STENCIL_ATTACHMENT})
 	textures: [3]^nri.Texture = {target.color.texture, target.depth.texture, nil}
 	texture_count: u32 = 2
 	if samples > 1 {
@@ -319,7 +320,7 @@ create_frame_target :: proc(size: [2]u32, samples: u32) {
 
 	color_view := nri.TextureViewDesc{texture = target.color.texture, type = .COLOR_ATTACHMENT, format = frame_format}
 	ensure(gpu.core.CreateTextureView(&color_view, &target.color.view) == .SUCCESS, "Create frame colour view failed")
-	depth_view := nri.TextureViewDesc{texture = target.depth.texture, type = .DEPTH_STENCIL_ATTACHMENT, format = mbi.gpu_settings.depth_format}
+	depth_view := nri.TextureViewDesc{texture = target.depth.texture, type = .DEPTH_STENCIL_ATTACHMENT, format = mbi.gpu_settings.depth_stencil_format}
 	ensure(gpu.core.CreateTextureView(&depth_view, &target.depth.view) == .SUCCESS, "Create frame depth view failed")
 }
 
@@ -339,7 +340,7 @@ destroy_frame_target :: proc() {
 @(private)
 set_gpu_window_samples :: proc(samples: i32) -> i32 {
 	ensure(!mbi.gpu.recording.active, "set_window_samples was called during a frame; call it between render_end and render_start")
-	count := get_supported_gpu_samples(get_frame_format(), mbi.gpu_settings.depth_format, samples)
+	count := get_supported_gpu_samples(get_frame_format(), mbi.gpu_settings.depth_stencil_format, samples)
 	if i32(count) == mbi.window_samples do return i32(count)
 	gpu := &mbi.gpu
 	gpu.core.QueueWaitIdle(gpu.queue)

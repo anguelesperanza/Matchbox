@@ -144,19 +144,19 @@ when VITA {
 		every block up to 4 KiB, so two per mesh would waste twice as much. The slices can be
 		freed afterwards
 	*/
-	create_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
+	create_mesh_u16 :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
 		return create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
 	}
 
 	/*Copies vertices with normals and indices into GPU-mapped memory, for a model part. The slices can be freed afterwards*/
-	create_lit_mesh :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh) {
+	create_lit_mesh_u16 :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh) {
 		mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
 		mesh.lit = true
 		return
 	}
 
 	/*Copies skinned vertices and indices into GPU-mapped memory, for a skinned model part. The slices can be freed afterwards*/
-	create_skinned_mesh :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
+	create_skinned_mesh_u16 :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
 		mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
 		mesh.lit = true
 		mesh.skinned = true
@@ -319,11 +319,13 @@ when VITA {
 			if pipeline.lit_vertex_program == nil do fail_pipeline("The unlit program for lit meshes could not be made")
 		}
 
-		blends := [Blend_Mode]gfx.Blend {
+		// Only NONE and ALPHA draw here for now (queue_render stops the rest), so only theirs are made
+		blends := #partial [Blend_Mode]gfx.Blend {
 			.NONE = .None,
 			.ALPHA = .Alpha,
 		}
 		for blend, mode in blends {
+			if mode > .ALPHA do continue
 			pipeline.fragment_programs[mode] = gfx.create_fragment_program(pipeline.fragment_shader, vertex, blend)
 			if pipeline.fragment_programs[mode] == nil do fail_pipeline("A mesh fragment program could not be made")
 		}
@@ -438,11 +440,13 @@ when VITA {
 		}
 		if pipeline.vertex_program == nil do fail_pipeline("A game vertex program could not be made")
 
-		blends := [Blend_Mode]gfx.Blend {
+		// NONE and ALPHA only, as load_render_pipeline
+		blends := #partial [Blend_Mode]gfx.Blend {
 			.NONE = .None,
 			.ALPHA = .Alpha,
 		}
 		for blend, mode in blends {
+			if mode > .ALPHA do continue
 			pipeline.fragment_programs[mode] = gfx.create_fragment_program(fragment, vertex, blend)
 			if pipeline.fragment_programs[mode] == nil do fail_pipeline("A game fragment program could not be made")
 		}
@@ -733,7 +737,7 @@ when VITA {
 		surface starts every scene at 1, so smaller is nearer. The 3DS is the one that is reversed
 	*/
 	@(private)
-	set_depth_mode :: proc(depth:Depth_Mode) {
+	set_gxm_depth_mode :: proc(depth:Depth_Mode) {
 		switch depth {
 		case .OPAQUE:
 			sce.sceGxmSetFrontDepthFunc(gfx.ctx, .LESS)
@@ -872,7 +876,7 @@ when VITA {
 		defer set_scissor({}, false, target_pixels) // gfx.clear is a draw, and must not be cut by this pass's last clip
 		was_clipped := false
 		previous: Clip_Rectangle
-		set_depth_mode(depth_opaque)
+		set_gxm_depth_mode(depth_opaque)
 		for item in mbi.opaque_items {
 			if is_clip_empty(item) do continue
 			if item.clipped != was_clipped || (item.clipped && item.clip != previous) {
@@ -883,7 +887,7 @@ when VITA {
 			set_cull_mode(item.cull)
 			render_item(item, .NONE)
 		}
-		set_depth_mode(depth_transparent)
+		set_gxm_depth_mode(depth_transparent)
 		for item in mbi.transparent_items {
 			if is_clip_empty(item) do continue
 			if item.clipped != was_clipped || (item.clipped && item.clip != previous) {

@@ -27,7 +27,7 @@ Skin_Influences :: struct {
 /*One piece of a cut primitive. The caller owns the slices*/
 Skinned_Piece :: struct {
 	vertices:[]Skinned_Vertex,
-	indices:[]u16,
+	indices:[]u32, // u32 so a piece past 65536 vertices survives the cut; the loader narrows the ones that fit
 	joint_map:[]u32,
 }
 
@@ -72,7 +72,7 @@ quantize_skin_influences :: proc(influences:Skin_Influences) -> (joints:[4]u16, 
 	the skin has, which bounds the joints the influences may name. False when a triangle alone needs more
 	than `limit` joints (a limit under 12) or an influence names a joint the skin does not have
 */
-split_skinned_primitive :: proc(vertices:[]Lit_Vertex, influences:[]Skin_Influences, indices:[]u16, skin_joint_count:int, limit:int, allocator := context.allocator) -> (pieces:[]Skinned_Piece, ok:bool) {
+split_skinned_primitive :: proc(vertices:[]Lit_Vertex, influences:[]Skin_Influences, indices:[]u32, skin_joint_count:int, limit:int, allocator := context.allocator) -> (pieces:[]Skinned_Piece, ok:bool) {
 	assert(len(vertices) == len(influences), "One set of influences per vertex")
 
 	// Quantised once per vertex, not once per triangle that uses it
@@ -92,15 +92,15 @@ split_skinned_primitive :: proc(vertices:[]Lit_Vertex, influences:[]Skin_Influen
 
 	open_map := make([dynamic]u32, context.temp_allocator)
 	open_vertices := make([dynamic]Skinned_Vertex, context.temp_allocator)
-	open_sources := make([dynamic]u16, context.temp_allocator) // each open vertex's original index, to reset new_index with
-	open_indices := make([dynamic]u16, context.temp_allocator)
+	open_sources := make([dynamic]u32, context.temp_allocator) // each open vertex's original index, to reset new_index with
+	open_indices := make([dynamic]u32, context.temp_allocator)
 	finished := make([dynamic]Skinned_Piece, allocator)
 
-	close_piece :: proc(finished:^[dynamic]Skinned_Piece, open_map:^[dynamic]u32, open_vertices:^[dynamic]Skinned_Vertex, open_sources:^[dynamic]u16, open_indices:^[dynamic]u16, slot_of:[]i32, new_index:[]i32, allocator:runtime.Allocator) {
+	close_piece :: proc(finished:^[dynamic]Skinned_Piece, open_map:^[dynamic]u32, open_vertices:^[dynamic]Skinned_Vertex, open_sources:^[dynamic]u32, open_indices:^[dynamic]u32, slot_of:[]i32, new_index:[]i32, allocator:runtime.Allocator) {
 		if len(open_indices) == 0 do return
 		piece := Skinned_Piece {
 			vertices = make([]Skinned_Vertex, len(open_vertices), allocator),
-			indices = make([]u16, len(open_indices), allocator),
+			indices = make([]u32, len(open_indices), allocator),
 			joint_map = make([]u32, len(open_map), allocator),
 		}
 		copy(piece.vertices, open_vertices[:])
@@ -117,7 +117,7 @@ split_skinned_primitive :: proc(vertices:[]Lit_Vertex, influences:[]Skin_Influen
 	}
 
 	for corner := 0; corner + 2 < len(indices); corner += 3 {
-		triangle := [3]u16{indices[corner], indices[corner + 1], indices[corner + 2]}
+		triangle := [3]u32{indices[corner], indices[corner + 1], indices[corner + 2]}
 
 		// The joints this triangle needs that the open piece does not have yet
 		missing:[12]u32
@@ -153,7 +153,7 @@ split_skinned_primitive :: proc(vertices:[]Lit_Vertex, influences:[]Skin_Influen
 				}
 				append(&open_vertices, skinned)
 			}
-			append(&open_indices, u16(new_index[vertex]))
+			append(&open_indices, u32(new_index[vertex]))
 		}
 	}
 	close_piece(&finished, &open_map, &open_vertices, &open_sources, &open_indices, slot_of, new_index, allocator)
@@ -168,7 +168,7 @@ delete_skinned_piece :: proc(piece:Skinned_Piece, allocator := context.allocator
 
 // The joints a triangle's weighted influences name that are not yet in the open piece (slot_of < 0), each once
 @(private = "file")
-find_missing_joints :: proc(triangle:[3]u16, joints:[][4]u16, weights:[][4]u8, slot_of:[]i32, missing:^[12]u32) -> (count:int) {
+find_missing_joints :: proc(triangle:[3]u32, joints:[][4]u16, weights:[][4]u8, slot_of:[]i32, missing:^[12]u32) -> (count:int) {
 	for vertex in triangle {
 		for slot in 0 ..< 4 {
 			if weights[vertex][slot] == 0 do continue

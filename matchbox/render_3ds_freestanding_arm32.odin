@@ -189,19 +189,19 @@ when !VITA {
 	}
 
 	/*Copies vertices and indices into linear memory. The slices can be freed afterwards*/
-	create_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
+	create_mesh_u16 :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh) {
 		return create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
 	}
 
 	/*Copies vertices with normals and indices into linear memory, for a model part. The slices can be freed afterwards*/
-	create_lit_mesh :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh) {
+	create_lit_mesh_u16 :: proc(vertices:[]Lit_Vertex, indices:[]u16) -> (mesh:Mesh) {
 		mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
 		mesh.lit = true
 		return
 	}
 
 	/*Copies skinned vertices and indices into linear memory, for a skinned model part. The slices can be freed afterwards*/
-	create_skinned_mesh :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
+	create_skinned_mesh_u16 :: proc(vertices:[]Skinned_Vertex, indices:[]u16) -> (mesh:Mesh) {
 		mesh = create_mesh_from_bytes(mem.slice_to_bytes(vertices), len(vertices), indices)
 		mesh.lit = true
 		mesh.skinned = true
@@ -864,6 +864,7 @@ when !VITA {
 		switch blend {
 		case .NONE:  c3d.C3D_AlphaBlend(.ADD, .ADD, .ONE, .ZERO, .ONE, .ZERO)
 		case .ALPHA: c3d.C3D_AlphaBlend(.ADD, .ADD, .SRC_ALPHA, .ONE_MINUS_SRC_ALPHA, .ONE, .ONE_MINUS_SRC_ALPHA)
+		case .ADDITIVE, .MULTIPLY, .PREMULTIPLIED: panic("Blend modes past ALPHA are PC only for now") // queue_render stops them first
 		}
 
 		switch cull {

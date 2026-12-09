@@ -79,16 +79,16 @@ a_primitive_without_normals_is_split_and_lit_flat :: proc(t:^testing.T) {
 	part.vertices[1].position = {1, 0, 0}
 	part.vertices[2].position = {1, 1, 0} // the first triangle lies in z = 0, facing +Z
 	part.vertices[3].position = {0, 1, 1} // the second leans back
-	part.indices = make([]u16, 6)
-	copy(part.indices, []u16{0, 1, 2, 0, 2, 3})
+	indices := make([]u32, 6)
+	copy(indices, []u32{0, 1, 2, 0, 2, 3})
 	defer {
 		delete(part.vertices)
-		delete(part.indices)
+		delete(indices)
 	}
 
-	testing.expect(t, split_gltf_flat_normals(&part))
+	split_gltf_flat_normals(&part.vertices, indices)
 	if testing.expect_value(t, len(part.vertices), 6) == false do return
-	for index, i in part.indices do testing.expect_value(t, int(index), i)
+	for index, i in indices do testing.expect_value(t, int(index), i)
 	for v in 0 ..< 3 do testing.expect_value(t, part.vertices[v].normal, [3]f32{0, 0, 1})
 	// (1,1,0) - (0,0,0) crossed with (0,1,1) - (0,0,0) is (1,-1,1), unit length 1/sqrt(3) each
 	third := f32(1) / f32(math.sqrt(f32(3)))

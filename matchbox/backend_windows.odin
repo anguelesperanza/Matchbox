@@ -119,6 +119,7 @@ BACKEND_DEFAULTS :: Backend_State {
 	gpu_settings = {
 		frame_format = .RGBA8_SRGB,
 		depth_format = .D32_SFLOAT,
+		depth_stencil_format = .D32_SFLOAT_S8_UINT, // the same 32-bit depth, so nothing drawn moves against the shadow map's
 		swapchain_texture_count = MAX_GPU_FRAMES + 1, // one being shown, one waiting, one being drawn
 		vulkan_binding_offsets = {sRegister = 100, tRegister = 200, bRegister = 300, uRegister = 400},
 		upload_chunk_size = 256 * 1024, // a frame's constants in a small scene fit several times over

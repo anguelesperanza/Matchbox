@@ -52,6 +52,7 @@ Matchbox_Info :: struct {
 	fade_mesh:Mesh, // clear at one side, solid at the other: render_gradient_rectangle's second colour
 	line_mesh:Mesh, // the PC's 3D lines (lines_windows.odin); the handhelds batch quads instead (mbi.line_batch), so theirs stays empty
 
+	draw_state:Draw_State, // set_blend_mode, set_depth_mode and set_stencil: what everything queued next is drawn with (render.odin)
 	shader_state:Shader_State, // set_shader: the game shader everything queued next is drawn with (shader.odin)
 	lighting:Lighting_State, // set_lights and set_lighting; off and empty until a game calls them (light.odin)
 	model_settings:Model_Settings,

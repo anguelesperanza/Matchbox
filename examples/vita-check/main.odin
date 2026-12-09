@@ -122,11 +122,11 @@ main :: proc() {
 	triangle_yellow := [4]f32{1, 1, 0, 1}
 	counter_clockwise := mb.create_mesh(
 		{{position = {-60, -50, 0}, color = triangle_yellow}, {position = {60, -50, 0}, color = triangle_yellow}, {position = {0, 60, 0}, color = triangle_yellow}},
-		{0, 1, 2},
+		[]u16{0, 1, 2},
 	)
 	clockwise := mb.create_mesh(
 		{{position = {-60, -50, 0}, color = triangle_yellow}, {position = {0, 60, 0}, color = triangle_yellow}, {position = {60, -50, 0}, color = triangle_yellow}},
-		{0, 1, 2},
+		[]u16{0, 1, 2},
 	)
 	textured_cube := make_cube(colored = false)
 	quad_vertices, quad_indices := mb.create_quad_geometry()

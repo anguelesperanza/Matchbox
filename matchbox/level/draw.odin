@@ -8,6 +8,7 @@ package level
 	from its entities' world matrices, so call `update_level` first.
 */
 
+import "core:log"
 import "core:math/linalg"
 
 import mb ".."
@@ -193,4 +194,34 @@ render_level :: proc(level: ^Level) {
 	// What a game draws after the level is not the level's to decide
 	mb.set_shadow_casting(false)
 	mb.set_shadow_group(0)
+}
+
+/*
+	The level's ambient volumes, for mb.set_ambient_volumes: each entity with an ambient volume component, boxed by its BOX
+	shape. The box is the shape's upright bounds (calculate_shape_bounds), so a rotated box lights the larger upright box
+	around it, since Matchbox's volumes are axis aligned. An ambient volume with no BOX shape is skipped with a warning; past
+	MAX_AMBIENT_VOLUMES the first ones in entity order are kept and one warning is logged. Needs `update_level` first
+
+		volumes := level.get_level_ambient_volumes(&house, context.temp_allocator)
+		mb.set_ambient_volumes(volumes[:])
+*/
+get_level_ambient_volumes :: proc(level: ^Level, allocator := context.allocator) -> [dynamic]mb.Ambient_Volume {
+	volumes := make([dynamic]mb.Ambient_Volume, allocator)
+	warned := false
+	for entity, index in level.entities {
+		component := entity.ambient_volume.? or_continue
+		shape, has_shape := entity.shape.?
+		if !has_shape || shape.kind != .BOX {
+			log.warnf("level: %q has an ambient volume but no box shape, so it lights nothing", entity.name)
+			continue
+		}
+		if len(volumes) == mb.MAX_AMBIENT_VOLUMES {
+			if !warned do log.warnf("level: more than %d ambient volumes; %q and those after it are left out", mb.MAX_AMBIENT_VOLUMES, entity.name)
+			warned = true
+			continue
+		}
+		low, high := calculate_shape_bounds(level, {index = index, id = entity.id}) or_continue
+		append(&volumes, mb.Ambient_Volume{minimum = low, maximum = high, color = component.color})
+	}
+	return volumes
 }

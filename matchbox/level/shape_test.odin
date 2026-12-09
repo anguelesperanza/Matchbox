@@ -12,7 +12,10 @@ package level
 */
 
 import "core:math"
+import "core:strings"
 import "core:testing"
+
+import mb ".."
 
 @(private = "file")
 level_with :: proc(entities: ..Entity) -> Level {
@@ -218,4 +221,58 @@ test_a_shape_with_no_size_gets_the_defaults :: proc(t: ^testing.T) {
 	ball := level.entities[1].shape.? or_else Shape_Component{}
 	testing.expect_value(t, ball.size.x, SHAPE_DEFAULTS.size)
 	testing.expect_value(t, get_shape_color(ball), SHAPE_DEFAULTS.color)
+}
+
+// An ambient volume as the editor makes one: a box shape and a colour, `half` the box's half size
+@(private = "file")
+add_ambient_volume :: proc(level: ^Level, id: u64, at, half: [3]f32, color: [4]f32, shape := Shape_Kind.BOX) {
+	append(&level.entities, Entity{
+		id             = id,
+		name           = strings.clone("fill", level_allocator(level)),
+		transform      = {position = at, rotation = {0, 0, 0, 1}, scale = {1, 1, 1}},
+		shape          = Shape_Component{kind = shape, size = half},
+		ambient_volume = Ambient_Volume_Component{color = color},
+	})
+}
+
+@(test)
+test_ambient_volumes_are_their_boxes_bounds :: proc(t: ^testing.T) {
+	level := create_level()
+	defer destroy_level(&level)
+	add_ambient_volume(&level, 1, {2, 1, 0}, {3, 1, 2}, {0.2, 0.1, 0.05, 1})
+	add_ambient_volume(&level, 2, {0, 0, 0}, {1, 1, 1}, {1, 1, 1, 1}, .SPHERE) // no box: skipped
+	append(&level.entities, Entity{id = 3, name = strings.clone("plain", level_allocator(&level)), transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}}})
+	update_level(&level)
+
+	volumes := get_level_ambient_volumes(&level, context.temp_allocator)
+	if !testing.expect_value(t, len(volumes), 1) do return
+	testing.expect_value(t, volumes[0], mb.Ambient_Volume{minimum = {-1, 0, -2}, maximum = {5, 2, 2}, color = {0.2, 0.1, 0.05, 1}})
+}
+
+@(test)
+test_ambient_volumes_past_the_limit_are_left_out :: proc(t: ^testing.T) {
+	level := create_level()
+	defer destroy_level(&level)
+	for index in 0 ..< mb.MAX_AMBIENT_VOLUMES + 3 {
+		add_ambient_volume(&level, u64(index + 1), {f32(index), 0, 0}, {0.5, 0.5, 0.5}, {1, 1, 1, 1})
+	}
+	update_level(&level)
+	volumes := get_level_ambient_volumes(&level, context.temp_allocator)
+	if !testing.expect_value(t, len(volumes), mb.MAX_AMBIENT_VOLUMES) do return
+	testing.expect_value(t, volumes[mb.MAX_AMBIENT_VOLUMES - 1].minimum.x, f32(mb.MAX_AMBIENT_VOLUMES - 1) - 0.5) // the first ones, in order
+}
+
+@(test)
+test_a_level_from_before_ambient_volumes_has_none :: proc(t: ^testing.T) {
+	TEXT :: `{ "version": 1, "entities": [
+		{ "id": 1, "name": "box", "transform": { "position": [0,0,0], "rotation": [0,0,0,1], "scale": [1,1,1] },
+		  "shape": { "kind": "BOX", "size": [1,1,1], "color": [1,1,1,1] } } ] }`
+	level, problems, err := unmarshal_level(transmute([]byte)string(TEXT))
+	defer destroy_level(&level)
+	defer destroy_problems(problems)
+	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
+	update_level(&level)
+	_, has_volume := level.entities[0].ambient_volume.?
+	testing.expect(t, !has_volume, "an old box became an ambient volume")
+	testing.expect_value(t, len(get_level_ambient_volumes(&level, context.temp_allocator)), 0)
 }

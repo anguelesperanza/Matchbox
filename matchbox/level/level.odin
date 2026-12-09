@@ -177,6 +177,10 @@ Entity :: struct {
 	// collider is collided with, so an entity may carry either or both.
 	collider: Maybe(Collider_Component),
 
+	// Fill light inside the entity's BOX shape (get_level_ambient_volumes). The box is the shape component's, so the
+	// editor's shape tools size it; an ambient volume on an entity with no box is skipped
+	ambient_volume: Maybe(Ambient_Volume_Component),
+
 	// Resolved once a frame and never saved -- nor could it be, since
 	// json.marshal rejects every matrix type outright.
 	world: matrix[4, 4]f32 `json:"-"`,
@@ -194,6 +198,15 @@ Level_Transform :: struct {
 	position: [3]f32,
 	rotation: [4]f32,
 	scale:    [3]f32,
+}
+
+/*
+	The colour added to the scene's ambient inside an entity's box (mb.Ambient_Volume). Sharing the sRGB convention of every
+	colour in the file: Matchbox decodes it to linear on upload. No intensity, because a multiplier applied before that
+	decode would scale the sRGB number and not the light; brighter is a brighter colour
+*/
+Ambient_Volume_Component :: struct {
+	color: [4]f32,
 }
 
 Model_Component :: struct {
@@ -233,6 +246,7 @@ Light_Kind :: enum {
 	A level's whole `lighting` block, every key the format has ever had. Matchbox reads only part of it: whether lighting runs,
 	the ambient (flat or a hemisphere), fog, exposure, tonemap, the shadow map's size, reach and bias, ambient occlusion (from
 	`ssao`), dither, volumetric fog and the lighting mode (`get_level_lighting`), and `post`'s bloom and grade (`get_level_post_settings`).
+	Ambient volumes are entities, not part of this block (`get_level_ambient_volumes`).
 	`pipeline`, `cluster` and the rest of `ssao`
 	belong to the renderer on `main`, which this branch does not have; they are **carried, not used**, so that opening a level and saving it again does not take them out of the file. A subset
 	was tried first and lost them: json.unmarshal skips keys it has no field for, so a re-save wrote the file without them.

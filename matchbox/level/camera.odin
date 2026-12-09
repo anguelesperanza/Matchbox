@@ -29,6 +29,7 @@ package level
 	frustum, and a game does what it likes with the camera.
 */
 
+import "core:math"
 import "core:math/linalg"
 
 import mb ".."
@@ -46,6 +47,25 @@ Camera_Component :: struct {
 	fov:  f32, // vertical, in degrees
 	near: f32,
 	far:  f32,
+
+	// A fixed shot, or a drift camera that slides after the character (mb.Drift_Camera). FIXED is the zero, so a level from
+	// before stays fixed
+	kind: Level_Camera_Kind,
+
+	// mb.Drift_Camera's own fields, read only for a DRIFT camera (get_entity_drift_camera). A zero is create_drift_camera's
+	// default, except swing_speed's, which is already Matchbox's "never swing". A negative dead_zone or follow_speed is how to
+	// ask for Matchbox's own zero: no slack, or a camera that does not follow
+	distance:     f32,
+	dead_zone:    f32,
+	follow_speed: f32,
+	swing_speed:  f32, // radians per second
+	focus_offset: [3]f32, // all three zero is the default; a camera looking at the feet needs a tiny height
+}
+
+// Its own enum, not Matchbox's, for the reason `Tonemap` gives
+Level_Camera_Kind :: enum {
+	FIXED,
+	DRIFT,
 }
 
 // What Matchbox fills in for a field left at zero, repeated here so the editor
@@ -168,6 +188,10 @@ get_entity_camera_shot :: proc(
 	entity := get_entity(level, lens)
 	if entity == nil do return {}, false
 
+	// A drift camera has no fixed placement to cut to, so a game walking a `cameras` group skips it here and asks
+	// get_entity_drift_camera instead
+	if component := entity.camera.? or_else {}; component.kind != .FIXED do return {}, false
+
 	camera := get_entity_camera(entity^) or_return
 	zone   := find_child_zone(level, handle, lens) or_return
 
@@ -186,6 +210,75 @@ get_entity_camera_shot :: proc(
 		zone_min = low,
 		zone_max = high,
 	}, true
+}
+
+/*
+	The drift camera a camera entity makes: aimed by the entity's rotation (its -Z gives the yaw and the pitch), lens and drift
+	settings from its component with zeros filled in. False unless the camera is DRIFT.
+
+	`handle` is the camera entity, or a `cameras` group holding it the way get_entity_camera_shot takes one, so one walk over a
+	group's children reads both kinds. The zone is in the same place as a fixed shot's and is read with calculate_camera_zone.
+
+	**Seated where the entity stands.** With no `position`, the anchor is put where the camera, seated, stands exactly on the
+	entity, so the first frame is the shot the level placed. Projecting the entity to the ground was the other choice, and it
+	moves the camera `distance` from where it was put, which the editor would then show wrongly. A game snaps it onto the
+	character on entry (`mb.snap_drift_camera`), or passes the character's feet here
+
+		rig, ok := level.get_entity_drift_camera(&yard, handle, player_feet)
+
+	Needs `update_level` to have run, like everything that reads a world placement
+*/
+get_entity_drift_camera :: proc(level: ^Level, handle: Entity_Handle, position: Maybe([3]f32) = nil) -> (rig: mb.Drift_Camera, ok: bool) {
+	group := get_entity(level, handle)
+	if group == nil do return {}, false
+	lens := handle
+	if !is_camera_entity(group^) do lens = find_child_camera(level, handle) or_return
+	entity := get_entity(level, lens)
+	if entity == nil do return {}, false
+
+	component := calculate_camera_settings(entity.camera.? or_return)
+	if component.kind != .DRIFT do return {}, false
+
+	world   := calculate_transform_from_matrix(entity.world)
+	forward := linalg.normalize(linalg.quaternion128_mul_vector3(world.rotation, [3]f32{0, 0, -1}))
+	yaw     := mb.calculate_yaw_from_direction(forward)
+	pitch   := math.asin(clamp(forward.y, -1, 1))
+
+	// The anchor that seats the camera on the entity: the camera stands `distance` back along the look from the focus
+	anchor := world.position + mb.calculate_direction_from_angles(yaw, pitch) * component.distance - component.focus_offset
+
+	return mb.create_drift_camera(
+		position     = position.? or_else anchor,
+		yaw          = yaw,
+		pitch        = pitch,
+		distance     = component.distance,
+		dead_zone    = component.dead_zone,
+		follow_speed = component.follow_speed,
+		swing_speed  = component.swing_speed,
+		focus_offset = component.focus_offset,
+		fov_y        = component.fov,
+		near         = component.near,
+		far          = component.far,
+	), true
+}
+
+// The same, for the camera or group with this name (find_entity_path)
+get_level_drift_camera :: proc(level: ^Level, name: string, position: Maybe([3]f32) = nil) -> (rig: mb.Drift_Camera, ok: bool) {
+	return get_entity_drift_camera(level, find_entity_path(level, name) or_else Entity_Handle{}, position)
+}
+
+/*
+	The world box a `cameras` group's zone covers, for either kind of camera: the first child shape that is not the camera
+	(as get_entity_camera_shot finds it), as its upright bounds. A game switches to the drift camera while the character is
+	inside, as it switches between fixed shots. False when the group has no camera or no zone. Needs `update_level`
+*/
+calculate_camera_zone :: proc(level: ^Level, handle: Entity_Handle) -> (zone_min, zone_max: [3]f32, ok: bool) {
+	group := get_entity(level, handle)
+	if group == nil do return {}, {}, false
+	lens := handle
+	if !is_camera_entity(group^) do lens = find_child_camera(level, handle) or_return
+	zone := find_child_zone(level, handle, lens) or_return
+	return calculate_shape_bounds(level, zone)
 }
 
 // The first child of `parent` carrying a camera component.
@@ -229,6 +322,16 @@ calculate_camera_settings :: proc(component: Camera_Component) -> Camera_Compone
 	if filled.fov <= 0           do filled.fov = CAMERA_DEFAULTS.fov
 	if filled.near <= 0          do filled.near = CAMERA_DEFAULTS.near
 	if filled.far <= filled.near do filled.far = CAMERA_DEFAULTS.far
+
+	// A drift camera's from create_drift_camera itself, so a changed default there is the one shown here. Only for DRIFT:
+	// a fixed camera shown with a distance it never uses would be a number that means nothing
+	if filled.kind == .DRIFT {
+		drift := mb.create_drift_camera()
+		if filled.distance <= 0          do filled.distance = drift.distance
+		if filled.dead_zone == 0         do filled.dead_zone = drift.dead_zone
+		if filled.follow_speed == 0      do filled.follow_speed = drift.follow_speed
+		if filled.focus_offset == {}     do filled.focus_offset = drift.focus_offset
+	}
 
 	return filled
 }

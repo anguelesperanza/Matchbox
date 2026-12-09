@@ -380,3 +380,101 @@ test_a_camera_component_left_at_zero_reads_back_as_the_angle_it_is_drawn_at :: p
 	// read the shot back -- a game drawing its own frustum, or a test.
 	testing.expect_value(t, shot.fov_y, CAMERA_DEFAULTS.fov)
 }
+
+/*
+	Drift cameras. A level from before the camera kind loads as FIXED with the shot it had; a DRIFT camera is aimed by its
+	entity, seated on it, and skipped as a fixed shot; the new fields round-trip
+*/
+@(test)
+test_a_level_from_before_camera_kinds_keeps_its_fixed_shot :: proc(t: ^testing.T) {
+	TEXT :: `{
+		"version": 1,
+		"entities": [
+			{ "id": 1, "name": "fixed_angle", "transform": { "position": [3,2,1], "rotation": [0,0,0,1], "scale": [1,1,1] } },
+			{ "id": 2, "name": "camera", "parent": 1, "transform": { "position": [0,0,0], "rotation": [0,0,0,1], "scale": [1,1,1] },
+			  "camera": { "fov": 50, "near": 0.1, "far": 400 } },
+			{ "id": 3, "name": "bounds", "parent": 1, "transform": { "position": [0,0,0], "rotation": [0,0,0,1], "scale": [1,1,1] },
+			  "shape": { "kind": "BOX", "size": [8,4,6], "color": [1,1,1,1] } }
+		]
+	}`
+	level, problems, err := unmarshal_level(transmute([]byte)string(TEXT))
+	defer destroy_level(&level)
+	defer destroy_problems(problems)
+	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
+	update_level(&level)
+
+	testing.expect_value(t, level.entities[1].camera.?.kind, Level_Camera_Kind.FIXED)
+	shot, ok := get_level_camera_shot(&level, "fixed_angle")
+	if !testing.expect(t, ok, "the old group made no shot") do return
+	testing.expect_value(t, shot.position, [3]f32{3, 2, 1})
+	testing.expect_value(t, shot.fov_y, 50)
+	testing.expect_value(t, shot.zone_min, [3]f32{-5, -2, -5})
+	testing.expect_value(t, shot.zone_max, [3]f32{11, 6, 7})
+	_, is_drift := get_level_drift_camera(&level, "fixed_angle")
+	testing.expect(t, !is_drift, "a fixed camera made a drift camera")
+}
+
+// A camera turned 90 degrees left and tipped 30 degrees down, in a group with a zone, set to DRIFT
+@(private = "file")
+add_drift_group :: proc(level: ^Level, component: Camera_Component) -> Entity_Handle {
+	turn := linalg.quaternion_angle_axis_f32(math.PI / 2, {0, 1, 0}) * linalg.quaternion_angle_axis_f32(-math.PI / 6, {1, 0, 0})
+	append(&level.entities,
+		Entity{id = 1, name = owned(level, "courtyard"), transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}}},
+		Entity{id = 2, name = owned(level, "camera"), parent = 1, camera = component,
+		       transform = {position = {4, 5, 6}, rotation = {turn.x, turn.y, turn.z, turn.w}, scale = {1, 1, 1}}},
+		Entity{id = 3, name = owned(level, "bounds"), parent = 1, shape = Shape_Component{kind = .BOX, size = {10, 3, 10}},
+		       transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}}},
+	)
+	update_level(level)
+	return {index = len(level.entities) - 3, id = 1}
+}
+
+@(test)
+test_a_drift_camera_is_aimed_and_seated_by_its_entity :: proc(t: ^testing.T) {
+	level := create_level()
+	defer destroy_level(&level)
+	group := add_drift_group(&level, {kind = .DRIFT, fov = 55, distance = 8})
+
+	rig, ok := get_entity_drift_camera(&level, group)
+	if !testing.expect(t, ok, "the DRIFT camera made no rig") do return
+	testing.expectf(t, abs(rig.yaw - math.PI / 2) < 1e-4, "yaw %v, wanted pi / 2", rig.yaw)
+	testing.expectf(t, abs(rig.pitch + math.PI / 6) < 1e-4, "pitch %v, wanted -pi / 6", rig.pitch)
+	lens, _ := get_entity_camera(level.entities[1])
+	expect_direction(t, rig.camera.target - rig.camera.position, lens.target - lens.position, "the rig looks the way the entity does")
+	testing.expectf(t, linalg.length(rig.camera.position - {4, 5, 6}) < 1e-3, "the rig stands at %v, not on its entity", rig.camera.position)
+	testing.expect_value(t, rig.camera.fov_y, 55)
+	testing.expect_value(t, rig.distance, 8)
+	// Left at zero: create_drift_camera's own defaults
+	defaults := mb.create_drift_camera()
+	testing.expect_value(t, rig.dead_zone, defaults.dead_zone)
+	testing.expect_value(t, rig.follow_speed, defaults.follow_speed)
+	testing.expect_value(t, rig.focus_offset, defaults.focus_offset)
+	testing.expect_value(t, rig.swing_speed, 0)
+
+	// Given a position, it watches that instead
+	feet, _ := get_entity_drift_camera(&level, group, [3]f32{1, 0, 1})
+	testing.expect_value(t, feet.anchor, [3]f32{1, 0, 1})
+
+	// Not a fixed shot, but the zone is there for switching to it
+	_, is_shot := get_entity_camera_shot(&level, group)
+	testing.expect(t, !is_shot, "a DRIFT camera was read as a fixed shot")
+	low, high, has_zone := calculate_camera_zone(&level, group)
+	testing.expect(t, has_zone, "the drift camera's zone was not found")
+	testing.expect_value(t, low, [3]f32{-10, -3, -10})
+	testing.expect_value(t, high, [3]f32{10, 3, 10})
+}
+
+@(test)
+test_a_drift_camera_survives_a_save_and_a_load :: proc(t: ^testing.T) {
+	built := create_level()
+	defer destroy_level(&built)
+	component := Camera_Component{kind = .DRIFT, distance = 7, dead_zone = -1, follow_speed = 2, swing_speed = 0.5, focus_offset = {0, 1.2, 0}}
+	add_drift_group(&built, component)
+
+	data, marshal_err := marshal_level(built, allocator = context.temp_allocator)
+	testing.expectf(t, marshal_err == nil, "marshal: %v", marshal_err)
+	read, problems, unmarshal_err := unmarshal_level(data, context.temp_allocator)
+	defer destroy_problems(problems)
+	testing.expectf(t, unmarshal_err == nil, "unmarshal: %v", unmarshal_err)
+	testing.expect_value(t, read.entities[1].camera.? or_else {}, component)
+}

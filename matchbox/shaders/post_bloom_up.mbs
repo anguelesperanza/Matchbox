@@ -1,0 +1,50 @@
+// Bloom's way up (post.odin): the level below, read through a 3 x 3 tent so its blocky texels spread into a smooth glow, times the
+// scatter, drawn ADDITIVE onto the level above, which keeps its own share. So each level adds the wider glow of all those under it.
+// PC only; built by the engine (post_bloom_up.pc.*), not by a game.
+
+@(texture = 0) tex:Texture2D
+
+@(uniform) source: [4]f32 // xy one texel of the level read, in uv; z the scatter
+
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv: [2]f32 `attr:"texcoord"`,
+	color: [4]f32 `attr:"color"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	uv: [2]f32 `out:"texcoord0"`,
+	color: [4]f32 `out:"color"`,
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection:matrix[4,4]f32
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4,4]f32,
+	tint: [4]f32,
+	uv_rectangle: [4]f32,
+	alpha_cutoff: f32,
+}
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+	output.uv = lerp(render.uv_rectangle.xy, render.uv_rectangle.zw, input.uv)
+	return output
+}
+
+fragment_main :: proc(v:Varying) -> [4]f32 {
+	d := source.xy
+	colour := sample(tex, v.uv).xyz * 4.0
+	colour = colour + (sample(tex, v.uv + [2]f32{-d.x, 0.0}).xyz + sample(tex, v.uv + [2]f32{d.x, 0.0}).xyz) * 2.0
+	colour = colour + (sample(tex, v.uv + [2]f32{0.0, -d.y}).xyz + sample(tex, v.uv + [2]f32{0.0, d.y}).xyz) * 2.0
+	colour = colour + sample(tex, v.uv + [2]f32{-d.x, -d.y}).xyz + sample(tex, v.uv + [2]f32{d.x, -d.y}).xyz
+	colour = colour + sample(tex, v.uv + [2]f32{-d.x, d.y}).xyz + sample(tex, v.uv + [2]f32{d.x, d.y}).xyz
+	colour = colour * (source.z / 16.0)
+	return [4]f32{colour.x, colour.y, colour.z, 1.0}
+}

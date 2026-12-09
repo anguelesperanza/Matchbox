@@ -254,6 +254,12 @@ render_target_start :: proc(target:^Render_Target, clear_color:Maybe([4]f32) = [
 render_target_end :: proc()
 render_upscaled_target :: proc(target:Render_Target, fit := Fit_Mode.FIT, tint := [4]f32{1, 1, 1, 1}, shader := Shader{})
 set_internal_resolution :: proc(settings := Internal_Resolution_Settings{})
+// Post-processing (PC; post.odin): `target` to the screen with Post_Settings{bloom:Bloom_Settings{enabled, threshold, knee, intensity,
+// scatter, levels}, grade:Grade_Settings{enabled, lift, gamma, gain:[3]f32, contrast, saturation}, tonemap:Tonemap}; zeros are defaults.
+// Before anything else on the screen. For bloom past white: an RGBA16F scene and Lighting_Settings.tonemap = .POST, which leaves the
+// curve to the post pass. The handhelds draw the target plain and warn once. level.get_level_post_settings reads a level's post block
+render_post_processed_target :: proc(target:Render_Target, settings:Post_Settings, fit := Fit_Mode.FIT, tint := [4]f32{1, 1, 1, 1})
+calculate_post_settings :: proc(settings:Post_Settings) -> Post_Settings
 get_internal_resolution :: proc() -> [2]i32
 
 read_render_target_pixels :: proc(target:Render_Target, allocator := context.allocator) -> []u8

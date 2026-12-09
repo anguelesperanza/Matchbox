@@ -3,6 +3,7 @@ package matchbox
 import "core:fmt"
 import "core:mem"
 import "core:os"
+import "core:slice"
 import "core:strings"
 
 import nri "nri"
@@ -77,13 +78,36 @@ load_shader_checked :: proc(name: string) -> (shader: Shader, ok: bool) {
 		return {}, false
 	}
 
-	// The game's uniforms: one block, as big as the shader says, starting out as zeros
+	create_shader_game_block(data)
+	return Shader{data = data}, true
+}
+
+/*The game's uniforms: one block, as big as the shader says, starting out as zeros*/
+@(private = "file")
+create_shader_game_block :: proc(data: ^Shader_Data) {
 	reflection := &data.plain.reflection if data.has_plain else &data.skinned.reflection
 	if reflection.blocks[.GAME].present && reflection.blocks[.GAME].size > 0 {
 		data.game_shadow = make([]byte, reflection.blocks[.GAME].size)
 		data.game_dirty = true
 	}
-	return Shader{data = data}, true
+}
+
+/*
+	A shader the engine carries itself (the post pass's), made as load_shader makes a game's, so set_shader_value and set_shader_texture
+	reach it. The reflection and bytecode are copied: a shader frees its own, and these are #load'ed
+*/
+@(private)
+create_built_in_shader :: proc(name: string, reflection: string, bytecode: []u8) -> Shader {
+	data := new(Shader_Data)
+	data.name = strings.clone(name)
+	data.reflection_texts[0] = strings.clone(reflection)
+	file := slice.clone(bytecode)
+	message := create_gpu_program(&data.plain, data.reflection_texts[0], file, lit = true, skinned = false)
+	ensure(message == "", message)
+	data.plain.gpu.file = file
+	data.has_plain = true
+	create_shader_game_block(data)
+	return Shader{data = data}
 }
 
 /*Reads one bytecode and `.pc.refl` pair and makes its program in `data`*/

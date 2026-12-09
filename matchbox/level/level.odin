@@ -232,7 +232,8 @@ Light_Kind :: enum {
 /*
 	A level's whole `lighting` block, every key the format has ever had. Matchbox reads only part of it: whether lighting runs,
 	the ambient (flat or a hemisphere), fog, exposure, tonemap, the shadow map's size, reach and bias, ambient occlusion (from
-	`ssao`), dither, volumetric fog and the lighting mode (`get_level_lighting`). `pipeline`, `cluster`, `post` and the rest of `ssao`
+	`ssao`), dither, volumetric fog and the lighting mode (`get_level_lighting`), and `post`'s bloom and grade (`get_level_post_settings`).
+	`pipeline`, `cluster` and the rest of `ssao`
 	belong to the renderer on `main`, which this branch does not have; they are **carried, not used**, so that opening a level and saving it again does not take them out of the file. A subset
 	was tried first and lost them: json.unmarshal skips keys it has no field for, so a re-save wrote the file without them.
 	A key left out reads as its zero, which means "as before" (flat ambient, no fog, no tonemap); `create_level` fills the
@@ -297,6 +298,7 @@ Level_Cluster :: struct {
 	cutoff: f32,
 }
 
+// mb.Bloom_Settings and mb.Grade_Settings, field for field (get_level_post_settings): 0 is Matchbox's default for each
 Level_Post :: struct {
 	bloom: struct {
 		enabled:   bool,

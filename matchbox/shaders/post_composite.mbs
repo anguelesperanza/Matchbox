@@ -1,0 +1,114 @@
+// The post pass's last draw (post.odin, render_post_processed_target): the scene, plus its bloom, through a tonemap, then graded, onto
+// the screen. The scene is the draw's own texture, sampled with the target's own filter; the bloom, half its size or less, is read by
+// hand as four texel centres blended, so it is smooth even when the scene's filter is POINT. PC only; built by the engine.
+//
+// The tonemap's curves are the lit shaders' (mbsc's LIGHT_TONEMAP_FUNCTIONS), written out here: a scene drawn with Tonemap.POST left
+// them for this pass. The grade works in display space (a 2.2 power), as lift, gamma and gain are judged by eye; saturation in linear.
+
+@(texture = 0) tex:Texture2D
+@(texture = 1) bloom:Texture2D
+
+@(uniform) bloom_values: [4]f32 // x the bloom's intensity, 0 for none; yz one texel of the bloom, in uv; w the tonemap, as Tonemap's value
+@(uniform) lift: [4]f32 // rgb; w 1 when the grade is on
+@(uniform) gamma: [4]f32
+@(uniform) gain: [4]f32
+@(uniform) look: [4]f32 // x contrast, y saturation
+
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv: [2]f32 `attr:"texcoord"`,
+	color: [4]f32 `attr:"color"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	uv: [2]f32 `out:"texcoord0"`,
+	color: [4]f32 `out:"color"`,
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection:matrix[4,4]f32
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4,4]f32,
+	tint: [4]f32,
+	uv_rectangle: [4]f32,
+	alpha_cutoff: f32,
+}
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+	output.uv = lerp(render.uv_rectangle.xy, render.uv_rectangle.zw, input.uv)
+	return output
+}
+
+agx_contrast :: proc(x: [3]f32) -> [3]f32 {
+	x2 := x * x
+	x4 := x2 * x2
+	return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232
+}
+
+agx :: proc(c: [3]f32) -> [3]f32 {
+	v := [3]f32{
+		dot(c, [3]f32{0.842479062253094, 0.0784335999999992, 0.0792237451477643}),
+		dot(c, [3]f32{0.0423282422610123, 0.878468636469772, 0.0791661274605434}),
+		dot(c, [3]f32{0.0423756549057051, 0.0784336, 0.879142973793104}),
+	}
+	v = clamp(log2(max(v, [3]f32{1e-10, 1e-10, 1e-10})), [3]f32{-12.47393, -12.47393, -12.47393}, [3]f32{4.026069, 4.026069, 4.026069})
+	v = (v + 12.47393) / (4.026069 + 12.47393)
+	v = agx_contrast(v)
+	o := [3]f32{
+		dot(v, [3]f32{1.19687900512017, -0.0980208811401368, -0.0990297440797205}),
+		dot(v, [3]f32{-0.0528968517574562, 1.15190312990417, -0.0989611768448433}),
+		dot(v, [3]f32{-0.0529716355144438, -0.0980434501171241, 1.15107367264116}),
+	}
+	return pow(max(o, [3]f32{0.0, 0.0, 0.0}), [3]f32{2.2, 2.2, 2.2})
+}
+
+tonemap :: proc(c: [3]f32, kind: f32) -> [3]f32 {
+	mapped := saturate(c)
+	if kind > 2.5 {
+		mapped = saturate(agx(c))
+	} else if kind > 1.5 {
+		mapped = saturate((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14))
+	} else if kind > 0.5 {
+		mapped = c / (1.0 + c)
+	}
+	return mapped
+}
+
+// The bloom at uv, the four texel centres around it blended by hand, as a LINEAR filter would whatever the draw's filter is
+read_bloom :: proc(uv: [2]f32) -> [3]f32 {
+	size := [2]f32{1.0, 1.0} / bloom_values.yz
+	p := uv * size - 0.5
+	first := floor(p)
+	w := p - first
+	a := (first + 0.5) * bloom_values.yz
+	b := a + bloom_values.yz
+	top := lerp(sample(bloom, a).xyz, sample(bloom, [2]f32{b.x, a.y}).xyz, w.x)
+	bottom := lerp(sample(bloom, [2]f32{a.x, b.y}).xyz, sample(bloom, b).xyz, w.x)
+	return lerp(top, bottom, w.y)
+}
+
+fragment_main :: proc(v:Varying) -> [4]f32 {
+	scene := sample(tex, v.uv)
+	colour := scene.xyz
+	if bloom_values.x > 0.0 {
+		colour = colour + read_bloom(v.uv) * bloom_values.x
+	}
+	colour = tonemap(max(colour, [3]f32{0.0, 0.0, 0.0}), bloom_values.w)
+	if lift.w > 0.5 {
+		shown := pow(colour, [3]f32{0.4545454545, 0.4545454545, 0.4545454545})
+		shown = gain.xyz * (shown + lift.xyz * (1.0 - shown))
+		shown = pow(max(shown, [3]f32{0.0, 0.0, 0.0}), [3]f32{1.0, 1.0, 1.0} / gamma.xyz)
+		shown = (shown - 0.5) * look.x + 0.5
+		colour = pow(saturate(shown), [3]f32{2.2, 2.2, 2.2})
+		luma := dot(colour, [3]f32{0.2126, 0.7152, 0.0722})
+		colour = saturate(lerp([3]f32{luma, luma, luma}, colour, look.y))
+	}
+	return [4]f32{colour.x, colour.y, colour.z, scene.w} * v.color
+}

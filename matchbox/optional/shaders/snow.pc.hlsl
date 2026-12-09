@@ -134,7 +134,8 @@ float4 mbs_light_finish(float4 color, float3 view) {
         rgb = rgb * transmittance + scattered;
     }
     rgb *= lights_fog_range.z;
-    rgb = mbs_tonemap(rgb, lights_fog_range.w);
+    // Tonemap.POST, 4, leaves the curve to the post pass and the sums unclamped (mbs_light_limit already let them past 1)
+    rgb = lights_fog_range.w > 3.5 ? max(rgb, 0.0) : mbs_tonemap(rgb, lights_fog_range.w);
     float fog = saturate((length(view) - lights_fog_range.x) * lights_fog_range.y) * lights_fog_color.w;
     rgb = lerp(rgb, lights_fog_color.rgb, fog);
     if (lights_dither_params.x > 0.5) {

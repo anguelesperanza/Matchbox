@@ -132,6 +132,7 @@ cleanup :: proc() {
 
 	// Every GPU object goes before the device: D3D12 and Vulkan report what the process left
 	if mbi.render_target_state.internal_target.width > 0 do destroy_render_target(&mbi.render_target_state.internal_target)
+	destroy_post_state()
 	destroy_shadow_map()
 	destroy_ambient_occlusion_map(programs = true)
 	destroy_skybox_state()

@@ -1,0 +1,59 @@
+// Bloom's way down (post.odin, render_post_processed_target): each pixel of a half-size level is the average of the four texels of the
+// level above it, sampled at their centres so a POINT-filtered scene averages exactly as a LINEAR one does. The first pass also keeps
+// only what is brighter than the threshold, with a soft knee so bright things do not switch on at an edge. PC only; built by the
+// engine (post_bloom_down.pc.*), not by a game.
+
+@(texture = 0) tex:Texture2D
+
+@(uniform) source: [4]f32 // xy one texel of the level read, in uv; z the threshold; w the knee
+@(uniform) prefilter: f32 // 1 on the first pass, which thresholds; 0 after
+
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv: [2]f32 `attr:"texcoord"`,
+	color: [4]f32 `attr:"color"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	uv: [2]f32 `out:"texcoord0"`,
+	color: [4]f32 `out:"color"`,
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection:matrix[4,4]f32
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4,4]f32,
+	tint: [4]f32,
+	uv_rectangle: [4]f32,
+	alpha_cutoff: f32,
+}
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+	output.uv = lerp(render.uv_rectangle.xy, render.uv_rectangle.zw, input.uv)
+	return output
+}
+
+fragment_main :: proc(v:Varying) -> [4]f32 {
+	half := source.xy * 0.5
+	colour := sample(tex, v.uv + [2]f32{-half.x, -half.y}).xyz
+	colour = colour + sample(tex, v.uv + [2]f32{half.x, -half.y}).xyz
+	colour = colour + sample(tex, v.uv + [2]f32{-half.x, half.y}).xyz
+	colour = colour + sample(tex, v.uv + [2]f32{half.x, half.y}).xyz
+	colour = colour * 0.25
+	if prefilter > 0.5 {
+		// The soft threshold: brightness under threshold - knee gives nothing, over threshold + knee all of its excess, a curve between
+		brightness := max(max(colour.x, colour.y), colour.z)
+		knee := max(source.w, 1e-5)
+		soft := clamp(brightness - source.z + knee, 0.0, 2.0 * knee)
+		soft = soft * soft / (4.0 * knee)
+		colour = colour * (max(soft, brightness - source.z) / max(brightness, 1e-5))
+	}
+	return [4]f32{colour.x, colour.y, colour.z, 1.0}
+}

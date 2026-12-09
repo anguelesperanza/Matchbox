@@ -94,6 +94,42 @@ get_level_lighting :: proc(level: ^Level) -> mb.Lighting_Settings {
 	}
 }
 
+/*
+	The level's bloom and grade as Matchbox takes them, for `mb.render_post_processed_target`, with the level's tonemap as the post pass's.
+	The tonemap then belongs to the post pass, so set the lighting's to `.POST` when drawing through it, and the scene into an RGBA16F
+	target, or the light above white the bloom is for is clamped before it gets there:
+
+		lighting := get_level_lighting(&level)
+		lighting.tonemap = .POST
+		mb.set_lighting(lighting)
+		...
+		mb.render_post_processed_target(scene, get_level_post_settings(&level))
+*/
+get_level_post_settings :: proc(level: ^Level) -> mb.Post_Settings {
+	file := level.settings.lighting
+	bloom := file.post.bloom
+	grade := file.post.grade
+	return mb.Post_Settings {
+		bloom = {
+			enabled = bloom.enabled,
+			threshold = bloom.threshold,
+			knee = bloom.knee,
+			intensity = bloom.intensity,
+			scatter = bloom.scatter,
+			levels = bloom.levels,
+		},
+		grade = {
+			enabled = grade.enabled,
+			lift = grade.lift,
+			gamma = grade.gamma,
+			gain = grade.gain,
+			contrast = grade.contrast,
+			saturation = grade.saturation,
+		},
+		tonemap = get_matchbox_tonemap(file.tonemap),
+	}
+}
+
 // By name, not by position, so reordering either enum cannot change what a saved level looks like
 @(private)
 get_matchbox_tonemap :: proc(tonemap: Tonemap) -> mb.Tonemap {

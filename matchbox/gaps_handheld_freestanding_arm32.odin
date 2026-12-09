@@ -24,6 +24,7 @@ Target_Gap :: enum {
 	NORMAL_MAP,  // PC only for now: lit by the mesh's own normals; the 3DS's light unit reads the interpolated normal, and the Vita waits on a cost measurement
 	LIGHT_RANGE, // PC only for now: the fixed curve; the 3DS's one DA table serves every light, and the Vita waits on the rendering API settling
 	VOLUMETRIC,  // PC only for now: a march through the shadow atlas per lit pixel, which neither handheld has the shadows or the time for
+	POST_PROCESSING, // PC only for now: bloom's extra full-screen passes have not been measured against either handheld's frame
 }
 
 /*Once a run rather than once a call, so a game that asks every frame leaves one line rather than a log full of them*/

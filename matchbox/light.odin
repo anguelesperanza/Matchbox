@@ -144,6 +144,12 @@ Tonemap :: enum {
 	REINHARD,
 	ACES,
 	AGX,
+	/*
+		PC only: no curve and no clamp, so a lit pixel brighter than white stays brighter, for render_post_processed_target to bloom and
+		then bring down with its own Post_Settings.tonemap. Draw into an RGBA16F target with it: an RGBA8 one clamps at 1 anyway. The
+		handhelds draw it as NONE
+	*/
+	POST,
 }
 
 /*
@@ -831,7 +837,7 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			settings.fog.start,
 			1 / max(settings.fog.end - settings.fog.start, 1e-6),
 			calculate_finish_exposure(exposure),
-			f32(int(settings.tonemap)),
+			f32(int(settings.tonemap if ODIN_OS == .Windows || settings.tonemap != .POST else Tonemap.NONE)), // the Vita's curves have no POST
 		}
 	}
 	when ODIN_OS == .Windows {

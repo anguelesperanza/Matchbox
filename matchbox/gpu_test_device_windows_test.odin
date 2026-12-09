@@ -28,6 +28,7 @@ start_test_gpu :: proc(size := [2]u32{64, 64}, api := nri.GraphicsAPIEnum.D3D12,
 stop_test_gpu :: proc() {
 	if mbi.gpu.device == nil do return
 	end_gpu_windowless_frame()
+	destroy_post_state()
 	destroy_shadow_map()
 	destroy_ambient_occlusion_map(programs = true)
 	destroy_skybox_state()

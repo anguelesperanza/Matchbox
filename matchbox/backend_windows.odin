@@ -58,6 +58,7 @@ Backend_State :: struct {
 	mouse_held:[Mouse]bool,
 	mouse_capture:Mouse_Capture,
 	input_script:Input_Script, // play_input_script's (input_script_windows.odin)
+	post_state:Post_State, // render_post_processed_target's bloom levels and shaders (post_windows.odin)
 
 	// GameInput
 	input:^gi.IGameInput,

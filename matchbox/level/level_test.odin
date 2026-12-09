@@ -400,6 +400,8 @@ the_level_carries_ambient_occlusion_dither_mode_and_volumetric :: proc(t: ^testi
 	level.settings.lighting.ssao = {enabled = true, radius = 0.7, intensity = 0.8, samples = 16}
 	level.settings.lighting.dither = true
 	level.settings.lighting.mode = .PER_VERTEX
+	level.settings.lighting.post.bloom = {enabled = true, threshold = 1.5, knee = 0.25, intensity = 0.5, scatter = 0.6, levels = 4}
+	level.settings.lighting.post.grade = {enabled = true, lift = {0, 0, 0.05}, gamma = {1, 1, 1}, gain = {1, 0.9, 0.9}, contrast = 1.1, saturation = 0.5}
 	level.settings.lighting.volumetric = {enabled = true, density = 0.1, anisotropy = 0.3, steps = 24, max_distance = 20, intensity = 1.5}
 
 	data, err := marshal_level(level)
@@ -415,6 +417,9 @@ the_level_carries_ambient_occlusion_dither_mode_and_volumetric :: proc(t: ^testi
 	testing.expect_value(t, settings.ambient_occlusion, mb.Ambient_Occlusion_Settings{enabled = true, radius = 0.7, strength = 0.8})
 	testing.expect(t, settings.dither, "dither did not reach Matchbox")
 	testing.expect_value(t, settings.mode, mb.Lighting_Mode.PER_VERTEX)
+	post := get_level_post_settings(&again)
+	testing.expect_value(t, post.bloom, mb.Bloom_Settings{enabled = true, threshold = 1.5, knee = 0.25, intensity = 0.5, scatter = 0.6, levels = 4})
+	testing.expect_value(t, post.grade, mb.Grade_Settings{enabled = true, lift = {0, 0, 0.05}, gamma = {1, 1, 1}, gain = {1, 0.9, 0.9}, contrast = 1.1, saturation = 0.5})
 	testing.expect_value(t, settings.volumetric, mb.Volumetric_Settings{enabled = true, density = 0.1, anisotropy = 0.3, steps = 24, max_distance = 20, intensity = 1.5})
 
 	// A level from before has none of the keys: no occlusion, no dither, per pixel

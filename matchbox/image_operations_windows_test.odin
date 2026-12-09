@@ -8,7 +8,9 @@ package matchbox
 	three quarters 225
 */
 
+import "base:runtime"
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:sync"
 import "core:testing"
@@ -153,6 +155,40 @@ bilinear_resizing_blends_in_linear_light_weighted_by_alpha :: proc(t:^testing.T)
 	testing.expect_value(t, get_image_pixel(faded, {3, 0}), [4]u8{})
 }
 
+// Every image made through an allocator of its own is freed back to it by destroy alone: nothing left, nothing freed twice
+// or to the wrong place. The test's own context.allocator is tracked too, so a free sent there would show as a bad free
+@(test)
+images_are_freed_through_the_allocator_they_were_made_with :: proc(t:^testing.T) {
+	tracking:mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracking, runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracking)
+	allocator := mem.tracking_allocator(&tracking)
+
+	pixels := [?][4]u8{{1, 2, 3, 4}, {5, 6, 7, 8}}
+	images := [?]Image{
+		create_image(3, 2, allocator = allocator),
+		create_image_from_pixels(pixels[:], 2, 1, allocator),
+		{},
+		{},
+		{},
+		{},
+	}
+	images[2] = crop_image(images[0], {1, 0}, {2, 2}, allocator)
+	images[3] = resize_image(images[0], 6, 4, allocator = allocator)
+	images[4] = flip_image(images[0], .VERTICAL, allocator)
+	images[5] = rotate_image(images[0], 1, allocator)
+	testing.expect_value(t, len(tracking.allocation_map), 6)
+	for &image in images {
+		testing.expect(t, image.allocator.data == allocator.data, "an image did not record its allocator")
+		destroy(&image)
+	}
+	testing.expect_value(t, len(tracking.allocation_map), 0)
+	testing.expect_value(t, len(tracking.bad_free_array), 0)
+
+	empty:Image
+	destroy_image(&empty) // a zero image has nothing to free and no allocator to free it to
+}
+
 @(test)
 an_image_written_as_a_png_loads_back_the_same_from_the_images_folder :: proc(t:^testing.T) {
 	defer free_all(context.temp_allocator)
@@ -176,8 +212,16 @@ an_image_written_as_a_png_loads_back_the_same_from_the_images_folder :: proc(t:^
 	source.pixels[7].a = 40 // see-through survives too
 	testing.expect(t, write_image_png(source, fmt.tprintf("%sshared/images/numbered.png", root)), "the PNG was not written")
 
-	loaded, ok := load_image_checked("numbered.png")
-	defer destroy_image(&loaded)
+	// Loaded through an allocator of its own, which destroy gives the pixels back to
+	tracking:mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracking, runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracking)
+	loaded, ok := load_image_checked("numbered.png", mem.tracking_allocator(&tracking))
+	defer {
+		destroy_image(&loaded)
+		testing.expect_value(t, len(tracking.allocation_map), 0)
+		testing.expect_value(t, len(tracking.bad_free_array), 0)
+	}
 	testing.expect(t, ok, "the PNG did not load")
 	testing.expect_value(t, loaded.width, 5)
 	testing.expect_value(t, loaded.height, 3)

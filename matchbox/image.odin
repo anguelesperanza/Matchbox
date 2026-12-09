@@ -28,6 +28,7 @@ package matchbox
 		texture := mb.create_texture_from_image(tile, .POINT)
 */
 
+import "base:runtime"
 import "core:math"
 import "core:math/linalg"
 
@@ -36,19 +37,23 @@ Image :: struct {
 	width:i32,
 	height:i32,
 	pixels:[][4]u8,
+	// Where `pixels` came from, so destroy_image gives them back there: a slice does not carry its allocator, and freeing
+	// a temp-allocator image through context.allocator is a bad free a tracking allocator reports. Set by whatever made it
+	allocator:runtime.Allocator,
 }
 
 /*An image every pixel of which is `color`. `destroy(&image)` frees it*/
 create_image :: proc(width, height:i32, color := [4]f32{0, 0, 0, 0}, allocator := context.allocator) -> (image:Image) {
 	ensure(width > 0 && height > 0, "An image needs a width and a height")
-	image = {width = width, height = height, pixels = make([][4]u8, int(width) * int(height), allocator)}
+	image = {width = width, height = height, pixels = make([][4]u8, int(width) * int(height), allocator), allocator = allocator}
 	bytes := calculate_image_color(color)
 	for &pixel in image.pixels do pixel = bytes
 	return
 }
 
+/*Frees the pixels through the allocator they came from. Safe on a zero Image, which has neither*/
 destroy_image :: proc(image:^Image) {
-	delete(image.pixels)
+	if image.pixels != nil && image.allocator.procedure != nil do delete(image.pixels, image.allocator)
 	image^ = {}
 }
 
@@ -237,7 +242,7 @@ Image_Font :: struct {
 create_image_from_pixels :: proc(pixels:[][4]u8, width, height:i32, allocator := context.allocator) -> (image:Image) {
 	ensure(width > 0 && height > 0, "An image needs a width and a height")
 	ensure(len(pixels) == int(width) * int(height), "create_image_from_pixels needs width * height pixels")
-	image = {width = width, height = height, pixels = make([][4]u8, len(pixels), allocator)}
+	image = {width = width, height = height, pixels = make([][4]u8, len(pixels), allocator), allocator = allocator}
 	copy(image.pixels, pixels)
 	return
 }

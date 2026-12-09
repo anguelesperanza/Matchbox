@@ -134,7 +134,7 @@ load_image_checked :: proc(filename:string, allocator := context.allocator) -> (
 		return {}, false
 	}
 
-	image = {width = i32(loaded.width), height = i32(loaded.height), pixels = make([][4]u8, loaded.width * loaded.height, allocator)}
+	image = {width = i32(loaded.width), height = i32(loaded.height), pixels = make([][4]u8, loaded.width * loaded.height, allocator), allocator = allocator}
 	bytes := loaded.pixels[:]
 	channels := loaded.channels
 	for &pixel, index in image.pixels {

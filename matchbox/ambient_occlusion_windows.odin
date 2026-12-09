@@ -94,7 +94,7 @@ render_ambient_occlusion :: proc() {
 	end_gpu_pass()
 	record_gpu_texture_barrier(occlusion.gpu_depth, get_gpu_depth_attachment_state(), get_gpu_sampled_state())
 
-	settings := get_ambient_occlusion_settings(mbi.lighting.settings.ambient_occlusion)
+	settings := calculate_ambient_occlusion_settings(mbi.lighting.settings.ambient_occlusion)
 	projection := mbi.camera_view_projection * linalg.inverse(mbi.view)
 	inverse := linalg.inverse(projection)
 	constants := Occlusion_Constants{settings = {settings.radius, settings.strength, f32(size[0]), f32(size[1])}}

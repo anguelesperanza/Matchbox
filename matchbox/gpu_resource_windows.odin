@@ -28,6 +28,7 @@ import "core:mem"
 
 import nri "nri"
 
+@(private)
 Gpu_Retired_Object :: struct {
 	object: union {
 		^nri.Buffer,
@@ -39,6 +40,7 @@ Gpu_Retired_Object :: struct {
 	fence_value: u64, // released once mbi.gpu.frame_fence reaches this
 }
 
+@(private)
 Gpu_Upload_Memory :: struct {
 	constants: Gpu_Upload_List,
 	// Instanced draws' copies, read as a vertex stream. Their own buffers: D3D11 refuses a buffer that is both a constant and a vertex buffer
@@ -46,11 +48,13 @@ Gpu_Upload_Memory :: struct {
 	mapped: bool, // the chunks are mapped (between reset and unmap); D3D11 cannot draw from a mapped buffer
 }
 
+@(private)
 Gpu_Upload_List :: struct {
 	chunks: [dynamic]Gpu_Upload_Chunk,
 	used: u64, // bytes handed out of the last chunk
 }
 
+@(private)
 Gpu_Upload_Chunk :: struct {
 	buffer: ^nri.Buffer,
 	size: u64, // what is handed out; a constant chunk's buffer is GPU_CONSTANT_VIEW_SIZE longer (create_gpu_upload_chunk)
@@ -64,6 +68,7 @@ Gpu_Upload_Chunk :: struct {
 GPU_CONSTANT_VIEW_SIZE :: 65536
 
 // Where an allocation from upload memory landed: what to bind and where to write
+@(private)
 Gpu_Upload_Allocation :: struct {
 	buffer: ^nri.Buffer,
 	view: ^nri.Descriptor,
@@ -180,6 +185,7 @@ create_gpu_buffer :: proc(data: []u8, usage: nri.BufferUsageBits, after: nri.Acc
 	A mesh's buffers, behind a pointer every copy of the Mesh shares, so update_mesh swaps them for all of them. On the heap
 	allocator rather than the game's: it is freed through the retired list, perhaps frames later and under another context
 */
+@(private)
 Gpu_Mesh :: struct {
 	vertex_buffer: ^nri.Buffer,
 	index_buffer: ^nri.Buffer,

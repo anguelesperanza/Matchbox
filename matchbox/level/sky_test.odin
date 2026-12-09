@@ -25,7 +25,7 @@ test_a_sky_survives_a_save_and_a_load :: proc(t: ^testing.T) {
 	testing.expectf(t, marshal_err == nil, "marshal: %v", marshal_err)
 
 	read, problems, unmarshal_err := unmarshal_level(data, context.temp_allocator)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	testing.expectf(t, unmarshal_err == nil, "unmarshal: %v", unmarshal_err)
 
 	testing.expect_value(t, read.settings.sky.kind, Sky_Kind.PANORAMA)
@@ -44,20 +44,20 @@ test_a_level_without_a_sky_reads_as_having_none :: proc(t: ^testing.T) {
 	text := `{"version": 1, "settings": {"background": [0, 0, 0, 1]}, "entities": []}`
 
 	read, problems, err := unmarshal_level(transmute([]byte)text, context.temp_allocator)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	testing.expectf(t, err == nil, "unmarshal: %v", err)
 
 	testing.expect_value(t, read.settings.sky.kind, Sky_Kind.NONE)
 	testing.expect_value(t, read.settings.sky.path, "")
-	testing.expect_value(t, sky_tint(read.settings.sky), SKY_DEFAULT_TINT)
+	testing.expect_value(t, get_sky_tint(read.settings.sky), SKY_DEFAULT_TINT)
 
 	// And a sky that was set but never tinted is the image as it comes, not
 	// black.
 	read.settings.sky.kind = .CUBEMAP
-	testing.expect_value(t, sky_tint(read.settings.sky), SKY_DEFAULT_TINT)
+	testing.expect_value(t, get_sky_tint(read.settings.sky), SKY_DEFAULT_TINT)
 
 	read.settings.sky.tint = {0.5, 0.5, 0.5, 1}
-	testing.expect_value(t, sky_tint(read.settings.sky), [4]f32{0.5, 0.5, 0.5, 1})
+	testing.expect_value(t, get_sky_tint(read.settings.sky), [4]f32{0.5, 0.5, 0.5, 1})
 }
 
 /*

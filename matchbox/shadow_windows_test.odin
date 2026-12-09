@@ -107,7 +107,7 @@ the_atlas_tiles_run_out_in_the_lists_order :: proc(t:^testing.T) {
 @(test)
 an_area_light_casts_from_a_cube_of_tiles :: proc(t:^testing.T) {
 	lighting:Lighting_State
-	window := create_area_rect_light({0, 2, 0}, {0, -1, 0}, {1, 0, 0}, 1, 1)
+	window := create_area_rectangle_light({0, 2, 0}, {0, -1, 0}, {1, 0, 0}, 1, 1)
 	window.casts_shadow = true
 	window.skip_shadow_group = 7
 	sun := create_directional_light({0, -1, 0})

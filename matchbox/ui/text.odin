@@ -25,7 +25,7 @@ import mb ".."
 
 Font_Settings :: struct {
 	bytes:        []byte, // the .ttf; Matchbox's default font until a tool sets its own
-	size:         f32, // the size default_font hands back
+	size:         f32, // the size get_default_font hands back
 	line_spacing: f32, // extra gap between lines, as a fraction of a line
 }
 
@@ -62,7 +62,7 @@ get_font :: proc(size: f32) -> ^Font {
 }
 
 /*The size most of a tool is written in*/
-default_font :: proc() -> ^Font {
+get_default_font :: proc() -> ^Font {
 	return get_font(ui_state.font_settings.size)
 }
 

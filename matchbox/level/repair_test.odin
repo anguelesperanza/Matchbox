@@ -35,7 +35,7 @@ test_bad_parents_are_moved_to_the_root_and_reported :: proc(t: ^testing.T) {
 
 	level, problems, err := unmarshal_level(text_bytes(TEXT))
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "a level with bad parents failed to load: %v", err) do return
 
 	testing.expectf(t, len(problems) == 3, "want three problems -- the loop, the missing parent, the self-parent -- got %v", problems)
@@ -63,7 +63,7 @@ test_missing_and_repeated_ids_get_new_ones_past_the_largest :: proc(t: ^testing.
 
 	level, problems, err := unmarshal_level(text_bytes(TEXT))
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
 
 	testing.expectf(t, len(problems) == 2, "want two problems, got %v", problems)
@@ -94,7 +94,7 @@ test_zeros_with_no_sensible_meaning_get_defaults_silently :: proc(t: ^testing.T)
 
 	level, problems, err := unmarshal_level(text_bytes(TEXT))
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
 	testing.expectf(t, len(problems) == 0, "defaults were reported as problems: %v", problems)
 

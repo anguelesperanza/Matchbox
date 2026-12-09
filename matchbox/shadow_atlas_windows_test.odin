@@ -179,7 +179,7 @@ check_skip_groups :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
 @(private = "file")
 check_area_light_shadow :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
 	set_lighting({enabled = true, shadow = {resolution = 512, radius = 12}})
-	window := create_area_rect_light({-2, 2.5, 0}, {0.62, -0.78, 0}, {0, 0, 1}, 0.4, 0.4)
+	window := create_area_rectangle_light({-2, 2.5, 0}, {0.62, -0.78, 0}, {0, 0, 1}, 0.4, 0.4)
 	window.specular = {}
 	window.casts_shadow = true
 	set_lights({window})

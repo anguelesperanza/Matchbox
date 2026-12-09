@@ -31,6 +31,7 @@ import "core:strings"
 import nri "nri"
 
 // What a pass draws into. The views are nil for what it lacks: no colour (the shadow map), or no depth (a no_depth target)
+@(private)
 Gpu_Pass :: struct {
 	color: Gpu_Attachment,
 	depth: Gpu_Attachment,
@@ -360,6 +361,7 @@ record_gpu_resolved_copy :: proc(target: Render_Target) {
 }
 
 /*One mipmap level of a render target after the first, as the downsample reads and writes it*/
+@(private)
 Gpu_Target_Level :: struct {
 	sampled_view: ^nri.Descriptor, // the level before this one, alone, read to make this one
 	attachment_view: ^nri.Descriptor, // this level, drawn into

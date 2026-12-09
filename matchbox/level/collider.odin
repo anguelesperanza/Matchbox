@@ -10,30 +10,30 @@ package level
 
 	**The level describes bodies; it does not make them.** Nothing here imports
 	Tether, and nothing here imports `vendor:box3d`. `get_level_colliders` hands
-	back a list of `Collider_Desc`, each one a world-space description of a body
+	back a list of `Collider_Description`, each one a world-space description of a body
 	that does not exist yet, and the game makes it:
 
-		for desc in level.level_colliders(&yard, context.temp_allocator) {
-			switch desc.kind {
+		for description in level.get_level_colliders(&yard, context.temp_allocator) {
+			switch description.kind {
 			case .BOX:
 				tether.create_box_body(
-					position     = desc.position,
-					offset       = desc.offset,
-					half_extents = desc.half_extents,
-					rotation     = desc.rotation,
-					type         = tether.Body_Type(desc.body),
-					density      = desc.density,
-					friction     = desc.friction,
+					position     = description.position,
+					offset       = description.offset,
+					half_extents = description.half_extents,
+					rotation     = description.rotation,
+					type         = tether.Body_Type(description.body),
+					density      = description.density,
+					friction     = description.friction,
 				)
 			case .CAPSULE:
 				tether.create_capsule_body(
-					position    = desc.center,
-					radius      = desc.radius,
-					half_height = desc.half_height,
-					rotation    = desc.rotation,
-					type        = tether.Body_Type(desc.body),
-					density     = desc.density,
-					friction    = desc.friction,
+					position    = description.center,
+					radius      = description.radius,
+					half_height = description.half_height,
+					rotation    = description.rotation,
+					type        = tether.Body_Type(description.body),
+					density     = description.density,
+					friction    = description.friction,
 				)
 			}
 		}
@@ -51,7 +51,7 @@ package level
 	  (CLAUDE.md, Scope), and it does not get cheaper by being paid one package
 	  further in.
 	- **A description survives a game that uses something else**, or nothing.
-	  `Collider_Desc` is a box and a capsule in world space; it names no solver.
+	  `Collider_Description` is a box and a capsule in world space; it names no solver.
 
 	The price is ten lines per game, which is `tether.md`'s "Colliders from a
 	level" and, run for real, Stargate's `editor/collision.odin`.
@@ -63,8 +63,8 @@ package level
 
 	**A collider is not a shape** (shape.odin). A shape is an area the game asks
 	questions about -- is the player inside this trigger, where is this camera
-	zone -- and the level answers them itself, with `shape_contains` and
-	`shape_bounds`. A collider is a body the solver pushes things out of, and
+	zone -- and the level answers them itself, with `is_point_in_shape` and
+	`calculate_shape_bounds`. A collider is a body the solver pushes things out of, and
 	the level cannot answer anything about it without a solver. They are
 	separate components because an entity often wants one and not the other: a
 	trigger area is a shape with no collider, a wall is a collider with no
@@ -182,7 +182,7 @@ COLLIDER_DEFAULTS :: Collider_Defaults{size = 0.5, min_size = 0.01, density = 1,
 	which entity a body came from. The name is the entity's own string and lives
 	exactly as long as the level does.
 */
-Collider_Desc :: struct {
+Collider_Description :: struct {
 	entity: Entity_Handle,
 	name:   string,
 
@@ -226,16 +226,16 @@ Collider_Desc :: struct {
 	is the closest a capsule can come, and is why a collider stretched unevenly
 	is better authored as a box.
 */
-collider_desc :: proc(level: ^Level, handle: Entity_Handle) -> (desc: Collider_Desc, ok: bool) {
+get_collider_description :: proc(level: ^Level, handle: Entity_Handle) -> (description: Collider_Description, ok: bool) {
 	entity := get_entity(level, handle)
 	if entity == nil do return {}, false
 
 	component := entity.collider.? or_return
 
-	world := transform_from_matrix(entity.world)
+	world := calculate_transform_from_matrix(entity.world)
 	scale := [3]f32{abs(world.scale.x), abs(world.scale.y), abs(world.scale.z)}
 
-	desc = Collider_Desc{
+	description = Collider_Description{
 		entity   = Entity_Handle{index = handle.index, id = entity.id},
 		name     = entity.name,
 		kind     = component.kind,
@@ -246,17 +246,17 @@ collider_desc :: proc(level: ^Level, handle: Entity_Handle) -> (desc: Collider_D
 		density  = component.density,
 		friction = component.friction,
 	}
-	desc.center = desc.position + linalg.quaternion_mul_vector3(world.rotation, desc.offset)
+	description.center = description.position + linalg.quaternion_mul_vector3(world.rotation, description.offset)
 
 	switch component.kind {
 	case .BOX:
-		desc.half_extents = component.size * scale
+		description.half_extents = component.size * scale
 	case .CAPSULE:
-		desc.radius      = component.size.x * max(scale.x, scale.z)
-		desc.half_height = component.size.y * scale.y
+		description.radius      = component.size.x * max(scale.x, scale.z)
+		description.half_height = component.size.y * scale.y
 	}
 
-	return desc, true
+	return description, true
 }
 
 /*
@@ -270,26 +270,26 @@ collider_desc :: proc(level: ^Level, handle: Entity_Handle) -> (desc: Collider_D
 	`delete` the list when finished, or pass the temp allocator -- the strings
 	inside it are the level's and must not be freed.
 */
-get_level_colliders :: proc(level: ^Level, allocator := context.allocator) -> [dynamic]Collider_Desc {
-	descs := make([dynamic]Collider_Desc, 0, 8, allocator)
+get_level_colliders :: proc(level: ^Level, allocator := context.allocator) -> [dynamic]Collider_Description {
+	descriptions := make([dynamic]Collider_Description, 0, 8, allocator)
 
 	for entity, i in level.entities {
 		handle := Entity_Handle{index = i, id = entity.id}
-		if desc, ok := collider_desc(level, handle); ok do append(&descs, desc)
+		if description, ok := get_collider_description(level, handle); ok do append(&descriptions, description)
 	}
-	return descs
+	return descriptions
 }
 
 /*
 	The same, for the entity with this name -- beside `get_level_camera` and
-	`get_level_shape_bounds`, and read the same way. A name with a slash in it
+	`calculate_level_shape_bounds`, and read the same way. A name with a slash in it
 	is a path through the tree (`find_entity_path`).
 
 		floor, ok := level.get_level_collider(&yard, "ground/floor")
 */
-get_level_collider :: proc(level: ^Level, name: string) -> (desc: Collider_Desc, ok: bool) {
+get_level_collider :: proc(level: ^Level, name: string) -> (description: Collider_Description, ok: bool) {
 	handle := find_entity_path(level, name) or_else Entity_Handle{}
-	return collider_desc(level, handle)
+	return get_collider_description(level, handle)
 }
 
 /*

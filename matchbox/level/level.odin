@@ -38,8 +38,7 @@ package level
 	  `camera.odin`, `collider.odin`
 
 	A game's frame, once loaded: `update_level`, `get_level_lights` into
-	`mb.set_lights`, `draw_level_shadow_casters` before the 3D pass, and
-	`render_level` inside it. `examples/walk-level` is that, whole.
+	`mb.set_lights`, and `render_level` inside the 3D pass. `examples/walk-level` is that, whole.
 
 	**The file is whatever `core:encoding/json` writes for these structs**,
 	with no hand-written reader or writer beside it. A component gains a field
@@ -170,7 +169,7 @@ Entity :: struct {
 
 	// A box or a sphere: a spawn point, an area that triggers something, the
 	// zone a fixed camera shot is framed in. See shape.odin -- the editor draws
-	// these, and a game reads `shape_bounds` or `shape_contains`.
+	// these, and a game reads `calculate_shape_bounds` or `is_point_in_shape`.
 	shape: Maybe(Shape_Component),
 
 	// What the entity is solid with: a box or a capsule a game gives to a
@@ -219,7 +218,8 @@ Model_Component :: struct {
 	entity's world transform, so the rotate gizmo aims a light and there is no
 	second direction to keep in step with the first. Plan section 4.
 */
-// The kinds of light a level file can hold. All five are drawn on PC; the handhelds draw the two area kinds as point lights at their centre
+// The kinds of light a level file can hold. All five are drawn on PC; the handhelds draw the two area kinds as point lights at their centre.
+// The file's names, not mb.Light_Kind: mb's AREA_RECT became AREA_RECTANGLE on 2026-12-09 and saved levels still say AREA_RECT
 Light_Kind :: enum {
 	DIRECTIONAL,
 	POINT,
@@ -237,6 +237,7 @@ Light_Kind :: enum {
 	A key left out reads as its zero, which means "as before" (flat ambient, no fog, no tonemap); `create_level` fills the
 	ones that have no usable zero (an exposure of 1, shadows on).
 */
+// The file's shape, not mb.Lighting_Settings: it carries keys Matchbox does not read, and get_level_lighting converts
 Lighting_Settings :: struct {
 	enabled:    bool,
 	pipeline:   Level_Pipeline,
@@ -359,7 +360,7 @@ Light_Component :: struct {
 	casts_shadow: bool,
 	inner_angle:  f32, // spot, degrees
 	outer_angle:  f32, // spot, degrees
-	area_size:    [2]f32, // area rect half-extents; x alone is a disk's radius
+	area_size:    [2]f32, // an area rectangle's half-extents; x alone is a disk's radius
 }
 
 /*
@@ -396,7 +397,7 @@ destroy_level :: proc(level: ^Level) {
 
 	// Before the entities, so the sky's own copy of its path is freed out of
 	// the same allocator while there still is one.
-	unload_level_sky(level)
+	destroy_level_sky(level)
 	delete(level.settings.sky.path, allocator)
 
 	for &entity in level.entities {
@@ -455,7 +456,7 @@ marshal_level :: proc(level: Level, instancing := true, allocator := context.all
 	A level from the text of a `.level` file.
 
 	`problems` is what was read but could not be used, one line each, for the
-	caller to log or show; free it with `delete_problems`. The level comes back
+	caller to log or show; free it with `destroy_problems`. The level comes back
 	regardless -- a lost field is a loss rather than a failure, the same rule
 	unknown keys follow.
 
@@ -677,7 +678,7 @@ repair_transform :: proc(t: ^Level_Transform) {
 }
 
 // Frees what `unmarshal_level` returned as `problems`.
-delete_problems :: proc(problems: [dynamic]string) {
+destroy_problems :: proc(problems: [dynamic]string) {
 	for problem in problems do delete(problem, problems.allocator)
 	delete(problems)
 }

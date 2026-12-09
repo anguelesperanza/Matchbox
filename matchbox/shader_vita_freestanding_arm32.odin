@@ -113,7 +113,7 @@ when VITA {
 			data.has_skinned = true
 		} else {
 			data.game = create_vita_game_uniforms(&reflection)
-			data.reads_normal = vita_reads_normal(&reflection)
+			data.reads_normal = is_normal_read_by_vita(&reflection)
 			data.plain = create_game_render_pipeline(vertex_gxp, fragment_gxp, &reflection, data.game.entries[:], false)
 			data.has_plain = true
 		}

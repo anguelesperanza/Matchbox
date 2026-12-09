@@ -15,6 +15,7 @@ import "core:time"
 import nri "nri"
 
 /*What the timing keeps, under mbi.gpu.timer*/
+@(private)
 Gpu_Timer :: struct {
 	queries: ^nri.QueryPool, // two timestamps a frame slot: its start and its end; nil where the device has no timestamps
 	readback: ^nri.Buffer, // where each slot's pair is copied, 16 bytes a slot

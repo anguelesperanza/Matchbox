@@ -27,6 +27,7 @@ import "vito/vito"
 
 when VITA {
 
+	@(private)
 	Backend_State :: struct {
 		input:vito.Input, // buttons, sticks and touch panels for this frame, from vito.input_update
 		touch:Touch_State, // the front panel's first finger, as the mouse (input_vita_freestanding_arm32.odin)
@@ -69,11 +70,13 @@ when VITA {
 	}
 
 	/*The GXM texture, on the heap so every copy of a Texture names the same one (texture_vita_freestanding_arm32.odin)*/
+	@(private)
 	Backend_Texture :: struct {
 		texture:^gfx.Texture,
 	}
 
 	/*What only a Vita render target has besides its texture: vito's target, whose colour `texture.texture` points into*/
+	@(private)
 	Backend_Render_Target :: struct {
 		gfx_target:^gfx.Target,
 	}

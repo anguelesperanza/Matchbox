@@ -71,18 +71,18 @@ the_clip_is_part_of_being_over_a_rectangle :: proc(t: ^testing.T) {
 	// A row scrolled below its panel is cut from the picture, and must not answer the pointer through whatever is drawn
 	// there instead
 	pointer({50, -210})
-	begin_clip(create_rectangle({0, 0}, {100, 150}))
+	clip_start(create_rectangle({0, 0}, {100, 150}))
 	testing.expect(t, !is_pointer_over_rectangle(row), "a row outside the clip answered the pointer")
-	end_clip()
+	clip_end()
 
 	testing.expect(t, is_pointer_over_rectangle(row), "with the clip lifted the row should answer")
 
 	// Nested clips intersect: the inner one cannot reach past the outer
-	begin_clip(create_rectangle({0, 0}, {100, 100}))
-	begin_clip(create_rectangle({0, 0}, {100, 300}))
+	clip_start(create_rectangle({0, 0}, {100, 100}))
+	clip_start(create_rectangle({0, 0}, {100, 300}))
 	testing.expect(t, !is_pointer_over_rectangle(row), "an inner clip escaped the outer one")
-	end_clip()
-	end_clip()
+	clip_end()
+	clip_end()
 }
 
 @(test)
@@ -91,28 +91,28 @@ a_dropdown_opens_takes_the_pointer_and_picks :: proc(t: ^testing.T) {
 	defer destroy_fonts(&ui_state.fonts) // fonts are made with this test's allocator, which is gone when it ends
 	options := []string{"one", "two", "three"}
 	box := create_rectangle({100, 100}, {120, 30}) // y 70..100
-	dd: Dropdown
+	picker: Dropdown
 
 	pointer({110, 85}, pressed = true)
-	testing.expect(t, !dropdown(&dd, box, options), "opening is not a change")
-	testing.expect(t, dd.open, "a press on the box did not open it")
+	testing.expect(t, !dropdown(&picker, box, options), "opening is not a change")
+	testing.expect(t, picker.open, "a press on the box did not open it")
 
 	// The rows hang under the box, 30 tall with a 1 unit gap: 40..70, 9..39, -22..8
 	pointer({110, -10})
-	dropdown(&dd, box, options)
+	dropdown(&picker, box, options)
 	testing.expect(t, is_pointer_claimed(), "the open list did not take the pointer over it")
 
 	pointer({110, -10}, pressed = true)
-	testing.expect(t, dropdown(&dd, box, options), "picking another option was not a change")
-	testing.expect_value(t, dd.selected, 2)
-	testing.expect(t, !dd.open, "picking did not close the list")
+	testing.expect(t, dropdown(&picker, box, options), "picking another option was not a change")
+	testing.expect_value(t, picker.selected, 2)
+	testing.expect(t, !picker.open, "picking did not close the list")
 
 	// Open again and click away: closed, nothing chosen
 	pointer({110, 85}, pressed = true)
-	dropdown(&dd, box, options)
+	dropdown(&picker, box, options)
 	pointer({400, 300}, pressed = true)
-	testing.expect(t, !dropdown(&dd, box, options), "clicking away was a change")
-	testing.expect(t, !dd.open && dd.selected == 2, "clicking away should close and keep the choice")
+	testing.expect(t, !dropdown(&picker, box, options), "clicking away was a change")
+	testing.expect(t, !picker.open && picker.selected == 2, "clicking away should close and keep the choice")
 }
 
 @(test)
@@ -121,17 +121,17 @@ a_dropdown_near_the_bottom_opens_upwards :: proc(t: ^testing.T) {
 	defer destroy_fonts(&ui_state.fonts) // fonts are made with this test's allocator, which is gone when it ends
 	options := []string{"one", "two", "three"}
 	box := create_rectangle({0, -330}, {120, 30}) // y -360..-330: the bottom edge of the screen
-	dd := Dropdown{anchor = .BOX, rectangle = box, row = {120, 30}}
+	picker := Dropdown{anchor = .BOX, rectangle = box, row = {120, 30}}
 
 	// No room below, so the list sits on top of the box: 3 rows and 2 gaps is 92 tall, from y -330 up
-	list := calculate_dropdown_list(&dd, len(options))
+	list := calculate_dropdown_list(&picker, len(options))
 	testing.expect_value(t, list.min.y, -330)
 	testing.expect_value(t, list.max.y, -238)
 
 	// And the rows still run from the top down: the first is the highest
-	first := calculate_dropdown_row(&dd, 0, len(options))
+	first := calculate_dropdown_row(&picker, 0, len(options))
 	testing.expect_value(t, first.max.y, list.max.y)
-	testing.expect(t, calculate_dropdown_row(&dd, 2, len(options)).max.y < first.max.y, "the third row should be lower than the first")
+	testing.expect(t, calculate_dropdown_row(&picker, 2, len(options)).max.y < first.max.y, "the third row should be lower than the first")
 }
 
 @(test)
@@ -221,7 +221,7 @@ a_modal_is_not_dismissed_by_the_click_that_opened_it :: proc(t: ^testing.T) {
 
 	pointer({10, 10}, pressed = true)
 	open_modal(&modal)
-	modal_begin(&modal)
+	modal_start(&modal)
 	content, open := modal_overlay(&modal, {200, 100})
 	testing.expect(t, open, "the modal is not open")
 	testing.expect(t, !is_modal_dismissed(content), "the opening click dismissed it")
@@ -231,7 +231,7 @@ a_modal_is_not_dismissed_by_the_click_that_opened_it :: proc(t: ^testing.T) {
 	testing.expect_value(t, calculate_rectangle_size(content), [2]f32{200, 100})
 
 	pointer({400, 300}, pressed = true) // on the dim, outside the box
-	modal_begin(&modal)
+	modal_start(&modal)
 	content, _ = modal_overlay(&modal, {200, 100})
 	testing.expect(t, is_modal_dismissed(content), "a later click on the dim did not dismiss it")
 }
@@ -305,21 +305,21 @@ a_scroll_view_lays_content_out_downwards_and_scrolls_it_up :: proc(t: ^testing.T
 	panel := create_rectangle({0, 0}, {100, 100}) // y -100..0, content 300 tall: 200 to scroll
 
 	pointer({50, -50})
-	origin := begin_scroll(&view, panel, 300)
-	end_scroll(&view)
+	origin := scroll_start(&view, panel, 300)
+	scroll_end(&view)
 	testing.expect_value(t, origin, [2]f32{0, 0}) // not scrolled: content starts at the panel's top edge
 
 	// A notch away from the user scrolls up: the offset goes down, which cannot go below 0
 	ui_state.input.wheel = {0, 1}
-	begin_scroll(&view, panel, 300)
-	end_scroll(&view)
+	scroll_start(&view, panel, 300)
+	scroll_end(&view)
 	testing.expect_value(t, view.offset, 0)
 
 	// A notch towards the user (negative) scrolls the content up by a step, so its origin rises above the panel's top edge
 	pointer({50, -50})
 	ui_state.input.wheel = {0, -1}
-	origin = begin_scroll(&view, panel, 300)
-	end_scroll(&view)
+	origin = scroll_start(&view, panel, 300)
+	scroll_end(&view)
 	testing.expect_value(t, view.offset, DEFAULTS.scroll_wheel_step)
 	testing.expect_value(t, origin.y, DEFAULTS.scroll_wheel_step)
 
@@ -337,8 +337,8 @@ dragging_the_scroll_thumb_down_scrolls_the_content_up :: proc(t: ^testing.T) {
 	panel := create_rectangle({0, 0}, {100, 100})
 
 	pointer({50, -50})
-	begin_scroll(&view, panel, 300)
-	end_scroll(&view)
+	scroll_start(&view, panel, 300)
+	scroll_end(&view)
 
 	// At the top the thumb is at the top of the track
 	thumb := calculate_scrollbar_thumb(&view)
@@ -348,13 +348,13 @@ dragging_the_scroll_thumb_down_scrolls_the_content_up :: proc(t: ^testing.T) {
 	// Take hold of the thumb's middle and pull to the bottom of the track: scrolled all the way
 	grab := calculate_rectangle_centre(thumb)
 	pointer(grab, pressed = true)
-	begin_scroll(&view, panel, 300)
-	end_scroll(&view)
+	scroll_start(&view, panel, 300)
+	scroll_end(&view)
 	testing.expect(t, view.dragging, "a press on the thumb did not take hold of it")
 
 	pointer({grab.x, track.min.y - 50}, held = true)
-	begin_scroll(&view, panel, 300)
-	end_scroll(&view)
+	scroll_start(&view, panel, 300)
+	scroll_end(&view)
 	testing.expect_value(t, view.offset, 200)
 	testing.expect_value(t, calculate_scrollbar_thumb(&view).min.y, track.min.y)
 }

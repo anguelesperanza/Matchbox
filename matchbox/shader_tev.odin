@@ -21,6 +21,7 @@ import "core:strings"
 // The PICA200 has six TexEnv stages. A constant because it sizes Tev_Plan's array
 TEV_STAGE_COUNT :: 6
 
+@(private)
 Tev_Source :: enum {
 	PRIMARY_COLOR, // the vertex colour, as the vertex shader output it
 	TEXTURE0,
@@ -33,6 +34,7 @@ Tev_Source :: enum {
 	FRAGMENT_SECONDARY, // the fragment lighting unit's specular (light_specular)
 }
 
+@(private)
 Tev_Function :: enum {
 	REPLACE,
 	MODULATE,
@@ -43,6 +45,7 @@ Tev_Function :: enum {
 	ADD_MULTIPLY,
 }
 
+@(private)
 Tev_Compare :: enum {
 	NEVER,
 	ALWAYS,
@@ -55,11 +58,13 @@ Tev_Compare :: enum {
 }
 
 /*One input of a stage: where it comes from, and whether it is used as one minus itself*/
+@(private)
 Tev_Operand :: struct {
 	source:Tev_Source,
 	one_minus:bool,
 }
 
+@(private)
 Tev_Stage :: struct {
 	function:Tev_Function,
 	operands:[3]Tev_Operand,
@@ -71,6 +76,7 @@ Tev_Stage :: struct {
 	constant_uniform:string, // empty for a literal
 }
 
+@(private)
 Tev_Alpha_Test :: struct {
 	enabled:bool,
 	function:Tev_Compare, // keeps a pixel when `alpha <function> reference` holds
@@ -82,6 +88,7 @@ Tev_Alpha_Test :: struct {
 	How the fragment lighting unit is set for this shader (G2 L2, docs/3ds_fragment_lighting_plan.md). All false and
 	empty for a shader that doesn't light, whose draws leave the unit off
 */
+@(private)
 Tev_Lighting :: struct {
 	diffuse:bool, // FRAGMENT_PRIMARY is read
 	specular:bool, // FRAGMENT_SECONDARY is read
@@ -92,6 +99,7 @@ Tev_Lighting :: struct {
 	fresnel:string, // "secondary_alpha_zero": an all-zero FR table as the secondary's alpha, so a highlight leaves alpha alone
 }
 
+@(private)
 Tev_Plan :: struct {
 	stages:[TEV_STAGE_COUNT]Tev_Stage,
 	stage_count:int,
@@ -104,6 +112,7 @@ Tev_Plan :: struct {
 	Reads a `.tev` file. On failure `message` names the line and what was wrong with it.
 	The strings in the plan point into `text`, so `text` must outlive it (a `#load` does)
 */
+@(private)
 parse_tev_plan :: proc(text:string) -> (plan:Tev_Plan, ok:bool, message:string) {
 	text := text
 	line_number := 0

@@ -145,7 +145,7 @@ test_round_trip_gives_identical_bytes_and_identical_data :: proc(t: ^testing.T) 
 
 	loaded, problems, err := unmarshal_level(first)
 	defer destroy_level(&loaded)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
 	testing.expectf(t, len(problems) == 0, "a clean file reported problems: %v", problems)
 
@@ -227,7 +227,7 @@ test_runtime_fields_are_never_read_from_a_file :: proc(t: ^testing.T) {
 
 	level, problems, err := unmarshal_level(transmute([]byte)string(TEXT))
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
 	if !testing.expect_value(t, len(level.entities), 1) do return
 
@@ -263,7 +263,7 @@ test_unknown_keys_are_skipped :: proc(t: ^testing.T) {
 
 	level, problems, err := unmarshal_level(transmute([]byte)string(TEXT))
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
 	testing.expectf(t, len(problems) == 0, "unknown keys reported as problems: %v", problems)
 	if !testing.expect_value(t, len(level.entities), 1) do return
@@ -294,7 +294,7 @@ test_an_unknown_enum_name_is_reported_and_read_as_zero :: proc(t: ^testing.T) {
 
 	level, problems, err := unmarshal_level(transmute([]byte)string(TEXT))
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "an unknown name failed the whole load: %v", err) do return
 
 	if testing.expectf(t, len(problems) == 1, "want one problem, got %v", problems) {
@@ -320,7 +320,7 @@ test_a_newer_format_version_is_reported :: proc(t: ^testing.T) {
 
 	level, problems, err := unmarshal_level(transmute([]byte)string(TEXT))
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
 
 	if testing.expectf(t, len(problems) == 1, "want one problem, got %v", problems) {

@@ -1,6 +1,6 @@
 ```odin
 create_animation_clip :: proc(texture:Texture, seconds_per_frame:f32) -> Animation_Clip
-animation_range :: proc(clip:Animation_Clip, first, last:int, seconds_per_frame:f32 = 0) -> Animation_Clip
+create_animation_range :: proc(clip:Animation_Clip, first, last:int, seconds_per_frame:f32 = 0) -> Animation_Clip
 create_animated_sprite_from_clip :: proc(clip:Animation_Clip, scale:f32 = 1, looping := true, pixels_per_unit:f32 = 0) -> Animated_Sprite
 destroy_animation_clip :: proc(clip:Animation_Clip)
 switch_animation :: proc(sprite:^Animated_Sprite, clip:Animation_Clip, looping := true)
@@ -71,18 +71,18 @@ calculate_mouse_bottom_screen_position :: proc() -> (position:[2]f32, inside:boo
 
 calculate_camera_view_height :: proc(camera:Camera) -> f32
 calculate_camera_view_matrix :: proc(camera:Camera) -> matrix[4,4]f32
-calculate_camera_projection_gl :: proc(camera:Camera, aspect:f32) -> matrix[4, 4]f32
+calculate_camera_projection :: proc(camera:Camera, aspect:f32) -> matrix[4, 4]f32
 create_camera_2d :: proc(view_height:f32 = 0) -> Camera
 is_point_in_rectangle :: proc(point, min, max:[2]f32) -> bool
 calculate_model_matrix :: proc(position:[3]f32 = {0, 0, 0}, rotation:quaternion128 = linalg.QUATERNIONF32_IDENTITY, scale:[3]f32 = {1, 1, 1}) -> matrix[4, 4]f32
 calculate_rotation_axis_angle :: proc(axis:[3]f32, angle:f32) -> quaternion128
 calculate_rotation_euler :: proc(pitch:f32 = 0, yaw:f32 = 0, roll:f32 = 0) -> quaternion128
-camera_follow :: proc(camera:^Camera, target:[2]f32, speed:f32, delta_time:f32)
+follow_camera :: proc(camera:^Camera, target:[2]f32, speed:f32, delta_time:f32)
 calculate_screen_to_world_2d :: proc(camera:Camera, screen:[2]f32, window:[2]f32) -> [2]f32
 calculate_camera_snap_scale :: proc(camera:Camera, window_height:f32) -> f32
 calculate_snapped_to_pixel :: proc(value:f32, scale:f32) -> f32
 calculate_camera_snapped :: proc(camera:Camera, window:[2]f32) -> Camera
-camera_set_pixel_scale :: proc(camera:^Camera, pixels_per_unit:f32, scale:f32, window_height:f32)
+set_camera_pixel_scale :: proc(camera:^Camera, pixels_per_unit:f32, scale:f32, window_height:f32)
 calculate_integer_zoom :: proc(design_height:f32, window_height:f32 = 0) -> f32
 create_screen_camera :: proc(view_height:f32) -> Camera
 calculate_camera_visible_rectangle :: proc(camera:Camera, aspect:f32) -> (min, max:[2]f32)
@@ -300,9 +300,9 @@ render_rectangle :: proc(position:[3]f32, size:[2]f32, color:[4]f32, rotation:f3
 render_circle :: proc(position:[3]f32, radius:f32, color:[4]f32)
 render_triangle :: proc(a, b, c:[3]f32, color:[4]f32)
 render_line :: proc(start, end:[3]f32, thickness:f32, color:[4]f32)
-render_rectangle_outline :: proc(min, max:[2]f32, z:f32, thickness:f32, color:[4]f32)
+render_rectangle_outline :: proc(position:[3]f32, size:[2]f32, thickness:f32, color:[4]f32, rotation:f32 = 0, pivot:[2]f32 = {0.5, 0.5})
 render_rounded_rectangle :: proc(position:[3]f32, size:[2]f32, radius:f32, color:[4]f32, pivot:[2]f32 = {0.5, 0.5})
-render_rounded_rectangle_outline :: proc(min, max:[2]f32, z:f32, radius, thickness:f32, color:[4]f32)
+render_rounded_rectangle_outline :: proc(position:[3]f32, size:[2]f32, radius, thickness:f32, color:[4]f32, pivot:[2]f32 = {0.5, 0.5})
 render_arc :: proc(position:[3]f32, radius, thickness, start_angle, end_angle:f32, color:[4]f32)
 render_sector :: proc(position:[3]f32, radius, start_angle, end_angle:f32, color:[4]f32)
 render_polygon :: proc(position:[3]f32, radius:f32, sides:int, color:[4]f32, rotation:f32 = 0)
@@ -408,13 +408,13 @@ resize_render_target :: proc(target:^Render_Target, width, height:i32) -> (resiz
 // Light.source_radius softens a light's shadows: a bulb's radius, or a sun's angle in degrees (0.27 for the real one)
 // Lighting_Settings.dither breaks the bands in slow dark gradients into a grain too fine to see
 // (PC only in effect: the handhelds draw an area light as a point light, and no shadows, volumes or occlusion)
-create_area_rect_light :: proc(position, direction, right:[3]f32, width, height:f32, color:[4]f32 = WHITE) -> Light
+create_area_rectangle_light :: proc(position, direction, right:[3]f32, width, height:f32, color:[4]f32 = WHITE) -> Light
 create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]f32 = WHITE) -> Light
 set_shadow_casting :: proc(enabled:bool)
 set_shadow_group :: proc(group:int) // a light whose skip_shadow_group it is is not shadowed by what is queued after
 set_ambient_volumes :: proc(volumes:[]Ambient_Volume)
-get_shadow_settings :: proc(settings:Shadow_Settings) -> Shadow_Settings
-get_ambient_occlusion_settings :: proc(settings:Ambient_Occlusion_Settings) -> Ambient_Occlusion_Settings // Lighting_Settings.ambient_occlusion
+calculate_shadow_settings :: proc(settings:Shadow_Settings) -> Shadow_Settings
+calculate_ambient_occlusion_settings :: proc(settings:Ambient_Occlusion_Settings) -> Ambient_Occlusion_Settings // Lighting_Settings.ambient_occlusion
 calculate_shadow_matrix :: proc(light:Light, settings:Shadow_Settings) -> matrix[4, 4]f32 // PC only
 
 // Clipping (a scissor rectangle for the draws between clip_start and clip_end)
@@ -438,9 +438,9 @@ render_bounds_wires :: proc(lower, upper:[3]f32, color:[4]f32, model:matrix[4, 4
 create_line_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh)
 create_line_geometry :: proc(allocator := context.allocator) -> (vertices:[]Vertex, indices:[]u16)
 render_circle_outline :: proc(position:[3]f32, radius, thickness:f32, color:[4]f32)
-render_texture_rectangle :: proc(texture:Texture, min, max:[2]f32, z:f32 = 0, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {0, 0, 1, 1})
+render_texture_rectangle :: proc(texture:Texture, position:[3]f32, size:[2]f32, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {0, 0, 1, 1}, pivot:[2]f32 = {0.5, 0.5})
 // Corners unscaled, edges stretched along their length: UI panels. borders {left, top, right, bottom} and source {x, y, w, h} in texture pixels
-render_texture_nine_slice :: proc(texture:Texture, min, max:[2]f32, borders:[4]f32, z:f32 = 0, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {}, pixels_per_unit:f32 = 0, mode:Sprite_Mode = .BLENDED)
+render_texture_nine_slice :: proc(texture:Texture, position:[3]f32, size:[2]f32, borders:[4]f32, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {}, pixels_per_unit:f32 = 0, mode:Sprite_Mode = .BLENDED, pivot:[2]f32 = {0.5, 0.5})
 
 // Tilemaps: row 0 at the top, `position` the top left corner, a tile below 0 empty. Only the cells an orthographic camera sees are queued
 create_tilemap :: proc(tileset:Texture, columns, rows:i32, tile_size:[2]f32 = {1, 1}, position:[3]f32 = {}, tile_source_size:[2]i32 = {}, allocator := context.allocator) -> (tilemap:Tilemap)

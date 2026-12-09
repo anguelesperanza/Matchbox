@@ -19,7 +19,7 @@ mip_counts_and_sizes_halve_down_to_one_pixel :: proc(t:^testing.T) {
 a_black_and_white_check_halves_to_the_grey_of_their_mixed_light :: proc(t:^testing.T) {
 	check := [16]u8{0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255}
 	levels := create_mipmap_levels(check[:], 2, 2)
-	defer delete_mipmap_levels(levels)
+	defer destroy_mipmap_levels(levels)
 	testing.expect_value(t, len(levels), 1)
 	// Half the light is 0.5 linear, sRGB 188. Averaging the bytes would give 128, a much darker grey
 	testing.expect_value(t, [4]u8{levels[0][0], levels[0][1], levels[0][2], levels[0][3]}, [4]u8{188, 188, 188, 255})
@@ -30,6 +30,6 @@ a_see_through_neighbour_does_not_darken_a_colour :: proc(t:^testing.T) {
 	// A red pixel and three clear black ones: the level is the red, a quarter covered, not a dark red
 	pixels := [16]u8{255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 	levels := create_mipmap_levels(pixels[:], 2, 2)
-	defer delete_mipmap_levels(levels)
+	defer destroy_mipmap_levels(levels)
 	testing.expect_value(t, [4]u8{levels[0][0], levels[0][1], levels[0][2], levels[0][3]}, [4]u8{255, 0, 0, 64})
 }

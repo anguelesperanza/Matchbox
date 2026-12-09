@@ -28,4 +28,5 @@ destroy :: proc {
 	destroy_image,
 	destroy_image_font,
 	destroy_tilemap,
+	destroy_skinned_piece,
 }

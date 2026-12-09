@@ -101,7 +101,7 @@ a_nine_slice_keeps_its_corners_and_edge_thickness_and_stretches_the_rest :: proc
 	render_target_start(&target, [4]f32{0, 0, 0, 1})
 	camera_start(create_screen_camera(SIZE))
 	// 40 by 20 units at one pixel a unit: pixels 12..51 across, 22..41 down
-	render_texture_nine_slice(texture, {-20, -10}, {20, 10}, {2, 2, 2, 2})
+	render_texture_nine_slice(texture, {0, 0, 0}, {40, 20}, {2, 2, 2, 2})
 	camera_end()
 	render_target_end()
 	pixels := read_render_target_pixels(target, context.temp_allocator)

@@ -54,7 +54,7 @@ stop_device :: proc(saved: Saved_State) {
 draw_texture :: proc(target: ^Render_Target, texture: Texture) -> []u8 {
 	render_target_start(target, [4]f32{0, 0, 0, 1})
 	camera_start(create_screen_camera(SIZE))
-	render_texture_rectangle(texture, {-SIZE / 2, -SIZE / 2}, {SIZE / 2, SIZE / 2})
+	render_texture_rectangle(texture, {0, 0, 0}, {SIZE, SIZE})
 	camera_end()
 	render_target_end()
 	return read_render_target_pixels(target^, context.temp_allocator)
@@ -102,7 +102,7 @@ update_texture_changes_a_region_in_order_and_a_whole_texture_between_frames :: p
 	red := [2][4]u8{{255, 0, 0, 255}, {255, 0, 0, 255}}
 	render_target_start(&before, [4]f32{0, 0, 0, 1})
 	camera_start(create_screen_camera(SIZE))
-	render_texture_rectangle(texture, {-SIZE / 2, -SIZE / 2}, {SIZE / 2, SIZE / 2})
+	render_texture_rectangle(texture, {0, 0, 0}, {SIZE, SIZE})
 	camera_end()
 	render_target_end()
 	update_texture(texture, &red, {0, 0, 2, 1})
@@ -144,7 +144,7 @@ update_texture_remakes_a_textures_mipmaps :: proc(t: ^testing.T) {
 	update_texture(texture, &blue)
 	render_target_start(&target, [4]f32{0, 0, 0, 1})
 	camera_start(create_screen_camera(SIZE))
-	render_texture_rectangle(texture, {0, 0}, {1, 1}) // pixel (8, 7)
+	render_texture_rectangle(texture, {0, 0, 0}, {1, 1}, pivot = {0, 0}) // pixel (8, 7)
 	camera_end()
 	render_target_end()
 	pixels := read_render_target_pixels(target, context.temp_allocator)

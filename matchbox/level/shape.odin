@@ -10,11 +10,11 @@ package level
 	**A shape is its entity's transform plus a size**, in half-extents, rather
 	than a pair of corners. Moving, turning and scaling it is then the same job
 	as moving anything else, and nothing has to keep two corners in step with
-	each other. A game wants corners, and `shape_bounds` gives them.
+	each other. A game wants corners, and `calculate_shape_bounds` gives them.
 
 	**The level package stores and answers; it does not draw.** The editor draws
 	shapes, and a game that wants to see its own triggers has
-	`mb.render_bounds_wires` for exactly the pair `shape_bounds` returns.
+	`mb.render_bounds_wires` for exactly the pair `calculate_shape_bounds` returns.
 */
 
 import "core:math/linalg"
@@ -46,13 +46,13 @@ SHAPE_DEFAULTS :: Shape_Defaults{size = 0.5, color = {0.35, 0.85, 0.55, 1}}
 	`mb.render_bounds_wires` draws.
 
 		shot: mb.Camera_Shot
-		shot.zone_min, shot.zone_max, _ = level.get_level_shape_bounds(&yard, "hall")
+		shot.zone_min, shot.zone_max, _ = level.calculate_level_shape_bounds(&yard, "hall")
 
 	A turned box answers with the upright box around it, since that is what a
-	pair of corners can say; `shape_contains` is the exact test. Needs
+	pair of corners can say; `is_point_in_shape` is the exact test. Needs
 	`update_level` to have run, like everything that reads a world placement.
 */
-shape_bounds :: proc(level: ^Level, handle: Entity_Handle) -> (low, high: [3]f32, ok: bool) {
+calculate_shape_bounds :: proc(level: ^Level, handle: Entity_Handle) -> (low, high: [3]f32, ok: bool) {
 	entity := get_entity(level, handle)
 	if entity == nil do return {}, {}, false
 
@@ -94,12 +94,12 @@ shape_bounds :: proc(level: ^Level, handle: Entity_Handle) -> (low, high: [3]f32
 }
 
 // The same, for the entity with this name -- what a game reads while it is
-// setting up, beside `get_level_entity_transform`. A name with a slash in it is
+// setting up, beside `get_level_entity_position`. A name with a slash in it is
 // a path through the tree (`find_entity_path`), so the `bounds` inside one
 // group is reachable when every group has one.
-get_level_shape_bounds :: proc(level: ^Level, name: string) -> (low, high: [3]f32, ok: bool) {
+calculate_level_shape_bounds :: proc(level: ^Level, name: string) -> (low, high: [3]f32, ok: bool) {
 	handle := find_entity_path(level, name) or_else Entity_Handle{}
-	return shape_bounds(level, handle)
+	return calculate_shape_bounds(level, handle)
 }
 
 /*
@@ -108,7 +108,7 @@ get_level_shape_bounds :: proc(level: ^Level, name: string) -> (low, high: [3]f3
 	A box is tested in its own space, so a turned box is exact rather than the
 	upright box around it. A point shape contains nothing: it has no inside.
 */
-shape_contains :: proc(level: ^Level, handle: Entity_Handle, point: [3]f32) -> bool {
+is_point_in_shape :: proc(level: ^Level, handle: Entity_Handle, point: [3]f32) -> bool {
 	entity := get_entity(level, handle)
 	if entity == nil do return false
 
@@ -149,6 +149,6 @@ largest_scale :: proc(world: matrix[4, 4]f32) -> f32 {
 }
 
 // What a shape is drawn in: its own colour, or the default when it has none.
-shape_color :: proc(shape: Shape_Component) -> [4]f32 {
+get_shape_color :: proc(shape: Shape_Component) -> [4]f32 {
 	return shape.color if shape.color != {} else SHAPE_DEFAULTS.color
 }

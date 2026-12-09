@@ -19,6 +19,7 @@ import "core:strings"
 import nri "nri"
 
 /*What only a PC skybox has: its texture, a cube for a cube map and a plain 2D one for a panorama. Embedded in Skybox with `using`*/
+@(private)
 Backend_Skybox :: struct {
 	gpu_texture:^nri.Texture,
 	gpu_view:^nri.Descriptor, // a cube view for a cube map

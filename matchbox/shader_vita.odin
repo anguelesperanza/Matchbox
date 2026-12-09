@@ -19,29 +19,34 @@ import "core:reflect"
 import "core:strconv"
 import "core:strings"
 
+@(private)
 Vita_Attribute :: struct {
 	name: string,
 	type: string, // as the file spells it: "[3]f32"
 }
 
+@(private)
 Vita_Uniform :: struct {
 	name:  string, // the Cg global's name
 	type:  string, // "f32", "[4]f32", "matrix[4,4]f32": the type of one element
 	count: int, // 0 for a single value, else the array's length
 }
 
+@(private)
 Vita_Texture :: struct {
 	name: string,
 	slot: int, // the texture unit the fragment program samples it from
 }
 
 // What the Vita reads out of a Vita reflection. The strings point into the text it was read from, so that must outlive it
+@(private)
 Vita_Reflection :: struct {
 	attributes: [dynamic]Vita_Attribute,
 	uniforms:   [dynamic]Vita_Uniform,
 	textures:   [dynamic]Vita_Texture,
 }
 
+@(private)
 destroy_vita_reflection :: proc(reflection: ^Vita_Reflection) {
 	delete(reflection.attributes)
 	delete(reflection.uniforms)
@@ -49,6 +54,7 @@ destroy_vita_reflection :: proc(reflection: ^Vita_Reflection) {
 	reflection^ = {}
 }
 
+@(private)
 Vita_Type_Kind :: enum {
 	SCALAR,
 	VECTOR,
@@ -56,6 +62,7 @@ Vita_Type_Kind :: enum {
 }
 
 // How many floats one element of a uniform's type is made of, and the shape that decides what value fits it
+@(private)
 Vita_Type :: struct {
 	kind:    Vita_Type_Kind,
 	rows:    int,
@@ -64,6 +71,7 @@ Vita_Type :: struct {
 }
 
 /*Reads a type as the reflection spells it. Only float types exist on the Vita side: Cg has no other uniform the language can declare*/
+@(private)
 parse_vita_type :: proc(type: string) -> (shape: Vita_Type, ok: bool) {
 	switch type {
 	case "f32":    return {kind = .SCALAR, rows = 1, columns = 1, floats = 1}, true
@@ -85,6 +93,7 @@ parse_vita_type :: proc(type: string) -> (shape: Vita_Type, ok: bool) {
 }
 
 /*Reads a Vita reflection. On failure `message` names the line and what was wrong with it*/
+@(private)
 parse_vita_reflection :: proc(text: string) -> (reflection: Vita_Reflection, ok: bool, message: string) {
 	text := text
 	line_number := 0
@@ -136,7 +145,8 @@ parse_vita_reflection :: proc(text: string) -> (reflection: Vita_Reflection, ok:
 }
 
 /*Whether the shader reads a normal: its mesh must be a Lit_Vertex one, whether or not it uses the lights*/
-vita_reads_normal :: proc(reflection: ^Vita_Reflection) -> bool {
+@(private)
+is_normal_read_by_vita :: proc(reflection: ^Vita_Reflection) -> bool {
 	for attribute in reflection.attributes {
 		if attribute.name == "normal" do return true
 	}
@@ -144,6 +154,7 @@ vita_reads_normal :: proc(reflection: ^Vita_Reflection) -> bool {
 }
 
 /*The texture unit a shader samples a texture from, by the name the shader gave it*/
+@(private)
 get_vita_texture_slot :: proc(reflection: ^Vita_Reflection, name: string) -> (slot: int, ok: bool) {
 	for texture in reflection.textures {
 		if texture.name == name do return texture.slot, true
@@ -154,6 +165,7 @@ get_vita_texture_slot :: proc(reflection: ^Vita_Reflection, name: string) -> (sl
 // ---- game uniforms ----------------------------------------------------------------------------------------------
 
 // One game uniform: where its floats sit in `Vita_Game_Uniforms.values`
+@(private)
 Vita_Game_Entry :: struct {
 	name:   string,
 	type:   string, // the type of one element, as the reflection spells it
@@ -167,6 +179,7 @@ Vita_Game_Entry :: struct {
 	order the file lists them. The renderer writes the whole thing to the program on each draw, because one uniform
 	buffer is shared by every program drawn, so another shader's values would otherwise be what this one reads.
 */
+@(private)
 Vita_Game_Uniforms :: struct {
 	entries: [dynamic]Vita_Game_Entry,
 	values:  [dynamic]f32,
@@ -174,6 +187,7 @@ Vita_Game_Uniforms :: struct {
 }
 
 /*Makes the holder for a shader's game uniforms: every uniform in the reflection that is not the engine's, set to zero*/
+@(private)
 create_vita_game_uniforms :: proc(reflection: ^Vita_Reflection) -> (game: Vita_Game_Uniforms) {
 	// The engine's are told apart by prefix (frame_, render_, lights_, skin_), which takes in the Vita's render_shininess,
 	// render_specular_strength and render_alpha_cutoff too: the same rule as the 3DS
@@ -195,6 +209,7 @@ create_vita_game_uniforms :: proc(reflection: ^Vita_Reflection) -> (game: Vita_G
 	return
 }
 
+@(private)
 destroy_vita_game_uniforms :: proc(game: ^Vita_Game_Uniforms) {
 	delete(game.entries)
 	delete(game.values)
@@ -207,6 +222,7 @@ destroy_vita_game_uniforms :: proc(game: ^Vita_Game_Uniforms) {
 	because the Cg side is written transposed to read that memory (docs/shader_cg.md, "Matrices"). `message` says what is
 	wrong when `ok` is false, and then nothing was changed: a refused value must not wipe the old one.
 */
+@(private)
 set_vita_game_value :: proc(game: ^Vita_Game_Uniforms, name: string, value: any) -> (ok: bool, message: string) {
 	for &entry in game.entries {
 		if entry.name != name do continue
@@ -254,7 +270,7 @@ join_message :: proc(parts: []string) -> string {
 pack_vita_element :: proc(destination: []f32, shape: Vita_Type, value: any) -> bool {
 	switch shape.kind {
 	case .SCALAR:
-		number, ok := value_as_f32(value)
+		number, ok := get_value_as_f32(value)
 		if ok == false do return false
 		destination[0] = number
 		return true

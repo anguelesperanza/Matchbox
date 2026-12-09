@@ -25,19 +25,19 @@ LOADS := [?]int{1, 2, 4, 8}
 
 draw_editor :: proc(load: int, scroll: ^ui.Scroll_View, dropdown: ^ui.Dropdown) {
 	screen := ui.get_screen_rectangle()
-	font := ui.default_font()
+	font := ui.get_default_font()
 	for copy in 0 ..< load {
 		for panel_index in 0 ..< 3 {
 			left := screen.min.x + 10 + f32(panel_index) * 300
 			panel := ui.create_rectangle({left, screen.max.y - 10 - f32(copy) * 4}, {290, 900})
 			ui.render_rectangle(panel, {0.14, 0.14, 0.18, 1})
-			origin := ui.begin_scroll(scroll, panel, 50 * 18)
+			origin := ui.scroll_start(scroll, panel, 50 * 18)
 			for row in 0 ..< 50 {
 				row_rectangle := ui.create_rectangle({origin.x, origin.y - f32(row) * 18}, {280, 17})
 				ui.render_rectangle(row_rectangle, {0.2, 0.22, 0.3, 1} if row % 2 == 0 else {0.17, 0.18, 0.25, 1})
 				ui.render_text(font, "Entity 0123 - Crate (Prop)", {row_rectangle.min.x + 4, ui.calculate_baseline_centred(font, row_rectangle)}, ui.WHITE)
 			}
-			ui.end_scroll(scroll)
+			ui.scroll_end(scroll)
 		}
 	}
 	for index in 0 ..< 12 {
@@ -61,7 +61,7 @@ main :: proc() {
 		for frame in 0 ..< FRAMES_PER_LOAD {
 			frame_start := time.tick_now()
 			mb.poll_events()
-			ui.begin_frame()
+			ui.frame_start()
 
 			mb.render_start()
 			mb.render_target_start(&target, [4]f32{0.1, 0.1, 0.12, 1})
@@ -84,7 +84,7 @@ main :: proc() {
 			submit_total += time.duration_milliseconds(time.tick_since(submit_start))
 
 			mb.render_end() // waits for the monitor
-			ui.end_frame()
+			ui.frame_end()
 			free_all(context.temp_allocator)
 			if frame >= 10 do frame_total += time.duration_milliseconds(time.tick_since(frame_start))
 		}

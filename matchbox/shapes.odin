@@ -9,6 +9,11 @@ package matchbox
 	A color with alpha below 1 is drawn blended and sorted.
 	Anything else is drawn solid with depth. set_blend_mode overrides both (render.odin)
 	Overlapping solid shapes need different z values
+
+	Every rectangle that is drawn, here and in sprite.odin, is placed the same way: `position` (z is the layer), `size`
+	and a `pivot` defaulting to the centre, so a filled form and its outline swap without moving. Bounds and clips
+	(calculate_sprite_bounds, clip_start, ui's Rectangle) stay `min` and `max` corners: they are asked about rather than
+	drawn, and a corner pair is what a hit test or an intersection wants
 */
 
 import "core:math"
@@ -108,9 +113,9 @@ render_line :: proc(start, end:[3]f32, thickness:f32, color:[4]f32) {
 }
 
 /*
-	A hollow rectangle from `min` (bottom left) to `max` (top right) at depth `z`, its
-	sides `thickness` world units wide, drawn inside the edges so the outer edge is
-	exactly the box. A thickness of half the smaller side or more fills it.
+	A hollow rectangle, placed like render_rectangle: `pivot` is the point of it that sits at `position` and that `rotation`
+	(radians, counter-clockwise) turns about. Its sides are `thickness` world units wide, drawn inside the edges so the
+	outer edge is exactly the rectangle. A thickness of half the smaller side or more fills it.
 
 	Four filled strips rather than a shader: the bottom and top run the full width and
 	the sides fit between them, so no corner is drawn twice and a see-through colour
@@ -120,20 +125,28 @@ render_line :: proc(start, end:[3]f32, thickness:f32, color:[4]f32) {
 	earlier fraction-of-the-size version drew long boxes with fat sides. World units
 	here, like render_line: the camera decides how many pixels that is.
 */
-render_rectangle_outline :: proc(min, max:[2]f32, z:f32, thickness:f32, color:[4]f32) {
-	size := max - min
+render_rectangle_outline :: proc(position:[3]f32, size:[2]f32, thickness:f32, color:[4]f32, rotation:f32 = 0, pivot:[2]f32 = {0.5, 0.5}) {
 	if size.x <= 0 || size.y <= 0 || thickness <= 0 do return
 
 	if thickness * 2 >= size.x || thickness * 2 >= size.y {
-		render_rectangle({min.x, min.y, z}, size, color, pivot = {0, 0})
+		render_rectangle(position, size, color, rotation, pivot)
 		return
 	}
 
+	low := -pivot * size
 	side_height := size.y - thickness * 2
-	render_rectangle({min.x, min.y, z}, {size.x, thickness}, color, pivot = {0, 0}) // bottom
-	render_rectangle({min.x, max.y - thickness, z}, {size.x, thickness}, color, pivot = {0, 0}) // top
-	render_rectangle({min.x, min.y + thickness, z}, {thickness, side_height}, color, pivot = {0, 0}) // left
-	render_rectangle({max.x - thickness, min.y + thickness, z}, {thickness, side_height}, color, pivot = {0, 0}) // right
+	render_outline_strip(position, rotation, low, {size.x, thickness}, color) // bottom
+	render_outline_strip(position, rotation, low + {0, size.y - thickness}, {size.x, thickness}, color) // top
+	render_outline_strip(position, rotation, low + {0, thickness}, {thickness, side_height}, color) // left
+	render_outline_strip(position, rotation, low + {size.x - thickness, thickness}, {thickness, side_height}, color) // right
+}
+
+/*One side of render_rectangle_outline: `corner` is the strip's bottom left measured from the pivot, turned with the whole outline*/
+@(private)
+render_outline_strip :: proc(position:[3]f32, rotation:f32, corner, size:[2]f32, color:[4]f32) {
+	cosine, sine := math.cos(rotation), math.sin(rotation)
+	turned := [2]f32{corner.x * cosine - corner.y * sine, corner.x * sine + corner.y * cosine}
+	render_rectangle({position.x + turned.x, position.y + turned.y, position.z}, size, color, rotation, {0, 0})
 }
 
 /*
@@ -233,42 +246,45 @@ render_rounded_strip :: proc(bottom_left:[3]f32, size:[2]f32, color:[4]f32) {
 }
 
 /*
-	The outline of a rounded rectangle from `min` (bottom left) to `max` (top right), `thickness` wide inside its edge, as
-	render_rectangle_outline. A thickness of half the shorter side or more fills it. A thickness past the radius keeps the
-	outside round and leaves the inside square: the corner is a full sector with a filler beside it, still nothing drawn twice
+	The outline of a rounded rectangle, placed like render_rounded_rectangle (`pivot` at `position`, no rotation),
+	`thickness` wide inside its edge, as render_rectangle_outline. A thickness of half the shorter side or more fills it. A
+	thickness past the radius keeps the outside round and leaves the inside square: the corner is a full sector with a filler
+	beside it, still nothing drawn twice
 */
-render_rounded_rectangle_outline :: proc(min, max:[2]f32, z:f32, radius, thickness:f32, color:[4]f32) {
-	size := max - min
+render_rounded_rectangle_outline :: proc(position:[3]f32, size:[2]f32, radius, thickness:f32, color:[4]f32, pivot:[2]f32 = {0.5, 0.5}) {
 	if size.x <= 0 || size.y <= 0 || thickness <= 0 do return
-	shorter := size.x if size.x < size.y else size.y // `min` and `max` are the corners here, as in render_rectangle_outline
+	shorter := min(size.x, size.y)
 	r := clamp(radius, 0, shorter / 2)
+	low := [2]f32{position.x, position.y} - pivot * size
+	high := low + size
+	z := position.z
 	if r <= 0 {
-		render_rectangle_outline(min, max, z, thickness, color)
+		render_rectangle_outline({low.x, low.y, z}, size, thickness, color, pivot = {0, 0})
 		return
 	}
 	if thickness * 2 >= shorter {
-		render_rounded_rectangle({min.x, min.y, z}, size, r, color, pivot = {0, 0})
+		render_rounded_rectangle({low.x, low.y, z}, size, r, color, pivot = {0, 0})
 		return
 	}
 	t := thickness
 	side := r if r > t else t // where the side strips start, above the corner and the bottom strip
-	render_rounded_strip({min.x + r, min.y, z}, {size.x - r * 2, t}, color) // bottom
-	render_rounded_strip({min.x + r, max.y - t, z}, {size.x - r * 2, t}, color) // top
-	render_rounded_strip({min.x, min.y + side, z}, {t, size.y - side * 2}, color) // left
-	render_rounded_strip({max.x - t, min.y + side, z}, {t, size.y - side * 2}, color) // right
+	render_rounded_strip({low.x + r, low.y, z}, {size.x - r * 2, t}, color) // bottom
+	render_rounded_strip({low.x + r, high.y - t, z}, {size.x - r * 2, t}, color) // top
+	render_rounded_strip({low.x, low.y + side, z}, {t, size.y - side * 2}, color) // left
+	render_rounded_strip({high.x - t, low.y + side, z}, {t, size.y - side * 2}, color) // right
 	if t > r {
 		// Between the corner's sector and the side strip, the part of the thick edge the corner does not reach
-		render_rounded_strip({min.x, min.y + r, z}, {r, t - r}, color)
-		render_rounded_strip({max.x - r, min.y + r, z}, {r, t - r}, color)
-		render_rounded_strip({min.x, max.y - t, z}, {r, t - r}, color)
-		render_rounded_strip({max.x - r, max.y - t, z}, {r, t - r}, color)
+		render_rounded_strip({low.x, low.y + r, z}, {r, t - r}, color)
+		render_rounded_strip({high.x - r, low.y + r, z}, {r, t - r}, color)
+		render_rounded_strip({low.x, high.y - t, z}, {r, t - r}, color)
+		render_rounded_strip({high.x - r, high.y - t, z}, {r, t - r}, color)
 	}
 	quarter :: math.PI / 2
 	band := t if t < r else r
-	render_arc({min.x + r, min.y + r, z}, r, band, quarter * 2, quarter * 3, color)
-	render_arc({max.x - r, min.y + r, z}, r, band, quarter * 3, quarter * 4, color)
-	render_arc({max.x - r, max.y - r, z}, r, band, 0, quarter, color)
-	render_arc({min.x + r, max.y - r, z}, r, band, quarter, quarter * 2, color)
+	render_arc({low.x + r, low.y + r, z}, r, band, quarter * 2, quarter * 3, color)
+	render_arc({high.x - r, low.y + r, z}, r, band, quarter * 3, quarter * 4, color)
+	render_arc({high.x - r, high.y - r, z}, r, band, 0, quarter, color)
+	render_arc({low.x + r, high.y - r, z}, r, band, quarter, quarter * 2, color)
 }
 
 /*

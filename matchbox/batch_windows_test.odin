@@ -66,7 +66,7 @@ draw_screen_scene :: proc(texture:Texture, tilemap:Tilemap, font:Font) -> (pixel
 		x, y := f32(index % 8) * 7 - 30, f32(index / 8) * 7 - 30
 		source := [4]f32{f32(index % 2) * 0.5, f32(index % 3 / 2) * 0.5, f32(index % 2) * 0.5 + 0.5, f32(index % 3 / 2) * 0.5 + 0.5}
 		tint := [4]f32{1, 1 - f32(index) / 40, 0.5 + f32(index % 5) / 10, 1 if index % 4 != 0 else 0.6}
-		render_texture_rectangle(texture, {x, y}, {x + 6.3, y + 5.7}, tint = tint, source = source)
+		render_texture_rectangle(texture, {x, y, 0}, {6.3, 5.7}, tint = tint, source = source, pivot = {0, 0})
 		// A solid square between see-through sprites: it has to land over the one before and under the one after
 		if index % 7 == 3 do render_rectangle({x + 2, y + 2, 0}, {4, 4}, {0.2, 0.9, 0.3, 1})
 	}

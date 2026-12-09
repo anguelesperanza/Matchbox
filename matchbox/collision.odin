@@ -125,5 +125,5 @@ is_mouse_over_sprite :: proc(sprite:Sprite, camera:Camera) -> bool {
 */
 render_bounding_box_outline :: proc(sprite:Sprite, color:[4]f32, thickness:f32, in_front:f32 = 0.01) {
 	min, max := calculate_sprite_collision_bounds(sprite)
-	render_rectangle_outline(min, max, sprite.position.z + in_front, thickness, color)
+	render_rectangle_outline({min.x, min.y, sprite.position.z + in_front}, max - min, thickness, color, pivot = {0, 0})
 }

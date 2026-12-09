@@ -19,6 +19,7 @@ import nri "nri"
 // Bytes of typed text kept per frame: a fixed array bound, so a constant. A person types a few characters a frame; a paste would not come through WM_CHAR
 MAX_TEXT_INPUT :: 256
 
+@(private)
 Backend_State :: struct {
 	// Win32
 	window:win.HWND,
@@ -156,6 +157,7 @@ BACKEND_DEFAULTS :: Backend_State {
 }
 
 /*What only a PC render target has besides its texture: what the GPU draws into (gpu_target_windows.odin). The colour is `texture.gpu_texture`*/
+@(private)
 Backend_Render_Target :: struct {
 	gpu_msaa:^nri.Texture, // drawn into when multisampled, then resolved into the colour
 	gpu_depth:^nri.Texture,
@@ -167,6 +169,7 @@ Backend_Render_Target :: struct {
 }
 
 /*What only a PC texture has: the GPU texture and the view a draw samples it through. Embedded in Texture with `using`*/
+@(private)
 Backend_Texture :: struct {
 	gpu_texture:^nri.Texture,
 	gpu_view:^nri.Descriptor,

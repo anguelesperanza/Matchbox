@@ -132,7 +132,7 @@ when !VITA {
 		texture.height = height
 		set_texture_sampling(&texture, filter)
 
-		meta := default_texture_meta()
+		meta := get_default_texture_meta()
 		texture.pixels_per_unit = meta.pixels_per_unit
 		texture.source_pixels_per_unit = meta.source_pixels_per_unit
 		texture.columns = meta.columns
@@ -254,7 +254,7 @@ when !VITA {
 		ensure(path_ok, "Image path is too long")
 
 		bytes, read_ok := read_file_bytes(string(path))
-		if read_ok == false || bytes == nil do return default_texture_meta(), false
+		if read_ok == false || bytes == nil do return get_default_texture_meta(), false
 		defer delete(bytes)
 
 		error:string

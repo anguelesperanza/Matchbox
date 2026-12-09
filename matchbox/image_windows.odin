@@ -23,6 +23,7 @@ import "core:strings"
 import stbi "vendor:stb/image"
 import stbtt "vendor:stb/truetype"
 
+@(private)
 Backend_Image_Font :: struct {
 	info:stbtt.fontinfo,
 }

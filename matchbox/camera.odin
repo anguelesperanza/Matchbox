@@ -54,7 +54,7 @@ calculate_camera_view_matrix :: proc(camera:Camera) -> matrix[4,4]f32 {
 }
 
 /*The projection in OpenGL clip space (depth -1..1). A backend with another depth range adapts it*/
-calculate_camera_projection_gl :: proc(camera:Camera, aspect:f32) -> matrix[4, 4]f32 {
+calculate_camera_projection :: proc(camera:Camera, aspect:f32) -> matrix[4, 4]f32 {
 	switch camera.projection {
 	case .PERSPECTIVE:
 		return linalg.matrix4_perspective_f32(linalg.to_radians(camera.fov_y), aspect, camera.near, camera.far)
@@ -182,7 +182,7 @@ calculate_rotation_euler :: proc(pitch:f32 = 0, yaw:f32 = 0, roll:f32 = 0) -> qu
 /*Eases the camera toward `target` (world x, y). Call once per frame.
 `speed` is how fast it catches up; 0 means it doesn't move.
 The camera keeps looking straight ahead: position and target move together*/
-camera_follow :: proc(camera:^Camera, target:[2]f32, speed:f32, delta_time:f32) {
+follow_camera :: proc(camera:^Camera, target:[2]f32, speed:f32, delta_time:f32) {
 	// Clamped to 1: a long frame or a high speed would otherwise overshoot and wobble
 	t := min(speed * delta_time, 1)
 	if t <= 0 do return
@@ -246,7 +246,7 @@ calculate_camera_snapped :: proc(camera:Camera, window:[2]f32) -> Camera {
 	return result	
 }
 
-camera_set_pixel_scale :: proc(camera:^Camera, pixels_per_unit:f32, scale:f32, window_height:f32) {
+set_camera_pixel_scale :: proc(camera:^Camera, pixels_per_unit:f32, scale:f32, window_height:f32) {
 	camera.zoom = 1
 	camera.view_height = window_height / (pixels_per_unit * scale)
 }

@@ -12,8 +12,8 @@ package matchbox
 	those frames plus how fast to play them:
 
 		sheet := mb.create_animation_clip(sheet_texture, 0.1) // every frame, 0.1s each
-		walk  := mb.animation_range(sheet, 95, 106)           // frames 95 to 106, inclusive
-		idle  := mb.animation_range(sheet, 67, 74, 0.2)       // a different speed
+		walk  := mb.create_animation_range(sheet, 95, 106)           // frames 95 to 106, inclusive
+		idle  := mb.create_animation_range(sheet, 67, 74, 0.2)       // a different speed
 
 		player := mb.create_animated_sprite_from_clip(idle, 2)
 		...
@@ -74,7 +74,7 @@ Animated_Sprite :: struct {
 	queue_len:int,
 }
 
-/*A clip of the whole sheet, every frame. Cut pieces from it with `animation_range`.
+/*A clip of the whole sheet, every frame. Cut pieces from it with `create_animation_range`.
 A sheet with no .meta file is cut along a best guess at its frames*/
 create_animation_clip :: proc(texture:Texture, seconds_per_frame:f32) -> Animation_Clip {
 	sheet := texture
@@ -104,7 +104,7 @@ create_animation_clip :: proc(texture:Texture, seconds_per_frame:f32) -> Animati
 	than a silent failure. `last` before `first` gives the single frame `first`.
 	`seconds_per_frame` of 0 keeps the speed the clip already has.
 */
-animation_range :: proc(clip:Animation_Clip, first, last:int, seconds_per_frame:f32 = 0) -> Animation_Clip {
+create_animation_range :: proc(clip:Animation_Clip, first, last:int, seconds_per_frame:f32 = 0) -> Animation_Clip {
 	total := max(int(clip.texture.frame_count), 1)
 
 	begin := clamp(first, 0, total - 1)
@@ -275,7 +275,7 @@ calculate_animation_frame :: proc(sprite:Animated_Sprite) -> int {
 /*
 	Whether playback is somewhere in `first ..= last`, counting from 0 in the clip.
 
-	Inclusive at both ends, like `animation_range`. This is what a cancel window
+	Inclusive at both ends, like `create_animation_range`. This is what a cancel window
 	wants: "am I still in the stretch where the input is allowed".
 	`last` before `first` is an empty window and is never inside.
 */

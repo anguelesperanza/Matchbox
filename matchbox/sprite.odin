@@ -148,24 +148,23 @@ destroy_sprite :: proc(sprite:Sprite) {
 }
 
 /*
-	Draws `texture` filling the rectangle from `min` (bottom left) to `max` (top right) at depth `z`, whatever the texture's
-	size: for putting a render target (a 3D viewport) or an icon into a panel. `source` is the part of the texture to show as
+	Draws `texture` filling a rectangle of `size` world units, whatever the texture's size, placed like render_rectangle
+	(`pivot` at `position`, z the layer): for putting a render target (a 3D viewport) or an icon into a panel. `source` is the part of the texture to show as
 	{u0, v0, u1, v1}, where v = 0 is the top of the image, so a part can be cut out or, reversed, flipped. A `tint` with
 	alpha below 1 blends. Unlike render_sprite its size comes from the rectangle, not from pixels and a scale
 */
-render_texture_rectangle :: proc(texture:Texture, min, max:[2]f32, z:f32 = 0, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {0, 0, 1, 1}) {
+render_texture_rectangle :: proc(texture:Texture, position:[3]f32, size:[2]f32, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {0, 0, 1, 1}, pivot:[2]f32 = {0.5, 0.5}) {
 	ensure(texture.width > 0, "render_texture_rectangle needs a texture")
-	size := max - min
 	if size.x <= 0 || size.y <= 0 do return
 
-	centre := [3]f32{(min.x + max.x) * 0.5, (min.y + max.y) * 0.5, z}
+	centre := position + {(0.5 - pivot.x) * size.x, (0.5 - pivot.y) * size.y, 0}
 	model := calculate_model_matrix(centre, linalg.QUATERNIONF32_IDENTITY, {size.x, size.y, 1})
 	queue_render(mbi.sprite_mesh, model, tint, shape_blend(tint), .NONE, texture, source, 0)
 }
 
 /*
-	A texture stretched over the rectangle from `min` (bottom left) to `max` (top right) with its border kept at its own
-	size, for UI panels and buttons: the four corners are drawn unscaled, the four edges stretch along their length only and
+	A texture stretched over a rectangle of `size`, placed like render_rectangle (`pivot` at `position`), with its border
+	kept at its own size, for UI panels and buttons: the four corners are drawn unscaled, the four edges stretch along their length only and
 	the middle stretches both ways. Raylib's DrawTextureNPatch.
 
 	`borders` is how much of each side is border, {left, top, right, bottom} in the texture's pixels (the order of a
@@ -178,10 +177,12 @@ render_texture_rectangle :: proc(texture:Texture, min, max:[2]f32, z:f32 = 0, ti
 	`.BLENDED` by default, unlike a sprite, because a panel's edge is usually soft (a rounded corner, a shadow) and a
 	cut-out would make it jagged
 */
-render_texture_nine_slice :: proc(texture:Texture, min, max:[2]f32, borders:[4]f32, z:f32 = 0, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {}, pixels_per_unit:f32 = 0, mode:Sprite_Mode = .BLENDED) {
+render_texture_nine_slice :: proc(texture:Texture, position:[3]f32, size:[2]f32, borders:[4]f32, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {}, pixels_per_unit:f32 = 0, mode:Sprite_Mode = .BLENDED, pivot:[2]f32 = {0.5, 0.5}) {
 	ensure(texture.width > 0, "render_texture_nine_slice needs a texture")
-	size := max - min
 	if size.x <= 0 || size.y <= 0 do return
+	min := [2]f32{position.x, position.y} - pivot * size
+	max := min + size
+	z := position.z
 	region := source if source[2] > 0 && source[3] > 0 else [4]f32{0, 0, f32(texture.width), f32(texture.height)}
 	units_per_pixel := 1 / (pixels_per_unit if pixels_per_unit > 0 else (texture.pixels_per_unit if texture.pixels_per_unit > 0 else 1))
 

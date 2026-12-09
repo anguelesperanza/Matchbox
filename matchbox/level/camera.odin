@@ -66,7 +66,7 @@ CAMERA_DEFAULTS :: Camera_Component{fov = 70, near = 0.1, far = 1000}
 get_entity_camera :: proc(entity: Entity) -> (camera: mb.Camera, ok: bool) {
 	component := entity.camera.? or_return
 
-	world   := transform_from_matrix(entity.world)
+	world   := calculate_transform_from_matrix(entity.world)
 	forward := linalg.normalize(linalg.quaternion128_mul_vector3(world.rotation, [3]f32{0, 0, -1}))
 	up      := linalg.normalize(linalg.quaternion128_mul_vector3(world.rotation, [3]f32{0, 1, 0}))
 
@@ -84,8 +84,8 @@ get_entity_camera :: proc(entity: Entity) -> (camera: mb.Camera, ok: bool) {
 
 /*
 	The same, for the entity with this name -- what a game reads while it is
-	setting up, beside `get_level_entity_transform` and
-	`get_level_shape_bounds`.
+	setting up, beside `get_level_entity_position` and
+	`calculate_level_shape_bounds`.
 
 		camera, ok := level.get_level_camera(&yard, "hall_shot")
 
@@ -149,7 +149,7 @@ get_level_camera_shot :: proc(
 	return get_entity_camera_shot(level, find_entity_path(level, name) or_else Entity_Handle{}, aim)
 }
 
-// The same, for a group already found -- what walking `level_children` over a
+// The same, for a group already found -- what walking `get_level_children` over a
 // `cameras` empty reads, so a level gains a shot without the game being told
 // its name.
 get_entity_camera_shot :: proc(
@@ -161,7 +161,7 @@ get_entity_camera_shot :: proc(
 	if group == nil do return {}, false
 
 	lens := handle
-	if !has_camera(group^) {
+	if !is_camera_entity(group^) {
 		lens = find_child_camera(level, handle) or_return
 	}
 
@@ -171,7 +171,7 @@ get_entity_camera_shot :: proc(
 	camera := get_entity_camera(entity^) or_return
 	zone   := find_child_zone(level, handle, lens) or_return
 
-	low, high := shape_bounds(level, zone) or_return
+	low, high := calculate_shape_bounds(level, zone) or_return
 
 	return mb.Camera_Shot{
 		position = camera.position,
@@ -180,7 +180,7 @@ get_entity_camera_shot :: proc(
 		// Filled in rather than left at whatever the component holds, so that a
 		// shot reads back the angle it will be rendered at. A zero would be 70
 		// by the time it was drawn and 0 to anything that looked.
-		fov_y    = camera_settings(entity.camera.? or_else {}).fov,
+		fov_y    = calculate_camera_settings(entity.camera.? or_else {}).fov,
 		aim      = aim,
 
 		zone_min = low,
@@ -196,7 +196,7 @@ find_child_camera :: proc(level: ^Level, parent: Entity_Handle) -> (handle: Enti
 
 	id := owner.id
 	for entity, i in level.entities {
-		if entity.parent == id && has_camera(entity) do return {index = i, id = entity.id}, true
+		if entity.parent == id && is_camera_entity(entity) do return {index = i, id = entity.id}, true
 	}
 	return {}, false
 }
@@ -210,7 +210,7 @@ find_child_zone :: proc(level: ^Level, parent, lens: Entity_Handle) -> (handle: 
 
 	id := owner.id
 	for entity, i in level.entities {
-		if entity.parent != id || entity.id == lens.id || has_camera(entity) do continue
+		if entity.parent != id || entity.id == lens.id || is_camera_entity(entity) do continue
 		if _, has_shape := entity.shape.?; has_shape do return {index = i, id = entity.id}, true
 	}
 	return {}, false
@@ -223,7 +223,7 @@ find_child_zone :: proc(level: ^Level, parent, lens: Entity_Handle) -> (handle: 
 	left unset reads as the 70 degrees it will actually be rendered at rather
 	than as a zero that would draw a frustum with no angle.
 */
-camera_settings :: proc(component: Camera_Component) -> Camera_Component {
+calculate_camera_settings :: proc(component: Camera_Component) -> Camera_Component {
 	filled := component
 
 	if filled.fov <= 0           do filled.fov = CAMERA_DEFAULTS.fov
@@ -235,7 +235,7 @@ camera_settings :: proc(component: Camera_Component) -> Camera_Component {
 
 // Whether the entity has a camera on it -- for a caller that wants the
 // question without the camera.
-has_camera :: proc(entity: Entity) -> bool {
+is_camera_entity :: proc(entity: Entity) -> bool {
 	_, ok := entity.camera.?
 	return ok
 }

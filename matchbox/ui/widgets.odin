@@ -101,7 +101,7 @@ BUTTON_STYLE :: Button_Style {
 	something above has claimed the pointer: a button under an open dropdown neither lights up nor answers
 */
 button :: proc(rectangle: Rectangle, text: string, style := BUTTON_STYLE, font: ^Font = nil) -> bool {
-	font := font if font != nil else default_font()
+	font := font if font != nil else get_default_font()
 
 	hovered := !style.disabled && is_pointer_over_rectangle(rectangle) && !is_pointer_claimed()
 
@@ -175,7 +175,7 @@ toggle :: proc(rectangle: Rectangle, value: ^bool, label: string = "", style := 
 		changed = true
 	}
 
-	font := font if font != nil else default_font()
+	font := font if font != nil else get_default_font()
 	side := calculate_rectangle_size(rectangle).y
 	dim := style.disabled_dim if style.disabled_dim > 0 else TOGGLE_STYLE.disabled_dim
 

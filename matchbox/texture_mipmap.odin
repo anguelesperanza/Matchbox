@@ -31,7 +31,7 @@ calculate_mip_size :: proc(width, height:i32, level:i32) -> [2]i32 {
 /*
 	Every level after the first, each made from the one before: RGBA8 sRGB, `width * 4` bytes a row, or numbers kept as
 	they are when `linear` (a normal map, averaged without the decode). `levels[0]` is the level half the size of
-	`pixels`. Freed with delete_mipmap_levels
+	`pixels`. Freed with destroy_mipmap_levels
 */
 create_mipmap_levels :: proc(pixels:[]u8, width, height:i32, allocator := context.allocator, linear := false) -> (levels:[][]u8) {
 	count := calculate_mip_count(width, height)
@@ -47,7 +47,7 @@ create_mipmap_levels :: proc(pixels:[]u8, width, height:i32, allocator := contex
 	return
 }
 
-delete_mipmap_levels :: proc(levels:[][]u8, allocator := context.allocator) {
+destroy_mipmap_levels :: proc(levels:[][]u8, allocator := context.allocator) {
 	for level in levels do delete(level, allocator)
 	delete(levels, allocator)
 }

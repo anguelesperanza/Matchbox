@@ -18,12 +18,14 @@ package matchbox
 import "core:strconv"
 import "core:strings"
 
+@(private)
 Pica_Attribute :: struct {
 	name:  string,
 	type:  string, // as the file spells it: "[3]f32"
 	index: int, // the vertex input register, v<index>
 }
 
+@(private)
 Pica_Uniform :: struct {
 	name:      string, // the name in the .shbin
 	type:      string, // "f32", "[4]f32", "matrix[4,4]f32"
@@ -32,11 +34,13 @@ Pica_Uniform :: struct {
 }
 
 // What the 3DS reads out of a `.3ds.refl`. The strings point into the text it was read from, so that must outlive it
+@(private)
 Pica_Reflection :: struct {
 	attributes: [dynamic]Pica_Attribute,
 	uniforms:   [dynamic]Pica_Uniform,
 }
 
+@(private)
 destroy_pica_reflection :: proc(reflection: ^Pica_Reflection) {
 	delete(reflection.attributes)
 	delete(reflection.uniforms)
@@ -44,6 +48,7 @@ destroy_pica_reflection :: proc(reflection: ^Pica_Reflection) {
 }
 
 /*Reads a `.3ds.refl`. On failure `message` names the line and what was wrong with it*/
+@(private)
 parse_pica_reflection :: proc(text: string) -> (reflection: Pica_Reflection, ok: bool, message: string) {
 	text := text
 	line_number := 0
@@ -93,7 +98,8 @@ parse_pica_reflection :: proc(text: string) -> (reflection: Pica_Reflection, ok:
 }
 
 /*Whether the shader reads a normal: its mesh must be a Lit_Vertex one (attribute 3), whether or not it uses the lighting unit*/
-pica_reads_normal :: proc(reflection: ^Pica_Reflection) -> bool {
+@(private)
+is_normal_read_by_pica :: proc(reflection: ^Pica_Reflection) -> bool {
 	for attribute in reflection.attributes {
 		if attribute.name == "normal" do return true
 	}
@@ -105,6 +111,7 @@ pica_reads_normal :: proc(reflection: ^Pica_Reflection) -> bool {
 	anything else is the game's. (A game uniform that starts with one of them would be taken for the engine's; the
 	shader language reserves those blocks for the engine.)
 */
+@(private)
 is_engine_uniform :: proc(name: string) -> bool {
 	prefixes := [?]string{"frame_", "render_", "lights_", "skin_"}
 	for prefix in prefixes {
@@ -116,12 +123,14 @@ is_engine_uniform :: proc(name: string) -> bool {
 // ---- which shader draws a mesh ----------------------------------------------------------------------------------
 
 // What a loaded game shader can draw. One copy of the rule, for PC (shader_windows.odin) and the 3DS
+@(private)
 Shader_Facts :: struct {
 	has_plain:    bool, // name: Vertex and Lit_Vertex meshes
 	has_skinned:  bool, // name_skinned: Skinned_Vertex meshes
 	reads_normal: bool, // the plain one needs a Lit_Vertex mesh; a plain Vertex one has no normal to give it
 }
 
+@(private)
 Shader_Variant :: enum {
 	NONE, // the built-in draws it
 	PLAIN,
@@ -133,6 +142,7 @@ Shader_Variant :: enum {
 	is drawn by the built-in: drawing it with the plain shader would leave it in its bind pose. A shader that reads the
 	normal draws only lit meshes, so a sprite or a shape falls back to the built-in
 */
+@(private)
 choose_shader_variant :: proc(facts: Shader_Facts, mesh_skinned, mesh_lit: bool) -> Shader_Variant {
 	if mesh_skinned do return .SKINNED if facts.has_skinned else .NONE
 	if facts.has_plain == false do return .NONE
@@ -143,6 +153,7 @@ choose_shader_variant :: proc(facts: Shader_Facts, mesh_skinned, mesh_lit: bool)
 // ---- game uniforms ----------------------------------------------------------------------------------------------
 
 // One game uniform: where its registers sit in `Pica_Game_Uniforms.registers`, and the register the .shbin gave it
+@(private)
 Pica_Game_Entry :: struct {
 	name:      string,
 	type:      string,
@@ -157,6 +168,7 @@ Pica_Game_Entry :: struct {
 	uploaded whole every time the shader is bound, because citro3d keeps one array of registers for every program, so
 	another shader's values would otherwise be what this one reads
 */
+@(private)
 Pica_Game_Uniforms :: struct {
 	entries:   [dynamic]Pica_Game_Entry,
 	registers: [dynamic][4]f32,
@@ -165,6 +177,7 @@ Pica_Game_Uniforms :: struct {
 }
 
 /*Makes the holder for a shader's game uniforms: every uniform in the reflection that is not the engine's, set to zero*/
+@(private)
 create_pica_game_uniforms :: proc(reflection: ^Pica_Reflection) -> (game: Pica_Game_Uniforms) {
 	for uniform in reflection.uniforms {
 		if is_engine_uniform(uniform.name) do continue
@@ -188,6 +201,7 @@ create_pica_game_uniforms :: proc(reflection: ^Pica_Reflection) -> (game: Pica_G
 	return
 }
 
+@(private)
 destroy_pica_game_uniforms :: proc(game: ^Pica_Game_Uniforms) {
 	delete(game.entries)
 	delete(game.registers)
@@ -201,6 +215,7 @@ destroy_pica_game_uniforms :: proc(game: ^Pica_Game_Uniforms) {
 	way the engine's own matrices do. `message` says what is wrong when `ok` is false.
 	Arrays and structs are not here yet: mbsc lists each element or field as a uniform of its own, under a name of its own
 */
+@(private)
 set_pica_game_value :: proc(game: ^Pica_Game_Uniforms, name: string, value: any) -> (ok: bool, message: string) {
 	for &entry in game.entries {
 		if entry.name != name do continue
@@ -235,7 +250,7 @@ concat_message :: proc(parts: []string) -> string {
 pack_pica_value :: proc(rows: [][4]f32, type: string, value: any) -> bool {
 	switch type {
 	case "f32":
-		number, ok := value_as_f32(value)
+		number, ok := get_value_as_f32(value)
 		if ok == false do return false
 		rows[0].x = number
 		return true

@@ -127,7 +127,7 @@ draw_comparison_frame :: proc(size:i32) -> []u8 {
 	// The frame: a clear, the target drawn into its left three quarters, and flat shapes over it
 	clear_background({0.9, 0.5, 0.1, 1})
 	camera_start(create_screen_camera(f32(size)))
-	render_texture_rectangle(target.texture, {-16, -16}, {8, 16})
+	render_texture_rectangle(target.texture, {-16, -16, 0}, {24, 32}, pivot = {0, 0})
 	render_rectangle({10, -8, 0}, {8, 8}, {0.2, 0.8, 0.3, 1})
 	render_rectangle({10, 8, 0}, {6, 10}, {0.8, 0.2, 0.6, 0.5}, rotation = 0.4)
 	for index in 0 ..< 4 do render_rectangle({f32(index) * 3 + 6, 13, 0}, {2, 2}, {0.2, 0.3 + f32(index) * 0.2, 0.9, 1}) // one batched draw

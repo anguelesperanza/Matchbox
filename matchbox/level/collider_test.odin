@@ -86,7 +86,7 @@ test_a_box_collider_describes_the_body_to_make :: proc(t: ^testing.T) {
 	}))
 	defer destroy_level(&level)
 
-	desc, ok := collider_desc(&level, Entity_Handle{index = 0, id = 1})
+	desc, ok := get_collider_description(&level, Entity_Handle{index = 0, id = 1})
 	testing.expect(t, ok, "a collider should describe a body")
 
 	testing.expect_value(t, desc.kind, Collider_Kind.BOX)
@@ -116,7 +116,7 @@ test_a_box_collider_describes_the_body_to_make :: proc(t: ^testing.T) {
 	append_owned_entity(&empty, Entity{id = 1, name = "marker", transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}}})
 	update_level(&empty)
 
-	_, has := collider_desc(&empty, Entity_Handle{index = 0, id = 1})
+	_, has := get_collider_description(&empty, Entity_Handle{index = 0, id = 1})
 	testing.expect(t, !has, "an entity with no collider describes no body")
 	testing.expect_value(t, len(get_level_colliders(&empty, context.temp_allocator)), 0)
 }
@@ -138,7 +138,7 @@ test_scale_reaches_the_collider :: proc(t: ^testing.T) {
 	}, scale = {4, 1, 0.25}))
 	defer destroy_level(&level)
 
-	desc, _ := collider_desc(&level, Entity_Handle{index = 0, id = 1})
+	desc, _ := get_collider_description(&level, Entity_Handle{index = 0, id = 1})
 
 	testing.expect_value(t, desc.half_extents, [3]f32{2, 0.5, 0.125})
 	testing.expect_value(t, desc.offset, [3]f32{0, 1, 0})
@@ -163,7 +163,7 @@ test_a_turned_entity_turns_its_collider_and_its_offset :: proc(t: ^testing.T) {
 	}, rotation = {q.x, q.y, q.z, q.w}))
 	defer destroy_level(&level)
 
-	desc, _ := collider_desc(&level, Entity_Handle{index = 0, id = 1})
+	desc, _ := get_collider_description(&level, Entity_Handle{index = 0, id = 1})
 
 	// `position` is still where the entity is drawn; `offset` is still in the
 	// entity's own space, unturned. Tether turns it.
@@ -209,7 +209,7 @@ test_a_collider_under_a_parent_is_placed_in_the_world :: proc(t: ^testing.T) {
 	level.entities[1].parent = 1
 	update_level(&level)
 
-	desc, ok := collider_desc(&level, Entity_Handle{index = 1, id = 2})
+	desc, ok := get_collider_description(&level, Entity_Handle{index = 1, id = 2})
 	testing.expect(t, ok, "the crate has a collider")
 	testing.expectf(t, near(desc.center, {10, 1, -2}), "crate centre at %v, want {{10, 1, -2}}", desc.center)
 	testing.expect_value(t, desc.body, Collider_Body.DYNAMIC)
@@ -236,7 +236,7 @@ test_a_capsule_takes_the_larger_scale_across_its_axis :: proc(t: ^testing.T) {
 	}, scale = {2, 3, 1}))
 	defer destroy_level(&level)
 
-	desc, _ := collider_desc(&level, Entity_Handle{index = 0, id = 1})
+	desc, _ := get_collider_description(&level, Entity_Handle{index = 0, id = 1})
 
 	testing.expect_value(t, desc.kind, Collider_Kind.CAPSULE)
 	testing.expect_value(t, desc.radius, f32(0.7))
@@ -371,7 +371,7 @@ test_a_flat_model_is_fitted_to_a_collider_with_an_inside :: proc(t: ^testing.T) 
 
 	read, problems, _ := unmarshal_level(data)
 	defer destroy_level(&read)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 
 	reloaded, _ := read.entities[0].collider.?
 	testing.expect_value(t, reloaded.size, fitted.size)
@@ -415,7 +415,7 @@ test_a_collider_written_by_hand_gets_its_defaults :: proc(t: ^testing.T) {
 
 	level, problems, err := unmarshal_level(transmute([]byte)text)
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 
 	testing.expect_value(t, err, nil)
 
@@ -440,7 +440,7 @@ test_a_collider_written_by_hand_gets_its_defaults :: proc(t: ^testing.T) {
 
 	odd, odd_problems, _ := unmarshal_level(transmute([]byte)bad)
 	defer destroy_level(&odd)
-	defer delete_problems(odd_problems)
+	defer destroy_problems(odd_problems)
 
 	testing.expect_value(t, len(odd_problems), 1)
 }
@@ -467,7 +467,7 @@ test_a_collider_survives_the_file_and_an_older_level_still_loads :: proc(t: ^tes
 
 	read, problems, unmarshal_err := unmarshal_level(first)
 	defer destroy_level(&read)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 
 	testing.expect_value(t, unmarshal_err, nil)
 	testing.expect_value(t, len(problems), 0)
@@ -491,7 +491,7 @@ test_a_collider_survives_the_file_and_an_older_level_still_loads :: proc(t: ^tes
 
 	old, old_problems, old_err := unmarshal_level(transmute([]byte)older)
 	defer destroy_level(&old)
-	defer delete_problems(old_problems)
+	defer destroy_problems(old_problems)
 
 	testing.expect_value(t, old_err, nil)
 	_, any_collider := old.entities[0].collider.?

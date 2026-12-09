@@ -33,10 +33,10 @@ main :: proc() {
 	sheet := mb.create_animation_clip(shia_texture, 0.1)
 
 	// Frame numbers from shia-test's anim_list.txt
-	idle := mb.animation_range(sheet, 67, 74)
-	walk := mb.animation_range(sheet, 95, 106)
-	run := mb.animation_range(sheet, 113, 118, 0.07)
-	attack := mb.animation_range(sheet, 0, 5)
+	idle := mb.create_animation_range(sheet, 67, 74)
+	walk := mb.create_animation_range(sheet, 95, 106)
+	run := mb.create_animation_range(sheet, 113, 118, 0.07)
+	attack := mb.create_animation_range(sheet, 0, 5)
 
 	shia := mb.create_animated_sprite_from_clip(idle, 1, true, 128)
 	shia.position = {2, -1.5, 2}
@@ -84,7 +84,7 @@ main :: proc() {
 
 		pixel_scale := f32(scale)
 		if fractional == true do pixel_scale += 0.5
-		mb.camera_set_pixel_scale(&camera, 16, pixel_scale, f32(mb.get_window_size()[1]))
+		mb.set_camera_pixel_scale(&camera, 16, pixel_scale, f32(mb.get_window_size()[1]))
 
 		// The HUD follows the window: top left and bottom right
 		corner.position = mb.calculate_anchor_position(.TOP_LEFT, {1.5, -1.5})
@@ -123,7 +123,7 @@ main :: proc() {
 		if mb.is_mouse_pressed(.LEFT) && menu_open == false && on_bottom_screen == false && over_corner == false && over_middle == false {
 			follow_target = mb.calculate_mouse_world_position(camera)
 		}
-		mb.camera_follow(&camera, follow_target, 3, dt)
+		mb.follow_camera(&camera, follow_target, 3, dt)
 
 		// 1 idle, 2 walk, 3 run: switching every frame is safe, it only restarts on a change
 		if mb.is_key_pressed(._1) do mb.switch_animation(&shia, idle)

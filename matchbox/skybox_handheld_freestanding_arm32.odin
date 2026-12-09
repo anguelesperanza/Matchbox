@@ -11,6 +11,7 @@ package matchbox
 	destroy_x a target has nothing to free for, so `destroy` keeps one list of types on every target (destroy.odin)
 */
 
+@(private)
 Backend_Skybox :: struct {}
 
 create_skybox_cubemap :: proc(faces:[6]rawptr, face_size:i32) -> (skybox:Skybox) {

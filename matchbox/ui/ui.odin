@@ -11,12 +11,12 @@ package ui
 	that only draws sprites does not carry it. PC only: it needs a mouse and the clip.
 
 	**Screen units, +Y up.** Everything is measured in the units of Matchbox's screen pass (set_screen_height), the origin
-	at the middle of the window. begin_frame sets the screen height to the window's height divided by the UI scale, so at a
+	at the middle of the window. frame_start sets the screen height to the window's height divided by the UI scale, so at a
 	scale of 1 a unit is a window pixel and at 1.5 a 1920 wide window lays out as 1280. Every draw, hit test and pointer
 	position agrees, and text is baked at the scaled size so it stays sharp. Layout runs downwards while +Y is up: a
 	panel's rows go from its top edge towards smaller y.
 
-	**One rectangle convention.** A `Rectangle` is `min` (bottom left) and `max` (top right), the form render_rectangle_outline
+	**One rectangle convention.** A `Rectangle` is `min` (bottom left) and `max` (top right), the form clip_start
 	and calculate_visible_rectangle already use. There is no pivot. `create_rectangle` builds one from a top-left corner and a
 	size, which is how a layout is usually thought of.
 
@@ -50,10 +50,10 @@ UI_State :: struct {
 	// The multiplier from units to window pixels: set by set_scale, 1 until then
 	scale: f32,
 
-	// Counted by begin_frame, for the widgets that must ignore the click that opened them on the frame it happened
+	// Counted by frame_start, for the widgets that must ignore the click that opened them on the frame it happened
 	frame: u64,
 
-	// Seconds since the window opened, as of begin_frame. A status line's fade and a caret's blink run off this, so a test can set it
+	// Seconds since the window opened, as of frame_start. A status line's fade and a caret's blink run off this, so a test can set it
 	time: f64,
 
 	fonts:         Fonts,
@@ -78,7 +78,7 @@ ui_state := UI_State {
 	the scale, and forgets last frame's claim on the pointer. Call once a frame, before anything asks about the pointer, and
 	before the screen pass starts
 */
-begin_frame :: proc() {
+frame_start :: proc() {
 	ui_state.frame += 1
 	ui_state.time = mb.get_time()
 	mb.set_screen_height(f32(mb.get_window_size()[1]) / get_scale())
@@ -87,7 +87,7 @@ begin_frame :: proc() {
 }
 
 /*Ends a frame: shows the pointer shape asked for. After everything that might ask for one, so the last widget to ask wins: the edge being dragged rather than the panel under it*/
-end_frame :: proc() {
+frame_end :: proc() {
 	if ui_state.cursor_wanted != ui_state.cursor_shown {
 		mb.set_cursor_shape(ui_state.cursor_wanted)
 		ui_state.cursor_shown = ui_state.cursor_wanted
@@ -95,7 +95,7 @@ end_frame :: proc() {
 }
 
 /*
-	Asks for a pointer shape for this frame, and the last ask before `end_frame` wins. Use this rather than `mb.set_cursor_shape`: `end_frame`
+	Asks for a pointer shape for this frame, and the last ask before `frame_end` wins. Use this rather than `mb.set_cursor_shape`: `frame_end`
 	puts the shape back to what the widgets asked for, so a direct call is undone on the same frame, or left stuck if nothing asks to change it
 */
 set_cursor_shape :: proc(shape: mb.Cursor_Shape) {

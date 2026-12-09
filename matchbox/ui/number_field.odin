@@ -149,7 +149,7 @@ calculate_number_snapped :: proc(value, step: f32) -> f32 {
 
 @(private)
 render_number_field :: proc(field: ^Number_Field, rectangle: Rectangle, value: f32, style: Number_Field_Style, font: ^Font) {
-	font := font if font != nil else default_font()
+	font := font if font != nil else get_default_font()
 
 	fill: [4]f32
 	switch {
@@ -173,7 +173,7 @@ render_number_field :: proc(field: ^Number_Field, rectangle: Rectangle, value: f
 	buffer: [32]u8
 	text := calculate_number_text(buffer[:], value, style.decimals)
 
-	begin_clip(rectangle)
+	clip_start(rectangle)
 	render_text(font, text, {rectangle.min.x + 8, calculate_baseline_centred(font, rectangle)}, style.text_color)
-	end_clip()
+	clip_end()
 }

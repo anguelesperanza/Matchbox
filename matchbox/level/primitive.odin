@@ -70,7 +70,7 @@ PRIMITIVE_NAMES :: [Primitive_Kind]string{
 
 // The path a level stores a primitive of `kind` under. A temporary string: it
 // is cloned with the level's allocator wherever one is kept.
-primitive_path :: proc(kind: Primitive_Kind, allocator := context.temp_allocator) -> string {
+get_primitive_path :: proc(kind: Primitive_Kind, allocator := context.temp_allocator) -> string {
 	if kind == .NONE do return ""
 	names := PRIMITIVE_NAMES
 	return strings.concatenate({PRIMITIVE_FORMAT.prefix, names[kind]}, allocator)
@@ -84,7 +84,7 @@ primitive_path :: proc(kind: Primitive_Kind, allocator := context.temp_allocator
 	line. That is deliberate: a newer editor's `primitive:capsule` should look
 	like a missing model here, not like a cube.
 */
-primitive_from_path :: proc(path: string) -> Primitive_Kind {
+get_primitive_from_path :: proc(path: string) -> Primitive_Kind {
 	if !strings.has_prefix(path, PRIMITIVE_FORMAT.prefix) do return .NONE
 
 	name  := path[len(PRIMITIVE_FORMAT.prefix):]

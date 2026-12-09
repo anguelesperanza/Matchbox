@@ -68,7 +68,7 @@ test_instancing_round_trips_to_the_same_level :: proc(t: ^testing.T) {
 
 	loaded, problems, err := unmarshal_level(first)
 	defer destroy_level(&loaded)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
 	testing.expectf(t, len(problems) == 0, "a clean instanced file reported problems: %v", problems)
 
@@ -106,12 +106,12 @@ test_instancing_off_gives_the_same_level_as_instancing_on :: proc(t: ^testing.T)
 
 	from_long, long_problems, e1 := unmarshal_level(long)
 	defer destroy_level(&from_long)
-	defer delete_problems(long_problems)
+	defer destroy_problems(long_problems)
 	if !testing.expectf(t, e1 == nil, "unmarshal long: %v", e1) do return
 
 	from_short, short_problems, e2 := unmarshal_level(short)
 	defer destroy_level(&from_short)
-	defer delete_problems(short_problems)
+	defer destroy_problems(short_problems)
 	if !testing.expectf(t, e2 == nil, "unmarshal short: %v", e2) do return
 
 	expect_same_level(t, original, from_long)
@@ -197,7 +197,7 @@ test_an_instance_that_is_not_there_is_reported :: proc(t: ^testing.T) {
 
 	level, problems, err := unmarshal_level(transmute([]byte)string(TEXT))
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
 
 	crate, has_crate := level.entities[0].model.?
@@ -230,7 +230,7 @@ test_expanded_instances_do_not_share_their_path_allocation :: proc(t: ^testing.T
 
 	level, problems, err := unmarshal_level(data)
 	defer destroy_level(&level)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, err == nil, "unmarshal: %v", err) do return
 
 	first  := level.entities[0].model.?.path
@@ -248,15 +248,15 @@ test_a_primitive_path_names_its_kind_and_back :: proc(t: ^testing.T) {
 	for kind in Primitive_Kind {
 		if kind == .NONE do continue
 
-		path := primitive_path(kind, context.temp_allocator)
+		path := get_primitive_path(kind, context.temp_allocator)
 		testing.expectf(t, is_primitive_path(path), "%v became %q, which is not a primitive path", kind, path)
-		testing.expect_value(t, primitive_from_path(path), kind)
+		testing.expect_value(t, get_primitive_from_path(path), kind)
 	}
 
 	// A file is not a primitive, and a prefixed name this build does not know
 	// is a model that will not load rather than the wrong shape.
-	testing.expect_value(t, primitive_from_path("assets/models/crate.gltf"), Primitive_Kind.NONE)
-	testing.expect_value(t, primitive_from_path("primitive:capsule"), Primitive_Kind.NONE)
+	testing.expect_value(t, get_primitive_from_path("assets/models/crate.gltf"), Primitive_Kind.NONE)
+	testing.expect_value(t, get_primitive_from_path("primitive:capsule"), Primitive_Kind.NONE)
 	testing.expect(t, is_primitive_path("primitive:capsule"),
 		"an unknown primitive name must still read as a primitive path, or the loader tries to open it as a file")
 	testing.expect(t, !is_primitive_path("assets/primitive:cube.gltf"),
@@ -279,7 +279,7 @@ test_primitives_round_trip_and_instance :: proc(t: ^testing.T) {
 			name      = strings.clone("block"),
 			transform = {position = {f32(i) * 2, 0, 0}, rotation = {0, 0, 0, 1}, scale = {2, 1, 4}},
 			model     = Model_Component{
-				path         = strings.clone(primitive_path(.CUBE, context.temp_allocator)),
+				path         = strings.clone(get_primitive_path(.CUBE, context.temp_allocator)),
 				tint         = {1, 1, 1, 1},
 				casts_shadow = true,
 			},
@@ -292,7 +292,7 @@ test_primitives_round_trip_and_instance :: proc(t: ^testing.T) {
 
 	loaded, problems, unmarshal_err := unmarshal_level(data)
 	defer destroy_level(&loaded)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	if !testing.expectf(t, unmarshal_err == nil, "unmarshal: %v", unmarshal_err) do return
 	testing.expectf(t, len(problems) == 0, "a level of cubes reported problems: %v", problems)
 
@@ -301,6 +301,6 @@ test_primitives_round_trip_and_instance :: proc(t: ^testing.T) {
 	for entity, i in loaded.entities {
 		model, ok := entity.model.?
 		if !testing.expectf(t, ok, "entities[%d] lost its model", i) do continue
-		testing.expect_value(t, primitive_from_path(model.path), Primitive_Kind.CUBE)
+		testing.expect_value(t, get_primitive_from_path(model.path), Primitive_Kind.CUBE)
 	}
 }

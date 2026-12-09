@@ -33,7 +33,7 @@ meta_parses_the_source_ppu :: proc(t:^testing.T) {
 meta_defaults :: proc(t:^testing.T) {
 	meta, err, _ := parse_texture_meta("")
 	testing.expect_value(t, err, "")
-	testing.expect_value(t, meta, default_texture_meta())
+	testing.expect_value(t, meta, get_default_texture_meta())
 
 	meta, err, _ = parse_texture_meta("columns = 3\nrows = 2")
 	testing.expect_value(t, meta.frame_count, 6)
@@ -107,7 +107,7 @@ guess_leaves_a_plain_picture_as_one_frame :: proc(t:^testing.T) {
 
 	// Opaque and not a whole number of squares
 	meta := calculate_guessed_texture_meta(make_sheet_pixels(10, 7, 1, 1, 1, 0), 10, 7)
-	testing.expect_value(t, meta, default_texture_meta())
+	testing.expect_value(t, meta, get_default_texture_meta())
 
 	// Two blobs with a gap between them that no even split lands on: columns 0-2
 	// and 6-8 of 9. Thirds would leave the middle third empty, so it is one frame
@@ -117,9 +117,9 @@ guess_leaves_a_plain_picture_as_one_frame :: proc(t:^testing.T) {
 			if x <= 2 || x >= 6 do pixels[(y * 9 + x) * 4 + 3] = 255
 		}
 	}
-	testing.expect_value(t, calculate_guessed_texture_meta(pixels, 9, 4), default_texture_meta())
+	testing.expect_value(t, calculate_guessed_texture_meta(pixels, 9, 4), get_default_texture_meta())
 
 	// Nothing drawn at all
 	empty := make([]u8, 16 * 16 * 4, context.temp_allocator)
-	testing.expect_value(t, calculate_guessed_texture_meta(empty, 16, 16), default_texture_meta())
+	testing.expect_value(t, calculate_guessed_texture_meta(empty, 16, 16), get_default_texture_meta())
 }

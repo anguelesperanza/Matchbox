@@ -6,7 +6,8 @@ package matchbox
 */
 
 // A literal like 0.5 or 3 arrives as an f64 or an int; the shader's f32 decides what it means
-value_as_f32 :: proc(value: any) -> (number: f32, ok: bool) {
+@(private)
+get_value_as_f32 :: proc(value: any) -> (number: f32, ok: bool) {
 	switch v in value {
 	case f32: return v, true
 	case f64: return f32(v), true

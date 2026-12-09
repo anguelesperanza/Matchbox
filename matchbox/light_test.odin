@@ -57,9 +57,9 @@ lighting_starts_off :: proc(t:^testing.T) {
 // Zero in an ambient occlusion setting is its default, and a strength past 1 is held at 1: more than all of the ambient cannot be taken away
 @(test)
 the_ambient_occlusion_defaults_fill_the_zeros :: proc(t:^testing.T) {
-	testing.expect_value(t, get_ambient_occlusion_settings({enabled = true}), Ambient_Occlusion_Settings{enabled = true, radius = 0.5, strength = 1})
-	testing.expect_value(t, get_ambient_occlusion_settings({radius = 2, strength = 0.25}), Ambient_Occlusion_Settings{radius = 2, strength = 0.25})
-	testing.expect_value(t, get_ambient_occlusion_settings({strength = 3}).strength, 1)
+	testing.expect_value(t, calculate_ambient_occlusion_settings({enabled = true}), Ambient_Occlusion_Settings{enabled = true, radius = 0.5, strength = 1})
+	testing.expect_value(t, calculate_ambient_occlusion_settings({radius = 2, strength = 0.25}), Ambient_Occlusion_Settings{radius = 2, strength = 0.25})
+	testing.expect_value(t, calculate_ambient_occlusion_settings({strength = 3}).strength, 1)
 }
 
 // The block is laid out as mbsc's HLSL declares it: ambient, five arrays of 64 rows, the count, padding to a full row
@@ -163,7 +163,7 @@ the_vita_block_sorts_lights_by_kind :: proc(t:^testing.T) {
 @(test)
 area_lights_reach_the_block_facing_outwards :: proc(t:^testing.T) {
 	lighting:Lighting_State
-	lighting.lights[0] = create_area_rect_light({1, 2, 3}, {0, -1, 0}, {1, 0, 0}, 4, 2) // half sizes 2 and 1
+	lighting.lights[0] = create_area_rectangle_light({1, 2, 3}, {0, -1, 0}, {1, 0, 0}, 4, 2) // half sizes 2 and 1
 	lighting.lights[1] = create_area_disk_light({0, 0, 0}, {0, 0, -1}, 1.5)
 	lighting.light_count = 2
 	block := calculate_lights_block(lighting, calculate_camera_view_matrix({position = {0, 0, 5}, target = {0, 0, 0}, up = {0, 1, 0}}))
@@ -212,7 +212,7 @@ the_3ds_depth_is_even_in_distance :: proc(t:^testing.T) {
 	worst:f64
 	for projection in ([?]Projection{.PERSPECTIVE, .ORTHOGRAPHIC}) {
 		camera := Camera{fov_y = 60, near = near, far = far, view_height = 10, projection = projection}
-		clip_from_eye := calculate_camera_projection_gl(camera, 400.0 / 240.0)
+		clip_from_eye := calculate_camera_projection(camera, 400.0 / 240.0)
 		for d in ([?]f32{0.1, 0.5, 2, 4, 6, 8, 11, 50, 99.9}) {
 			clip := clip_from_eye * [4]f32{0.3, -0.2, -d, 1}
 			z := 0.5 * clip.z - 0.5 * clip.w // GL_TO_PICA_DEPTH's third row
@@ -331,7 +331,7 @@ a_lights_size_reaches_its_shadow_tiles :: proc(t:^testing.T) {
 	testing.expect(t, abs(softness.z - math.tan(f32(0.27) * math.PI / 180) / 24) < 1e-7)
 
 	// A 0.4 x 0.4 window: half sides 0.2, so a radius of 0.2 whatever source_radius says
-	window := create_area_rect_light({0, 0, 0}, {0, -1, 0}, {1, 0, 0}, 0.4, 0.4)
+	window := create_area_rectangle_light({0, 0, 0}, {0, -1, 0}, {1, 0, 0}, 0.4, 0.4)
 	window.source_radius = 5
 	testing.expect(t, abs(calculate_shadow_softness(window, shadow, true).z - 0.1) < 1e-6)
 }

@@ -130,12 +130,12 @@ test_a_camera_is_carried_by_its_parent :: proc(t: ^testing.T) {
 
 	This is why `Camera_Component` has no "configured" flag: there is no
 	unconfigured state. `camera3d_defaults` fills the zeros in on the way to
-	the matrix, and `camera_settings` fills the same ones in for the editor, so
+	the matrix, and `calculate_camera_settings` fills the same ones in for the editor, so
 	the number shown is the number rendered.
 */
 @(test)
 test_an_unset_camera_is_the_default_camera :: proc(t: ^testing.T) {
-	filled := camera_settings(Camera_Component{})
+	filled := calculate_camera_settings(Camera_Component{})
 	testing.expect_value(t, filled, CAMERA_DEFAULTS)
 
 	// Matchbox's own cameras have no defaults to compare with, so the numbers are stated: 70 degrees, 0.1 to 1000
@@ -144,12 +144,12 @@ test_an_unset_camera_is_the_default_camera :: proc(t: ^testing.T) {
 	testing.expect_value(t, filled.far, 1000)
 
 	// Only the zeros are filled: anything set is left alone.
-	set := camera_settings(Camera_Component{fov = 35, near = 1, far = 50})
+	set := calculate_camera_settings(Camera_Component{fov = 35, near = 1, far = 50})
 	testing.expect_value(t, set, Camera_Component{fov = 35, near = 1, far = 50})
 
 	// A far plane behind the near one is not a camera; it takes the default
 	// rather than rendering nothing.
-	testing.expect_value(t, camera_settings(Camera_Component{near = 10, far = 2}).far, CAMERA_DEFAULTS.far)
+	testing.expect_value(t, calculate_camera_settings(Camera_Component{near = 10, far = 2}).far, CAMERA_DEFAULTS.far)
 }
 
 @(test)
@@ -167,7 +167,7 @@ test_a_camera_survives_a_save_and_a_load :: proc(t: ^testing.T) {
 	testing.expectf(t, marshal_err == nil, "marshal: %v", marshal_err)
 
 	read, problems, unmarshal_err := unmarshal_level(data, context.temp_allocator)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	testing.expectf(t, unmarshal_err == nil, "unmarshal: %v", unmarshal_err)
 	update_level(&read)
 
@@ -178,7 +178,7 @@ test_a_camera_survives_a_save_and_a_load :: proc(t: ^testing.T) {
 	// An entity with no camera has none, rather than a zeroed one: a `Maybe`
 	// is written as null, which is what keeps "no camera" and "a camera at all
 	// its defaults" apart in the file.
-	testing.expect(t, !has_camera(read.entities[1]), "the crate has no camera")
+	testing.expect(t, !is_camera_entity(read.entities[1]), "the crate has no camera")
 
 	// And by name, which is how a game finds it.
 	camera, found := get_level_camera(&read, "hall_shot")
@@ -286,7 +286,7 @@ test_each_group_answers_with_its_own_shot :: proc(t: ^testing.T) {
 	group, found := find_entity(&level, "cameras")
 	testing.expect(t, found, "the group holding the shots is not there")
 
-	children := level_children(&level, group, context.temp_allocator)
+	children := get_level_children(&level, group, context.temp_allocator)
 	defer delete(children, context.temp_allocator)
 	if !testing.expect_value(t, len(children), 2) do return
 

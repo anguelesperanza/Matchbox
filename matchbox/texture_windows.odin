@@ -110,7 +110,7 @@ update_texture :: proc(texture:Texture, pixels:rawptr, region:[4]i32 = {}) {
 /*A picture with no .meta: one frame, one pixel per unit*/
 @(private = "file")
 set_default_texture_meta :: proc(texture:^Texture) {
-	meta := default_texture_meta()
+	meta := get_default_texture_meta()
 	texture.pixels_per_unit = meta.pixels_per_unit
 	texture.source_pixels_per_unit = meta.source_pixels_per_unit
 	texture.columns = meta.columns
@@ -123,14 +123,14 @@ set_default_texture_meta :: proc(texture:^Texture) {
 load_texture_meta :: proc(image_path:string) -> (meta:Texture_Meta, found:bool) {
 	extension_start := strings.last_index_byte(image_path, '.')
 	if extension_start < 0 {
-		return default_texture_meta(), false
+		return get_default_texture_meta(), false
 	}
 
 	meta_path := strings.concatenate({image_path[:extension_start], ".meta"})
 	defer delete(meta_path)
 
 	if os.is_file(meta_path) == false {
-		return default_texture_meta(), false
+		return get_default_texture_meta(), false
 	}
 
 	bytes, read_err := os.read_entire_file(meta_path, context.allocator)

@@ -67,7 +67,7 @@ render_status :: proc(status: ^Status_Line, top_left: [2]f32, font: ^Font = nil)
 	alpha := calculate_status_alpha(status)
 	if alpha <= 0 do return {}
 
-	font := font if font != nil else default_font()
+	font := font if font != nil else get_default_font()
 	colors := STATUS_COLOR
 	color := colors[status.level]
 	color.a *= alpha

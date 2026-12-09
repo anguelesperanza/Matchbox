@@ -40,13 +40,13 @@ Texture_Meta :: struct {
 }
 
 /*What a texture with no .meta file gets*/
-default_texture_meta :: proc() -> Texture_Meta {
+get_default_texture_meta :: proc() -> Texture_Meta {
 	return Texture_Meta{pixels_per_unit = 1, columns = 1, rows = 1, frame_count = 1}
 }
 
 /*Parses the text of a .meta file. On a problem `error` says what and `line` says where (1 = first line)*/
 parse_texture_meta :: proc(text:string) -> (meta:Texture_Meta, error:string, line:int) {
-	meta = default_texture_meta()
+	meta = get_default_texture_meta()
 	frames_given := false
 
 	rest := text
@@ -150,7 +150,7 @@ parse_texture_meta :: proc(text:string) -> (meta:Texture_Meta, error:string, lin
 */
 @(private)
 calculate_guessed_texture_meta :: proc(pixels:[]u8, width, height:i32) -> Texture_Meta {
-	meta := default_texture_meta()
+	meta := get_default_texture_meta()
 	if width <= 0 || height <= 0 || len(pixels) < int(width * height * 4) {
 		return meta
 	}

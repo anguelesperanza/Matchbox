@@ -126,7 +126,7 @@ outline_is_four_strips_inside_the_box :: proc(t:^testing.T) {
 	}
 
 	// A box from (0,0) to (4,2), sides 0.5 thick
-	render_rectangle_outline({0, 0}, {4, 2}, 3, 0.5, {1, 0, 0, 1})
+	render_rectangle_outline({0, 0, 3}, {4, 2}, 0.5, {1, 0, 0, 1}, pivot = {0, 0})
 	testing.expect_value(t, len(mbi.opaque_items), 4)
 	rectangles := queued_rectangles(mbi.opaque_items[:])
 	testing.expect_value(t, rectangles[0], [2][2]f32{{0, 0}, {4, 0.5}}) // bottom, full width
@@ -139,7 +139,7 @@ outline_is_four_strips_inside_the_box :: proc(t:^testing.T) {
 
 	// Too thick for a hole: one filled rectangle
 	clear(&mbi.opaque_items)
-	render_rectangle_outline({0, 0}, {4, 2}, 3, 1, {1, 0, 0, 1})
+	render_rectangle_outline({0, 0, 3}, {4, 2}, 1, {1, 0, 0, 1}, pivot = {0, 0})
 	testing.expect_value(t, len(mbi.opaque_items), 1)
 	testing.expect_value(t, queued_rectangles(mbi.opaque_items[:])[0], [2][2]f32{{0, 0}, {4, 2}})
 

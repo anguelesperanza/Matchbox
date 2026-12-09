@@ -81,8 +81,15 @@ One carve-out, because the prefixes describe *asking*:
 
 - A procedure that **does** something and reports what happened keeps its verb.
   `button` draws a button and answers whether it was clicked; `is_button` would
-  be a lie. Same for `button_confirm`, `dropdown`, `slider`, `modal_begin`,
+  be a lie. Same for `button_confirm`, `dropdown`, `slider`, `modal_start`,
   `hover_dwell`.
+
+And one exception to action-then-thing:
+
+- **Paired scope procedures are `<thing>_start` / `<thing>_end`** --
+  `camera_start` / `camera_end`, `clip_start` / `clip_end`, ui's
+  `frame_start` / `frame_end`. Never `begin_` / `end_`: the pair reads as
+  one bracket, and every game already opens its frame with `render_start`.
 
 **Why it matters here:** the package used to carry both spellings, and the
 worst of it was inside one family in one file -- the uniform blocks in
@@ -292,12 +299,14 @@ the G2 brief until 2026-11-29; they are kept here because the handoff is now
 rewritten for each session and would lose them.
 
 **Check everything.** Run these after any change, on all three targets. The
-counts are from 2026-12-07.
+counts are from 2026-12-09.
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (307 pass)
-       odin test tools/mbsc                         (147 pass)
+       odin test matchbox                           (386 pass)
+       odin test tools/mbsc                         (150 pass)
+       odin test matchbox/level                     (60 pass)
+       odin test matchbox/ui -define:ODIN_TEST_THREADS=1   (13 pass)
        odin build examples/shia-test ; odin check demo.odin -file
 3DS:   3ds_check.bat                                (the demo at the root)
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local

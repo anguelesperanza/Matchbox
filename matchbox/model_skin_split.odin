@@ -123,7 +123,7 @@ split_skinned_primitive :: proc(vertices:[]Lit_Vertex, influences:[]Skin_Influen
 		missing:[12]u32
 		missing_count := find_missing_joints(triangle, joints, weights, slot_of, &missing)
 		if missing_count > limit {
-			for piece in finished do delete_skinned_piece(piece, allocator)
+			for piece in finished do destroy_skinned_piece(piece, allocator)
 			delete(finished)
 			return nil, false
 		}
@@ -160,7 +160,7 @@ split_skinned_primitive :: proc(vertices:[]Lit_Vertex, influences:[]Skin_Influen
 	return finished[:], true
 }
 
-delete_skinned_piece :: proc(piece:Skinned_Piece, allocator := context.allocator) {
+destroy_skinned_piece :: proc(piece:Skinned_Piece, allocator := context.allocator) {
 	delete(piece.vertices, allocator)
 	delete(piece.indices, allocator)
 	delete(piece.joint_map, allocator)

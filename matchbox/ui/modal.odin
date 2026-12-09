@@ -7,7 +7,7 @@ MODAL_DIM :: [4]f32{0, 0, 0, 0.6}
 /*
 	Something put up over a screen, in two halves like Dropdown:
 
-		ui.modal_begin(&dialog)   // early: takes the pointer
+		ui.modal_start(&dialog)   // early: takes the pointer
 		... the whole screen ...
 		if box, open := ui.modal_overlay(&dialog, {480, 320}); open { ... }
 */
@@ -30,7 +30,7 @@ is_modal_open :: proc(modal: ^Modal) -> bool {
 }
 
 /*Takes the pointer for the frame while the modal is up. Call early*/
-modal_begin :: proc(modal: ^Modal) -> bool {
+modal_start :: proc(modal: ^Modal) -> bool {
 	if modal.open do claim_pointer()
 	return modal.open
 }

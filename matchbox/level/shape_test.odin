@@ -40,19 +40,19 @@ test_a_box_answers_with_its_corners :: proc(t: ^testing.T) {
 	defer destroy_level(&level)
 
     handle := Entity_Handle{index = 0, id = 1}
-	low, high, ok := shape_bounds(&level, handle)
+	low, high, ok := calculate_shape_bounds(&level, handle)
 
 	testing.expect(t, ok, "a box should answer")
 	testing.expect_value(t, low, [3]f32{8, -1, -2})
 	testing.expect_value(t, high, [3]f32{12, 1, 2})
 
 	// By name, the way a game reads it while setting a camera shot up.
-	named_low, named_high, found := get_level_shape_bounds(&level, "hall")
+	named_low, named_high, found := calculate_level_shape_bounds(&level, "hall")
 	testing.expect(t, found, "by name too")
 	testing.expect_value(t, named_low, low)
 	testing.expect_value(t, named_high, high)
 
-	_, _, missing := get_level_shape_bounds(&level, "no such entity")
+	_, _, missing := calculate_level_shape_bounds(&level, "no such entity")
 	testing.expect(t, !missing, "a name that is not there answers false")
 }
 
@@ -64,7 +64,7 @@ test_a_turned_box_answers_with_the_box_around_it :: proc(t: ^testing.T) {
 	level := level_with(shaped(1, "zone", {0, 0, 0}, {kind = .BOX, size = {1, 1, 1}}, rotation = turn))
 	defer destroy_level(&level)
 
-	low, high, ok := shape_bounds(&level, Entity_Handle{index = 0, id = 1})
+	low, high, ok := calculate_shape_bounds(&level, Entity_Handle{index = 0, id = 1})
 	testing.expect(t, ok, "a turned box should answer")
 
 	root_two := math.sqrt_f32(2)
@@ -89,12 +89,12 @@ test_a_point_inside_a_turned_box :: proc(t: ^testing.T) {
 	defer destroy_level(&level)
 
 	handle := Entity_Handle{index = 0, id = 1}
-	testing.expect(t, shape_contains(&level, handle, {0.7071, 0, -0.7071}), "along the long axis, inside")
-	testing.expect(t, !shape_contains(&level, handle, {0.6, 0, 0.6}), "past the near face, outside")
+	testing.expect(t, is_point_in_shape(&level, handle, {0.7071, 0, -0.7071}), "along the long axis, inside")
+	testing.expect(t, !is_point_in_shape(&level, handle, {0.6, 0, 0.6}), "past the near face, outside")
 
 	// And that second point really is inside the corners, which is why the
 	// exact test is worth having.
-	low, high, _ := shape_bounds(&level, handle)
+	low, high, _ := calculate_shape_bounds(&level, handle)
 	inside_bounds := low.x <= 0.6 && 0.6 <= high.x && low.z <= 0.6 && 0.6 <= high.z
 	testing.expect(t, inside_bounds, "the upright box around it does contain that point")
 }
@@ -112,21 +112,21 @@ test_a_sphere_grows_with_its_scale :: proc(t: ^testing.T) {
 	update_level(&level)
 
 	handle := Entity_Handle{index = 1, id = 2}
-	low, high, ok := shape_bounds(&level, handle)
+	low, high, ok := calculate_shape_bounds(&level, handle)
 	testing.expect(t, ok, "a sphere should answer")
 	testing.expect_value(t, low, [3]f32{-1.5, 0.5, -1.5})
 	testing.expect_value(t, high, [3]f32{1.5, 3.5, 1.5})
 
-	testing.expect(t, shape_contains(&level, handle, {1.4, 2, 0}), "inside the grown radius")
-	testing.expect(t, !shape_contains(&level, handle, {1.6, 2, 0}), "outside it")
+	testing.expect(t, is_point_in_shape(&level, handle, {1.4, 2, 0}), "inside the grown radius")
+	testing.expect(t, !is_point_in_shape(&level, handle, {1.6, 2, 0}), "outside it")
 
 	// A point shape has no inside, and no size.
 	point := level_with(shaped(1, "spawn", {1, 2, 3}, {kind = .POINT}))
 	defer destroy_level(&point)
-	low, high, _ = shape_bounds(&point, Entity_Handle{index = 0, id = 1})
+	low, high, _ = calculate_shape_bounds(&point, Entity_Handle{index = 0, id = 1})
 	testing.expect_value(t, low, [3]f32{1, 2, 3})
 	testing.expect_value(t, high, [3]f32{1, 2, 3})
-	testing.expect(t, !shape_contains(&point, Entity_Handle{index = 0, id = 1}, {1, 2, 3}), "a point has no inside")
+	testing.expect(t, !is_point_in_shape(&point, Entity_Handle{index = 0, id = 1}, {1, 2, 3}), "a point has no inside")
 }
 
 // An entity with no shape answers false rather than zero.
@@ -135,9 +135,9 @@ test_an_entity_without_a_shape_answers_false :: proc(t: ^testing.T) {
 	level := level_with(Entity{id = 1, name = "crate", transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}}})
 	defer destroy_level(&level)
 
-	_, _, ok := shape_bounds(&level, Entity_Handle{index = 0, id = 1})
+	_, _, ok := calculate_shape_bounds(&level, Entity_Handle{index = 0, id = 1})
 	testing.expect(t, !ok, "no shape, no bounds")
-	testing.expect(t, !shape_contains(&level, Entity_Handle{index = 0, id = 1}, {0, 0, 0}), "and nothing is inside it")
+	testing.expect(t, !is_point_in_shape(&level, Entity_Handle{index = 0, id = 1}, {0, 0, 0}), "and nothing is inside it")
 }
 
 /*
@@ -158,7 +158,7 @@ test_a_shape_survives_the_file_and_an_older_level_still_loads :: proc(t: ^testin
 	testing.expectf(t, marshal_err == nil, "marshal: %v", marshal_err)
 
 	read, problems, err := unmarshal_level(first, context.temp_allocator)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	testing.expectf(t, err == nil, "unmarshal: %v", err)
 	testing.expectf(t, len(problems) == 0, "a level with shapes should read cleanly: %v", problems)
 
@@ -183,7 +183,7 @@ test_a_shape_survives_the_file_and_an_older_level_still_loads :: proc(t: ^testin
 	}`
 
 	old_level, old_problems, old_err := unmarshal_level(transmute([]byte)older, context.temp_allocator)
-	defer delete_problems(old_problems)
+	defer destroy_problems(old_problems)
 	testing.expectf(t, old_err == nil, "a level from before shapes should load: %v", old_err)
 	testing.expectf(t, len(old_problems) == 0, "and report nothing: %v", old_problems)
 
@@ -208,7 +208,7 @@ test_a_shape_with_no_size_gets_the_defaults :: proc(t: ^testing.T) {
 	}`
 
 	level, problems, err := unmarshal_level(transmute([]byte)bare, context.temp_allocator)
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 	testing.expectf(t, err == nil, "it should load: %v", err)
 
 	box := level.entities[0].shape.? or_else Shape_Component{}
@@ -217,5 +217,5 @@ test_a_shape_with_no_size_gets_the_defaults :: proc(t: ^testing.T) {
 
 	ball := level.entities[1].shape.? or_else Shape_Component{}
 	testing.expect_value(t, ball.size.x, SHAPE_DEFAULTS.size)
-	testing.expect_value(t, shape_color(ball), SHAPE_DEFAULTS.color)
+	testing.expect_value(t, get_shape_color(ball), SHAPE_DEFAULTS.color)
 }

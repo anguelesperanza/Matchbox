@@ -125,7 +125,7 @@ attack_chain :: proc(player: ^Player, dt: f32) {
 
 	// The last `cancel_frame_window` frames of the stage. Asked of the sprite
 	// rather than worked out from current_frame: every clip here is an
-	// animation_range cut of one sheet, so frame_start is rarely 0, and
+	// create_animation_range cut of one sheet, so frame_start is rarely 0, and
 	// subtracting it by hand at each call site is the mistake that puts a
 	// cancel window on the wrong frames of the wrong move.
 	in_cancel_window := matchbox.is_animation_in_window(
@@ -604,46 +604,46 @@ main :: proc() {
 
 	player.run_speed = 800 * PX
 
-	player.anim.idle = matchbox.animation_range(player.anim.sheet, 67, 74, 0.1)
-	player.anim.walk = matchbox.animation_range(player.anim.sheet, 95, 106, 0.1)
-	player.anim.run = matchbox.animation_range(player.anim.sheet, 113, 118, 0.1)
-	player.anim.break_anim = matchbox.animation_range(player.anim.sheet, 119, 123, 0.1)
+	player.anim.idle = matchbox.create_animation_range(player.anim.sheet, 67, 74, 0.1)
+	player.anim.walk = matchbox.create_animation_range(player.anim.sheet, 95, 106, 0.1)
+	player.anim.run = matchbox.create_animation_range(player.anim.sheet, 113, 118, 0.1)
+	player.anim.break_anim = matchbox.create_animation_range(player.anim.sheet, 119, 123, 0.1)
 
 	// 85 is the held crouch pose (common_01_idle_crouch); 83-84 and 86-87 are
 	// the transitions either side of it (common_01_crouch_to_idle/idle_to_crouch) --
 	// per shaia_common01.png, crouch itself is a single frame, not 83.
-	player.anim.crouch         = matchbox.animation_range(player.anim.sheet, 85, 85, 0.1)
-	player.anim.idle_to_crouch = matchbox.animation_range(player.anim.sheet, 86, 87, 0.1)
-	player.anim.crouch_to_idle = matchbox.animation_range(player.anim.sheet, 83, 84, 0.1)
+	player.anim.crouch         = matchbox.create_animation_range(player.anim.sheet, 85, 85, 0.1)
+	player.anim.idle_to_crouch = matchbox.create_animation_range(player.anim.sheet, 86, 87, 0.1)
+	player.anim.crouch_to_idle = matchbox.create_animation_range(player.anim.sheet, 83, 84, 0.1)
 
-	player.anim.jump_begin  = matchbox.animation_range(player.anim.sheet, 129, 129, 0.1)
-	player.anim.jump_up     = matchbox.animation_range(player.anim.sheet, 133, 133, 0.1)
-	player.anim.jump_rise   = matchbox.animation_range(player.anim.sheet, 124, 128, 0.1)
-	player.anim.jump_fall   = matchbox.animation_range(player.anim.sheet, 130, 132, 0.1)
-	player.anim.jump_land   = matchbox.animation_range(player.anim.sheet, 134, 137, 0.1)
-	player.anim.jump_attack = matchbox.animation_range(player.anim.sheet, 60, 66, 0.1)
+	player.anim.jump_begin  = matchbox.create_animation_range(player.anim.sheet, 129, 129, 0.1)
+	player.anim.jump_up     = matchbox.create_animation_range(player.anim.sheet, 133, 133, 0.1)
+	player.anim.jump_rise   = matchbox.create_animation_range(player.anim.sheet, 124, 128, 0.1)
+	player.anim.jump_fall   = matchbox.create_animation_range(player.anim.sheet, 130, 132, 0.1)
+	player.anim.jump_land   = matchbox.create_animation_range(player.anim.sheet, 134, 137, 0.1)
+	player.anim.jump_attack = matchbox.create_animation_range(player.anim.sheet, 60, 66, 0.1)
 
-	player.anim.guard_standing     = matchbox.animation_range(player.anim.sheet, 138, 139, 0.1)
-	player.anim.guard_standing_end = matchbox.animation_range(player.anim.sheet, 139, 139, 0.1)
-	player.anim.guard_crouch       = matchbox.animation_range(player.anim.sheet, 140, 141, 0.1)
-	player.anim.guard_crouch_end   = matchbox.animation_range(player.anim.sheet, 141, 141, 0.1)
+	player.anim.guard_standing     = matchbox.create_animation_range(player.anim.sheet, 138, 139, 0.1)
+	player.anim.guard_standing_end = matchbox.create_animation_range(player.anim.sheet, 139, 139, 0.1)
+	player.anim.guard_crouch       = matchbox.create_animation_range(player.anim.sheet, 140, 141, 0.1)
+	player.anim.guard_crouch_end   = matchbox.create_animation_range(player.anim.sheet, 141, 141, 0.1)
 
 	// The standing combo: four chains, each contributing one hit, chained
 	// F -> F -> F -> F via next_chain. See anim_list.txt.
-	player.anim.atk_chains[0].stages[0] = matchbox.animation_range(player.anim.sheet, 0, 5, 0.1)
+	player.anim.atk_chains[0].stages[0] = matchbox.create_animation_range(player.anim.sheet, 0, 5, 0.1)
 	player.anim.atk_chains[0].cancel_frame_window = 3
 	player.anim.atk_chains[0].next_chain = 1
 
-	player.anim.atk_chains[1].stages[0] = matchbox.animation_range(player.anim.sheet, 6, 11, 0.1)
+	player.anim.atk_chains[1].stages[0] = matchbox.create_animation_range(player.anim.sheet, 6, 11, 0.1)
 	player.anim.atk_chains[1].cancel_frame_window = 3
 	player.anim.atk_chains[1].next_chain = 2
 
-	player.anim.atk_chains[2].stages[0] = matchbox.animation_range(player.anim.sheet, 12, 18, 0.1)
+	player.anim.atk_chains[2].stages[0] = matchbox.create_animation_range(player.anim.sheet, 12, 18, 0.1)
 	player.anim.atk_chains[2].cancel_frame_window = 3
 	player.anim.atk_chains[2].next_chain = 3
 
 	// Combination4 is all 11 frames (0401-0411) -- was truncated to 19,24.
-	player.anim.atk_chains[3].stages[0] = matchbox.animation_range(player.anim.sheet, 19, 29, 0.1)
+	player.anim.atk_chains[3].stages[0] = matchbox.create_animation_range(player.anim.sheet, 19, 29, 0.1)
 	player.anim.atk_chains[3].cancel_frame_window = 3
 	player.anim.atk_chains[3].next_chain = -1   // last hit of the standing combo
 
@@ -651,7 +651,7 @@ main :: proc() {
 	// crouch_update), each dropping back into .CROUCH rather than .IDLE --
 	// per shaia_attack.png, both are reached directly from "crouch", not
 	// chained into each other.
-	player.anim.atk_chains[4].stages[0] = matchbox.animation_range(player.anim.sheet, 45, 50, 0.1)
+	player.anim.atk_chains[4].stages[0] = matchbox.create_animation_range(player.anim.sheet, 45, 50, 0.1)
 
 	// The art for this clip is drawn about 33 pixels left of the crouch it returns
 	// to, so without this the character jumps right when the attack ends. Frame 50
@@ -664,11 +664,11 @@ main :: proc() {
 
 	// Knee: reachable directly from idle (G) and as a cancel out of
 	// Combination1-3 (see attack_chain's queued_knee handling).
-	player.anim.atk_chains[5].stages[0] = matchbox.animation_range(player.anim.sheet, 30, 35, 0.1)
+	player.anim.atk_chains[5].stages[0] = matchbox.create_animation_range(player.anim.sheet, 30, 35, 0.1)
 	player.anim.atk_chains[5].cancel_frame_window = 3
 	player.anim.atk_chains[5].next_chain = -1
 
-	player.anim.atk_chains[6].stages[0] = matchbox.animation_range(player.anim.sheet, 51, 59, 0.1)
+	player.anim.atk_chains[6].stages[0] = matchbox.create_animation_range(player.anim.sheet, 51, 59, 0.1)
 
 	// Frames 51 to 58 are drawn about 26 pixels right of the crouch; frame 59 is
 	// already in place, so it ends up a little left instead
@@ -679,9 +679,9 @@ main :: proc() {
 
 	// run_kick: one move in three parts (begin/kick/end), triggered by F
 	// while running -- auto_advance means no re-press is needed between them.
-	player.anim.atk_chains[7].stages[0] = matchbox.animation_range(player.anim.sheet, 38, 39, 0.1)
-	player.anim.atk_chains[7].stages[1] = matchbox.animation_range(player.anim.sheet, 36, 37, 0.1)
-	player.anim.atk_chains[7].stages[2] = matchbox.animation_range(player.anim.sheet, 40, 44, 0.1)
+	player.anim.atk_chains[7].stages[0] = matchbox.create_animation_range(player.anim.sheet, 38, 39, 0.1)
+	player.anim.atk_chains[7].stages[1] = matchbox.create_animation_range(player.anim.sheet, 36, 37, 0.1)
+	player.anim.atk_chains[7].stages[2] = matchbox.create_animation_range(player.anim.sheet, 40, 44, 0.1)
 	player.anim.atk_chains[7].next_chain    = -1
 	player.anim.atk_chains[7].auto_advance  = true
 
@@ -720,7 +720,7 @@ main :: proc() {
 		}
 
 		movement(&player, dt)
-		matchbox.camera_follow(&camera, {player.position.x, 1.5}, 4, dt)
+		matchbox.follow_camera(&camera, {player.position.x, 1.5}, 4, dt)
 
 		matchbox.render_start()
 		matchbox.clear_background({0.1, 0.1, 0.14, 1})

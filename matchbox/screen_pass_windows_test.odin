@@ -374,7 +374,7 @@ a_texture_fills_the_rectangle_the_right_way_up :: proc(t: ^testing.T) {
 	defer destroy_render_target(&target)
 	render_target_start(&target, [4]f32{0, 0, 0, 1})
 	camera_start(create_screen_camera(SIZE))
-	render_texture_rectangle(texture, {-4, -4}, {4, 4}) // 8 by 8 units, whatever the texture's 2 by 2
+	render_texture_rectangle(texture, {0, 0, 0}, {8, 8}) // 8 by 8 units, whatever the texture's 2 by 2
 	camera_end()
 	render_target_end()
 
@@ -402,7 +402,7 @@ a_texture_is_drawn_as_the_colour_it_was_made :: proc(t: ^testing.T) {
 	defer destroy_render_target(&target)
 	render_target_start(&target, [4]f32{0, 0, 0, 1})
 	camera_start(create_screen_camera(SIZE))
-	render_texture_rectangle(texture, {-4, -4}, {4, 4})
+	render_texture_rectangle(texture, {0, 0, 0}, {8, 8})
 	camera_end()
 	render_target_end()
 

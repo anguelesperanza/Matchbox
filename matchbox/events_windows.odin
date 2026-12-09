@@ -14,6 +14,7 @@ import "core:reflect"
 import "core:unicode/utf8"
 
 /*The window callback procedure for processing events (a win32 requirement)*/
+@(private)
 window_event_proc :: proc "stdcall" (window: win.HWND, message: win.UINT, wParam: win.WPARAM, lParam: win.LPARAM) -> win.LRESULT {
 	context = runtime.default_context()
 	switch message {

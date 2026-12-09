@@ -26,7 +26,7 @@ line numbers) were **not** opened; only the repository and branch were confirmed
 | B6 | not measurable yet | one `Render_Item` per glyph and rectangle; no numbers |
 | C | correct | no widgets |
 | D1 | correct | topology is `TRIANGLELIST` only; `render_line` is flat in XY |
-| D2 | correct | only 2D unprojection and `calculate_camera_projection_gl` |
+| D2 | correct | only 2D unprojection and `calculate_camera_projection` |
 | D3 | correct | `find_asset` looks in `assets/pc/<kind>/` then `assets/<kind>/`; `level` strips `assets/models/` and `assets/images/` |
 | D4 | correct | `load_model_checked` exists; `load_skybox_*` and `load_texture` stop on bad input |
 | D5 | unconfirmed | targets are fixed-size and do not nest, as stated; whether destroy + create between frames is cheap and safe on PC is untested |
@@ -63,7 +63,7 @@ nothing or return zero.
 **Phase 2: the 2D base (B2, B3, B1).** Files: `render_windows.odin`, `render.odin`, `shapes.odin`, `screen.odin`.
 - B2: in a screen pass, one list, stable by z, blend chosen per item. 3D scenes unchanged.
 - B3: clip rectangle in screen units stored on the item, `RSSetScissorRects` at draw, scissor-enabled rasterizer states,
-  a nesting `begin_clip`/`end_clip`, and a read of the current clip.
+  a nesting `clip_start`/`clip_end`, and a read of the current clip.
 - B1: whole-pixel edges (snap the screen camera's origin, or a pixel-snap switch).
 - Check: pixel-readback tests (`read_render_target_pixels`) for a panel over a dim, a clip inside a clip, a 1-unit line at odd and even heights.
 
@@ -134,7 +134,7 @@ sky-crash finding.
 - **7c, scene settings block (PC).** *Done.* One new constant buffer, `Scene_Settings` (exposure, tonemap kind including AGX, fog colour/near/far/density,
   hemisphere ambient sky + ground), read by the lit shaders and the unlit one for fog. `Lighting_Settings` gains the fields as defaulted values that mean
   "as before", so existing scenes draw unchanged (checked pixel for pixel against the old build's numbers).
-- **7d, area lights.** *Done.* `AREA_RECT`/`AREA_DISK` as a closest-point-on-shape approximation in the PC shaders, `matchbox/level` stops flattening them.
+- **7d, area lights.** *Done.* `AREA_RECTANGLE`/`AREA_DISK` as a closest-point-on-shape approximation in the PC shaders, `matchbox/level` stops flattening them.
 - **7e, shadows.** *Done.* One shadow map for the first directional or spot caster: depth-only pass of the casters, 3x3 PCF in the lit shaders, resolution,
   extent and bias settings; `level.draw_level_shadow_casters` already exists. Needs a per-draw custom shader or a built-in depth pipeline.
 - Handhelds: none of 7b-7e is planned for them; `matchbox/level` keeps ignoring what a handheld cannot draw.
@@ -194,7 +194,7 @@ Shapes are untextured quads with no multisampling, so there is nothing to blur; 
 is the one thing an odd height could soften, and it was not measured here. Not seen: any of this on a real screen.
 
 **Phase 3, D1 + D2 done: 2026-11-28 (uncommitted at the time of writing).** `odin test matchbox`: 266 pass.
-*D2:* `ray.odin` (shared by every target, pure maths). The ray and the projection use `calculate_camera_projection_gl` and the view
+*D2:* `ray.odin` (shared by every target, pure maths). The ray and the projection use `calculate_camera_projection` and the view
 matrix, the same ones `camera_start` draws with. Screen points are in screen-pass units (+Y up). Stargate's 28-case ray-box table
 (made in Python by another algorithm) and its plane, sphere, oriented-box and round-trip tests are ported with the cases unchanged;
 the y flip is the only difference. Flipping the ndc y in `calculate_ray_from_screen` fails the round trip.
@@ -214,12 +214,12 @@ region). Both pixel-tested. *B5:* `create_font_metrics`: the same advances and a
 *Cursor shapes:* Stargate's editor also uses a move cursor and two diagonal resizes, so `Cursor_Shape` gained `RESIZE_DIAGONAL_DOWN`,
 `RESIZE_DIAGONAL_UP`, `MOVE` and `NOT_ALLOWED`.
 *The toolkit, `matchbox/ui` (Windows only, 9 files):* ported from Stargate's `ui` package with the geometry turned over. The decisions: units are
-the screen pass's (`begin_frame` sets the screen height to the window height over the UI scale); `Rectangle` is `min`/`max` with
+the screen pass's (`frame_start` sets the screen height to the window height over the UI scale); `Rectangle` is `min`/`max` with
 `create_rectangle(top_left, size)` for layout; the pointer is *claimed* (`claim_pointer`), because `mb.is_mouse_captured` is the OS lock; the
 clip is kept in `ui` as well as forwarded to Matchbox, so hit tests work in a test with no screen pass; text uses Matchbox's fonts through
 `create_font_metrics` and is baked at size x scale, with Matchbox's default font unless `ui_state.font_settings.bytes` is set (Stargate's
 Adapa is its own asset, so it sets it). Names follow the house style: `render_*` draws, `calculate_*` works out, `get_*`, `is_*`; widgets
-that act and answer keep their verbs (`button`, `toggle`, `dropdown`, `context_menu`, `number_field`, `modal_begin`).
+that act and answer keep their verbs (`button`, `toggle`, `dropdown`, `context_menu`, `number_field`, `modal_start`).
 *Tests:* Stargate's ten ported with every number turned over, plus three that did not exist because the arithmetic that flipped was
 untested there: the scroll view (origin, wheel, thumb drag, `scroll_to`) and a dropdown opening upwards. Mutations (the flip test off, the wheel sign
 reversed) each fail a test. *Seen:* `examples/ui-check` ran on this PC with a real mouse and keyboard: widgets, a clipped scroll view, a
@@ -296,7 +296,7 @@ different in the editor; compare one scene side by side before trusting them. Fo
 (`mesh_vertex_lit` has no finish; it computes light in the vertex stage) and not to the 3DS or Vita. Not looked at on a real window.
 
 **Phase 7d, area lights: done 2026-11-28 (uncommitted at the time of writing).** `odin test matchbox`: 279 pass; level 58; `tools/mbsc` 142; 3DS and Vita checks clean.
-`Light_Kind` gains `AREA_RECT` and `AREA_DISK`, `Light` gains `right` and `area_size` (half-extents; a disk's radius in x), with `create_area_rect_light(position, direction, right, width, height, color)` and
+`Light_Kind` gains `AREA_RECTANGLE` and `AREA_DISK`, `Light` gains `right` and `area_size` (half-extents; a disk's radius in x), with `create_area_rectangle_light(position, direction, right, width, height, color)` and
 `create_area_disk_light(position, direction, radius, color)`. *How it is lit:* the nearest point of the shape to each pixel (clamped to the rectangle, or pulled in to the rim for a disk) shines as a point light does,
 with the engine's one distance curve, from the front face only (a pixel behind the shape gets nothing). It is a stand-in for integrating over the shape: exact for a pixel straight in front of a point inside it, and
 a hard-edged, slightly too bright penumbra elsewhere, with none of an area light's soft falloff and no spread highlight. In the block, kinds 3 and 4; the facing (not reversed, unlike a sun's) with the half height in
@@ -308,7 +308,7 @@ disk faces away).
 **Phase 7e, shadows: done 2026-11-28 (uncommitted at the time of writing).** `odin test matchbox`: 282 pass; level 58; `tools/mbsc` 142; `matchbox/ui` 13; 3DS and Vita checks clean.
 One shadow map, for the first sun or spot with `Light.casts_shadow` set. `set_shadow_casting(true/false)` marks what is queued next as a caster (stored per `Render_Item`, so it follows the draw order like `set_shader`);
 `matchbox/level` calls it per model from `casts_shadow` and puts a light's flag on `Light.casts_shadow`. `Shadow_Settings` (in `Lighting_Settings.shadow`) holds `resolution` (2048), `center` and `radius` (20) of the volume a sun's
-orthographic map covers, `depth_bias` (0.002) and `normal_offset` (0.02); zero means the default, `get_shadow_settings` fills them. *How:* at the top of `camera_end` (world passes only) a depth-only pass draws the casters
+orthographic map covers, `depth_bias` (0.002) and `normal_offset` (0.02); zero means the default, `calculate_shadow_settings` fills them. *How:* at the top of `camera_end` (world passes only) a depth-only pass draws the casters
 with the unlit mesh pipeline's vertex shader and no pixel shader into an R32 depth map, then puts the camera's target, viewport and frame constants back. The lit shaders look it up at `t7`/`s7` (declared by mbsc in the generated
 HLSL only) with a comparison sampler and a 3 x 3 grid of taps, so the edge is soft over about three texels; outside the map is lit. The block gains five rows (`lights_shadow_x`..`_w`, the matrix from eye space to the caster's clip space,
 and `lights_shadow_params`: slot, texel, bias, normal offset); only the caster's slot is multiplied by the shadow. *Limits:* skinned and see-through meshes cast nothing; point and area lights cast nothing; one caster; a screen
@@ -346,11 +346,11 @@ New public names so far (the user reads this list at the end):
 | `get_level_lighting(level)` | procedure | `level/draw.odin` |
 | `Level_Ambient.kind`/`.ground_color`, `Level_Fog`, `Lighting_Settings.fog`/`.exposure`/`.tonemap`, `Ambient_Kind`, `Tonemap` | level file types | `level/level.odin` |
 | `light_finish(color, view)` | shader built-in (mbsc, PC only) | `tools/mbsc/builtins.odin`, `docs/shader_language.md` |
-| `Light_Kind.AREA_RECT`, `.AREA_DISK`; `Light.right`, `Light.area_size` | enum values, struct fields | `light.odin` (shared; PC only in effect) |
-| `create_area_rect_light(position, direction, right, width, height, color)`, `create_area_disk_light(position, direction, radius, color)` | procedures | `light.odin` (shared) |
+| `Light_Kind.AREA_RECTANGLE`, `.AREA_DISK`; `Light.right`, `Light.area_size` | enum values, struct fields | `light.odin` (shared; PC only in effect) |
+| `create_area_rectangle_light(position, direction, right, width, height, color)`, `create_area_disk_light(position, direction, radius, color)` | procedures | `light.odin` (shared) |
 | `set_shadow_casting(enabled)` | procedure | `light.odin` (shared; PC only in effect) |
 | `Light.casts_shadow`, `Lighting_Settings.shadow` | struct fields | `light.odin` (shared) |
-| `Shadow_Settings` (`resolution`, `center`, `radius`, `depth_bias`, `normal_offset`), `get_shadow_settings(settings)` | struct, procedure | `light.odin` (shared) |
+| `Shadow_Settings` (`resolution`, `center`, `radius`, `depth_bias`, `normal_offset`), `calculate_shadow_settings(settings)` | struct, procedure | `light.odin` (shared) |
 | `calculate_shadow_matrix(light, settings)` | procedures | `light.odin` (the matrix is PC only) |
 | `Shadow_Map`, `SHADOW_MAP_REGISTER` | struct, constant (a shader register) | `shadow_windows.odin` |
 | `clip_start(min, max)` | procedure | `clip_windows.odin`, handheld stub |
@@ -368,10 +368,10 @@ New public names so far (the user reads this list at the end):
 | `render_bounds_wires(lower, upper, color, model := identity)` | procedure | `lines_windows.odin`, handheld stub |
 | `create_line_mesh(vertices, indices)`, `create_line_geometry()` | procedures | `render_windows.odin`, `mesh.odin` |
 | `render_circle_outline(position, radius, thickness, color)` | procedure | `shapes.odin` |
-| `render_texture_rectangle(texture, min, max, z, tint, source)` | procedure | `sprite.odin` |
+| `render_texture_rectangle(texture, position, size, tint, source, pivot)` | procedure | `sprite.odin` |
 | `create_font_metrics(bytes, pixel_size, pixels_per_unit)` | procedure | `font.odin` |
 | `Cursor_Shape` values `RESIZE_DIAGONAL_DOWN`, `RESIZE_DIAGONAL_UP`, `MOVE`, `NOT_ALLOWED` | enum values | `desktop_input.odin` |
-| the `matchbox/ui` package | package | see its files: `Rectangle`, `create_rectangle`, `create_rectangle_centred`, `calculate_rectangle_size`, `calculate_rectangle_centre`, `calculate_rectangle_intersection`, `get_rectangle_top_left`, `is_point_in_rectangle`, `begin_frame`, `end_frame`, `shutdown`, `set_scale`, `get_scale`, `get_display_scale`, `get_screen_rectangle`, `calculate_pixels`, pointer (`get_pointer_position`, `get_pointer_delta`, `get_pointer_wheel`, `is_button_pressed`, `is_button_held`, `is_button_released`, `claim_pointer`, `release_pointer`, `is_pointer_claimed`, `is_pointer_over_rectangle`), typing (`start_text_input`, `end_text_input`, `is_text_input_open`, `get_text_input`), drawing (`render_rectangle`, `render_rectangle_border`, `render_line`, `render_circle`, `render_circle_outline`, `render_triangle`, `render_texture`, `begin_clip`, `end_clip`, `is_point_in_clip`), text (`get_font`, `default_font`, `calculate_text_size`, `calculate_line_height`, `calculate_baseline_centred`, `render_text`, `wrap_text`), widgets (`button`, `calculate_button_enabled_if`, `toggle`, `Text_Field` with `update_text_field`, `render_text_field`, `set_text_field_text`, `insert_text_field_text`, `place_text_field`, `get_text_field_string`, `destroy_text_field`, `calculate_text_field_height`, `calculate_text_field_label_height`; `number_field`, `is_number_field_active`, `destroy_number_field`; `begin_scroll`, `end_scroll`, `scroll_to`, `get_scroll_max`; `dropdown`, `open_context_menu`, `context_menu`, `render_dropdown_overlay`, `is_dropdown_open`, `close_dropdown`, `calculate_dropdown_list`, `calculate_dropdown_row`, `get_dropdown_row_at`; `open_modal`, `close_modal`, `is_modal_open`, `modal_begin`, `modal_overlay`, `is_modal_dismissed`; `set_status`, `clear_status`, `get_status_text`, `calculate_status_alpha`, `render_status`), and their style and state structs and `*_STYLE` constants |
+| the `matchbox/ui` package | package | see its files: `Rectangle`, `create_rectangle`, `create_rectangle_centred`, `calculate_rectangle_size`, `calculate_rectangle_centre`, `calculate_rectangle_intersection`, `get_rectangle_top_left`, `is_point_in_rectangle`, `frame_start`, `frame_end`, `shutdown`, `set_scale`, `get_scale`, `get_display_scale`, `get_screen_rectangle`, `calculate_pixels`, pointer (`get_pointer_position`, `get_pointer_delta`, `get_pointer_wheel`, `is_button_pressed`, `is_button_held`, `is_button_released`, `claim_pointer`, `release_pointer`, `is_pointer_claimed`, `is_pointer_over_rectangle`), typing (`start_text_input`, `end_text_input`, `is_text_input_open`, `get_text_input`), drawing (`render_rectangle`, `render_rectangle_border`, `render_line`, `render_circle`, `render_circle_outline`, `render_triangle`, `render_texture`, `clip_start`, `clip_end`, `is_point_in_clip`), text (`get_font`, `get_default_font`, `calculate_text_size`, `calculate_line_height`, `calculate_baseline_centred`, `render_text`, `wrap_text`), widgets (`button`, `calculate_button_enabled_if`, `toggle`, `Text_Field` with `update_text_field`, `render_text_field`, `set_text_field_text`, `insert_text_field_text`, `place_text_field`, `get_text_field_string`, `destroy_text_field`, `calculate_text_field_height`, `calculate_text_field_label_height`; `number_field`, `is_number_field_active`, `destroy_number_field`; `scroll_start`, `scroll_end`, `scroll_to`, `get_scroll_max`; `dropdown`, `open_context_menu`, `context_menu`, `render_dropdown_overlay`, `is_dropdown_open`, `close_dropdown`, `calculate_dropdown_list`, `calculate_dropdown_row`, `get_dropdown_row_at`; `open_modal`, `close_modal`, `is_modal_open`, `modal_start`, `modal_overlay`, `is_modal_dismissed`; `set_status`, `clear_status`, `get_status_text`, `calculate_status_alpha`, `render_status`), and their style and state structs and `*_STYLE` constants |
 | `load_texture_checked(filename, filter)` | procedure | `texture_windows.odin` |
 | `load_skybox_panorama_checked(filename)`, `load_skybox_cubemap_checked(filename)` | procedures | `skybox_windows.odin` |
 | `get_asset_names(asset_type, extensions, allocator)` | procedure | `assets_windows.odin` |

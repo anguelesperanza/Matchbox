@@ -175,7 +175,7 @@ test_a_light_turned_about_each_axis :: proc(t: ^testing.T) {
 		// (the component's half-extents, the light's too)
 		entity.light = Light_Component{kind = .AREA_RECT, color = mb.WHITE, intensity = 1, area_size = {1, 0.5}}
 		panel, _ := get_entity_light(entity^)
-		testing.expect_value(t, panel.kind, mb.Light_Kind.AREA_RECT)
+		testing.expect_value(t, panel.kind, mb.Light_Kind.AREA_RECTANGLE)
 		expect_near(t, panel.position, {1, 2, 3}, fmt.tprintf("%s: area light position", what))
 		expect_near(t, panel.direction, c.forward, fmt.tprintf("%s: area light facing", what))
 		expect_near(t, panel.right, c.right, fmt.tprintf("%s: area light width direction", what))
@@ -296,7 +296,7 @@ test_a_path_reaches_the_child_that_shares_its_name_with_another :: proc(t: ^test
 
 	// The world transform is the group's plus the child's, so a path is worth
 	// having only if it answers the right one: -10 + 0, not 10 + 0.
-	expect_near(t, get_level_entity_transform(&level, "fixed_angle_two/camera"), {-10, 3, 0},
+	expect_near(t, get_level_entity_position(&level, "fixed_angle_two/camera"), {-10, 3, 0},
 		"a path read the wrong group's camera")
 }
 
@@ -333,7 +333,7 @@ test_children_are_the_direct_ones_in_list_order :: proc(t: ^testing.T) {
 
 	group, _ := find_entity(&level, "cameras")
 
-	children := level_children(&level, group, context.temp_allocator)
+	children := get_level_children(&level, group, context.temp_allocator)
 	defer delete(children, context.temp_allocator)
 
 	// The two groups and not their four children: one level down, so a shot
@@ -344,7 +344,7 @@ test_children_are_the_direct_ones_in_list_order :: proc(t: ^testing.T) {
 
 	// A handle whose entity has gone answers nothing rather than answering the
 	// roots, which is what an id of 0 would have matched.
-	gone := level_children(&level, Entity_Handle{index = 99, id = 404}, context.temp_allocator)
+	gone := get_level_children(&level, Entity_Handle{index = 99, id = 404}, context.temp_allocator)
 	testing.expect(t, gone == nil, "a dead handle listed children")
 }
 

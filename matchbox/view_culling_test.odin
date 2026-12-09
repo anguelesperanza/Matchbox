@@ -46,7 +46,7 @@ view_culling_matches_projection_test :: proc(t:^testing.T) {
 			{random(-0.5, 0.5, generator), random(-0.5, 0.5, generator), 0})
 
 		// The reference: every corner through the full products, into normalised device coordinates
-		clip := calculate_camera_projection_gl(camera, aspect) * mbi.view * model
+		clip := calculate_camera_projection(camera, aspect) * mbi.view * model
 		low, high := [2]f32{max(f32), max(f32)}, [2]f32{min(f32), min(f32)}
 		for corner in ([4][2]f32{{-0.5, -0.5}, {0.5, -0.5}, {0.5, 0.5}, {-0.5, 0.5}}) {
 			point := clip * [4]f32{corner.x, corner.y, 0, 1}

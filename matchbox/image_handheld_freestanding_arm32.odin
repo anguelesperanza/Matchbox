@@ -9,6 +9,7 @@ package matchbox
 	game written for PC builds, and the first call says why it stops (as skybox_handheld_freestanding_arm32.odin does)
 */
 
+@(private)
 Backend_Image_Font :: struct {}
 
 create_image_font :: proc(bytes:[]u8) -> (font:Image_Font, ok:bool) {

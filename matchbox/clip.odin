@@ -50,7 +50,7 @@ Clip_State :: struct {
 /*
 	Starts clipping the screen pass to a rectangle: until clip_end, what is drawn shows only inside it. `min` is the bottom
 	left and `max` the top right, in the units of the pass (set_screen_height's, +Y up, the origin at the middle), so it is
-	the same rectangle render_rectangle_outline would outline. Only inside screen_start / screen_end.
+	the corners calculate_visible_rectangle gives. Only inside screen_start / screen_end.
 
 	Clips nest: a clip inside a clip is cut down to the area both share, so a dropdown inside a scroll view cannot spill out
 	of the scroll view. A clip made so small that nothing is left draws nothing. Each clip_start needs its clip_end before

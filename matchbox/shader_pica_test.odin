@@ -46,7 +46,7 @@ reads_the_attributes_and_uniforms_of_a_real_reflection :: proc(t: ^testing.T) {
 	testing.expect_value(t, reflection.attributes[3].index, 3)
 	testing.expect_value(t, reflection.uniforms[0].name, "render_model")
 	testing.expect_value(t, reflection.uniforms[0].registers, 4)
-	testing.expect(t, pica_reads_normal(&reflection))
+	testing.expect(t, is_normal_read_by_pica(&reflection))
 }
 
 @(test)
@@ -54,7 +54,7 @@ a_reflection_without_a_normal_does_not_read_one :: proc(t: ^testing.T) {
 	reflection, ok, message := parse_pica_reflection(MIXED_REFLECTION)
 	defer destroy_pica_reflection(&reflection)
 	testing.expect(t, ok, message)
-	testing.expect(t, pica_reads_normal(&reflection) == false)
+	testing.expect(t, is_normal_read_by_pica(&reflection) == false)
 }
 
 @(test)

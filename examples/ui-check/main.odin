@@ -48,7 +48,7 @@ main :: proc() {
 		mb.poll_events()
 		if mb.is_key_pressed(.ESCAPE) do mb.stop_running()
 
-		ui.begin_frame()
+		ui.frame_start()
 		screen := ui.get_screen_rectangle()
 
 		// The 3D view
@@ -73,7 +73,7 @@ main :: proc() {
 		// The widgets, down the left from a top edge
 		x := screen.min.x + 20
 		top := screen.max.y - 60
-		ui.render_text(ui.default_font(), "matchbox/ui check", {x, screen.max.y - 40}, ui.WHITE)
+		ui.render_text(ui.get_default_font(), "matchbox/ui check", {x, screen.max.y - 40}, ui.WHITE)
 
 		if ui.button(ui.create_rectangle({x, top}, {160, 32}), "Click me") {
 			ui.set_status(&state.status, "Button clicked", .INFO, 3)
@@ -98,13 +98,13 @@ main :: proc() {
 		// A scroll view of rows, clipped to its panel
 		panel := ui.create_rectangle({x, top}, {300, 220})
 		ui.render_rectangle(panel, {0.14, 0.14, 0.18, 1})
-		origin := ui.begin_scroll(&state.scroll, panel, 40 * 28)
+		origin := ui.scroll_start(&state.scroll, panel, 40 * 28)
 		for row in 0 ..< 40 {
 			row_rectangle := ui.create_rectangle({origin.x, origin.y - f32(row) * 28}, {280, 26})
 			ui.render_rectangle(row_rectangle, {0.2, 0.22, 0.3, 1} if row % 2 == 0 else {0.17, 0.18, 0.25, 1})
-			ui.render_text(ui.default_font(), fmt.tprintf("Row %d", row), {row_rectangle.min.x + 8, ui.calculate_baseline_centred(ui.default_font(), row_rectangle)}, ui.WHITE)
+			ui.render_text(ui.get_default_font(), fmt.tprintf("Row %d", row), {row_rectangle.min.x + 8, ui.calculate_baseline_centred(ui.get_default_font(), row_rectangle)}, ui.WHITE)
 		}
-		ui.end_scroll(&state.scroll)
+		ui.scroll_end(&state.scroll)
 
 		ui.render_status(&state.status, {x, panel.min.y - 12})
 
@@ -113,14 +113,14 @@ main :: proc() {
 		ui.render_rectangle_border(viewport, {0.4, 0.4, 0.5, 1}, 1)
 		text := "Move the pointer over the ground"
 		if state.hit_valid do text = fmt.tprintf("Ground at x %.2f  z %.2f", state.hit.x, state.hit.z)
-		ui.render_text(ui.default_font(), text, {viewport.min.x, viewport.min.y - 28}, ui.WHITE)
+		ui.render_text(ui.get_default_font(), text, {viewport.min.x, viewport.min.y - 28}, ui.WHITE)
 
 		// Last, so it is on top: the dropdown's open list
 		ui.render_dropdown_overlay(&state.dropdown, OPTIONS)
 
 		mb.screen_end()
 		mb.render_end()
-		ui.end_frame()
+		ui.frame_end()
 		free_all(context.temp_allocator)
 	}
 }

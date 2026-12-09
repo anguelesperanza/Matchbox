@@ -76,7 +76,7 @@ render_gpu_shadow_map :: proc(plan:Shadow_Plan) {
 	shadow := &mbi.shadow_map
 	gpu := &mbi.gpu
 	if !gpu.recording.active do return
-	settings := get_shadow_settings(mbi.lighting.settings.shadow)
+	settings := calculate_shadow_settings(mbi.lighting.settings.shadow)
 	if shadow.gpu_texture == nil || shadow.resolution != settings.resolution {
 		destroy_shadow_map()
 		create_shadow_map(settings.resolution)

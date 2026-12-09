@@ -21,7 +21,7 @@ import mb ".."
 
 Clip_Stack :: struct {
 	rectangles: [mb.MAX_CLIP_DEPTH]Rectangle, // units, each already inside the one below
-	forwarded:  [mb.MAX_CLIP_DEPTH]bool, // whether Matchbox was told, which end_clip has to undo
+	forwarded:  [mb.MAX_CLIP_DEPTH]bool, // whether Matchbox was told, which clip_end has to undo
 	depth:      int,
 }
 
@@ -38,7 +38,7 @@ render_rectangle :: proc(rectangle: Rectangle, fill: [4]f32) {
 /*A border of one even thickness all the way round, inside the rectangle*/
 render_rectangle_border :: proc(rectangle: Rectangle, color: [4]f32, thickness: f32) {
 	if !is_drawing() || color.a <= 0 do return
-	mb.render_rectangle_outline(rectangle.min, rectangle.max, 0, thickness, color)
+	mb.render_rectangle_outline({rectangle.min.x, rectangle.min.y, 0}, calculate_rectangle_size(rectangle), thickness, color, pivot = {0, 0})
 }
 
 render_line :: proc(from, to: [2]f32, color: [4]f32, thickness: f32 = 1) {
@@ -71,7 +71,7 @@ render_rounded_rectangle :: proc(rectangle: Rectangle, radius: f32, fill: [4]f32
 /*A rounded rectangle's border, `thickness` wide inside its edge*/
 render_rounded_rectangle_border :: proc(rectangle: Rectangle, radius: f32, color: [4]f32, thickness: f32) {
 	if !is_drawing() || color.a <= 0 do return
-	mb.render_rounded_rectangle_outline(rectangle.min, rectangle.max, 0, radius, thickness, color)
+	mb.render_rounded_rectangle_outline({rectangle.min.x, rectangle.min.y, 0}, calculate_rectangle_size(rectangle), radius, thickness, color, pivot = {0, 0})
 }
 
 /*Part of a circle's outline, `thickness` wide inside `radius`; angles in radians, counter-clockwise from +x as the screen pass is y up*/
@@ -101,21 +101,21 @@ render_gradient :: proc(rectangle: Rectangle, from, to: [4]f32, vertical := fals
 /*A texture, such as a render target's, filling a rectangle the right way up*/
 render_texture :: proc(texture: mb.Texture, rectangle: Rectangle, tint: [4]f32 = WHITE) {
 	if !is_drawing() || texture.width <= 0 do return
-	mb.render_texture_rectangle(texture, rectangle.min, rectangle.max, 0, tint)
+	mb.render_texture_rectangle(texture, {rectangle.min.x, rectangle.min.y, 0}, calculate_rectangle_size(rectangle), tint, pivot = {0, 0})
 }
 
 // ---- clipping -------------------------------------------------------------------
 
 /*
-	Confines every draw, and every is_pointer_over_rectangle, to `rectangle` until the matching end_clip. Nesting intersects
+	Confines every draw, and every is_pointer_over_rectangle, to `rectangle` until the matching clip_end. Nesting intersects
 	rather than replaces, so a list clipped inside a panel clipped inside a window cannot escape the panel.
 
-		ui.begin_clip(panel)
-		defer ui.end_clip()
+		ui.clip_start(panel)
+		defer ui.clip_end()
 */
-begin_clip :: proc(rectangle: Rectangle) {
+clip_start :: proc(rectangle: Rectangle) {
 	stack := &ui_state.clip
-	ensure(stack.depth < mb.MAX_CLIP_DEPTH, "too many nested begin_clip calls: is an end_clip missing?")
+	ensure(stack.depth < mb.MAX_CLIP_DEPTH, "too many nested clip_start calls: is an clip_end missing?")
 
 	clipped := rectangle
 	if stack.depth > 0 do clipped = calculate_rectangle_intersection(rectangle, stack.rectangles[stack.depth - 1])
@@ -126,9 +126,9 @@ begin_clip :: proc(rectangle: Rectangle) {
 	stack.depth += 1
 }
 
-end_clip :: proc() {
+clip_end :: proc() {
 	stack := &ui_state.clip
-	ensure(stack.depth > 0, "end_clip without a matching begin_clip")
+	ensure(stack.depth > 0, "clip_end without a matching clip_start")
 	stack.depth -= 1
 	if stack.forwarded[stack.depth] do mb.clip_end()
 }

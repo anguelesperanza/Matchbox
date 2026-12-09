@@ -86,7 +86,7 @@ load_level_sky :: proc(level: ^Level) -> bool {
 		return is_level_sky_ready(rt^)
 	}
 
-	unload_level_sky(level)
+	destroy_level_sky(level)
 
 	rt.loaded = true
 	rt.kind   = sky.kind
@@ -152,7 +152,7 @@ set_level_sky :: proc(level: ^Level, kind: Sky_Kind, path: string) {
 
 // Releases the loaded sky, leaving the settings alone: what `destroy_level`
 // calls, and what `load_level_sky` calls before loading another.
-unload_level_sky :: proc(level: ^Level) {
+destroy_level_sky :: proc(level: ^Level) {
 	rt := &level.runtime.sky
 	if is_level_sky_ready(rt^) do mb.destroy_skybox(rt.skybox)
 	delete(rt.path, level_allocator(level))
@@ -160,7 +160,7 @@ unload_level_sky :: proc(level: ^Level) {
 }
 
 /*
-	Draws the level's sky. Call it **first** inside `begin_drawing_3d`, before
+	Draws the level's sky. Call it **first** inside `camera_start`, before
 	anything else in the pass.
 
 	First, because a skybox neither tests nor writes depth (skybox.odin): it is
@@ -169,8 +169,7 @@ unload_level_sky :: proc(level: ^Level) {
 
 	**Its own call rather than the top of `render_level`**, for exactly that: the
 	editor draws its grid between the sky and the level, and a `render_level`
-	that drew the sky would leave no room to. `draw_level_shadow_casters` is
-	its own call for the same kind of reason.
+	that drew the sky would leave no room to.
 
 	Does nothing when there is no sky, so a frame does not have to ask first.
 */
@@ -179,21 +178,21 @@ render_level_sky :: proc(level: ^Level) {
 	if !is_level_sky_ready(rt^) do return
 
 	drawn := rt.skybox
-	drawn.tint = sky_tint(level.settings.sky)
+	drawn.tint = get_sky_tint(level.settings.sky)
 	mb.render_skybox(drawn)
 }
 
 // What a sky is drawn at: its own tint, or white when it has none. A level
 // written before skies existed has a zeroed tint, and a black sky is not what
 // "this file says nothing about tint" should mean.
-sky_tint :: proc(sky: Sky_Settings) -> [4]f32 {
+get_sky_tint :: proc(sky: Sky_Settings) -> [4]f32 {
 	return sky.tint if sky.tint != {} else SKY_DEFAULT_TINT
 }
 
 // Whether the level asks for a sky it could not load, so the editor can say so
 // rather than leave an empty background looking like a sky that is simply
 // dark.
-sky_failed :: proc(level: ^Level) -> bool {
+is_level_sky_failed :: proc(level: ^Level) -> bool {
 	return level.runtime.sky.failed
 }
 
@@ -203,6 +202,6 @@ SKY_PATH_PREFIX :: "assets/images/"
 
 // Whether `skybox` holds a sky: asked for, and the loader's ok recorded as not `failed`. Not Skybox.texture, which only PC has
 @(private)
-is_level_sky_ready :: proc(rt: Sky_Runtime) -> bool {
-	return rt.loaded && !rt.failed && rt.kind != .NONE && rt.path != ""
+is_level_sky_ready :: proc(sky: Sky_Runtime) -> bool {
+	return sky.loaded && !sky.failed && sky.kind != .NONE && sky.path != ""
 }

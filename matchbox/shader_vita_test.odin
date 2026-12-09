@@ -130,7 +130,7 @@ reads_the_attributes_uniforms_and_textures_of_a_real_reflection :: proc(t: ^test
 	testing.expect_value(t, slot, 0)
 	_, missing := get_vita_texture_slot(&reflection, "nothing")
 	testing.expect(t, missing == false)
-	testing.expect(t, vita_reads_normal(&reflection) == false)
+	testing.expect(t, is_normal_read_by_vita(&reflection) == false)
 }
 
 @(test)
@@ -138,7 +138,7 @@ a_reflection_with_a_normal_reads_one_and_arrays_keep_their_count :: proc(t: ^tes
 	reflection, ok, message := parse_vita_reflection(SNOW_VITA_REFLECTION)
 	defer destroy_vita_reflection(&reflection)
 	testing.expect(t, ok, message)
-	testing.expect(t, vita_reads_normal(&reflection))
+	testing.expect(t, is_normal_read_by_vita(&reflection))
 	testing.expect_value(t, reflection.uniforms[len(reflection.uniforms) - 1].name, "lights_cone")
 	testing.expect_value(t, reflection.uniforms[len(reflection.uniforms) - 1].count, 8)
 }

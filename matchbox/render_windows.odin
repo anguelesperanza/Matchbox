@@ -313,7 +313,7 @@ camera_start :: proc(camera:Camera) {
 	mbi.discard_pass = is_top_screen_hidden()
 
 	// linalg builds OpenGL depth (-1..1); GL_TO_D3D_DEPTH converts it to D3D's 0..1
-	view_projection := GL_TO_D3D_DEPTH * calculate_camera_projection_gl(used, aspect) * mbi.view
+	view_projection := GL_TO_D3D_DEPTH * calculate_camera_projection(used, aspect) * mbi.view
 	set_view_culling(used, aspect)
 	mbi.camera_view_projection = view_projection // render_shadow_map puts it back after drawing from the light
 	set_frame_constants(view_projection, mbi.view)

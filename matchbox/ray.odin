@@ -13,7 +13,7 @@ import "core:math/linalg"
 	render_line takes one, and the rectangle is where the 3D view is drawn. A gizmo's lines go from calculate_world_to_screen
 	straight into render_line.
 
-	Everything uses calculate_camera_view_matrix and calculate_camera_projection_gl, which is what camera_start draws with, so
+	Everything uses calculate_camera_view_matrix and calculate_camera_projection, which is what camera_start draws with, so
 	a click and the picture cannot disagree. The GL-to-D3D depth change camera_start makes does not touch x or y
 */
 
@@ -152,7 +152,7 @@ calculate_ray_oriented_box :: proc(ray: Ray, lower, upper: [3]f32, model: matrix
 // What both screen procedures project with, so they cannot differ
 @(private)
 calculate_view_projection :: proc(camera: Camera, aspect: f32) -> matrix[4, 4]f32 {
-	return calculate_camera_projection_gl(camera, aspect) * calculate_camera_view_matrix(camera)
+	return calculate_camera_projection(camera, aspect) * calculate_camera_view_matrix(camera)
 }
 
 // A rectangle with no size would divide by zero everywhere above; one unit square is a wrong answer rather than a NaN

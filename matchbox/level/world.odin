@@ -86,7 +86,7 @@ ENTITY_PATH_SEPARATOR :: '/'
 
 	A name with no separator in it is exactly `find_entity`, which is why the
 	procedures a game calls by name -- `get_level_camera`,
-	`get_level_shape_bounds`, `get_level_entity_transform` -- all read a path
+	`calculate_level_shape_bounds`, `get_level_entity_position` -- all read a path
 	now: an existing call means what it always meant.
 
 	An empty path, or an empty name inside one, is not found. `"a//b"` is a
@@ -135,7 +135,7 @@ find_entity_path :: proc(level: ^Level, path: string) -> (handle: Entity_Handle,
 
 	`delete` the slice when finished.
 */
-level_children :: proc(level: ^Level, parent: Entity_Handle, allocator := context.allocator) -> []Entity_Handle {
+get_level_children :: proc(level: ^Level, parent: Entity_Handle, allocator := context.allocator) -> []Entity_Handle {
 	owner := get_entity(level, parent)
 	if owner == nil do return nil
 
@@ -215,7 +215,7 @@ update_level :: proc(level: ^Level) {
 		for k := top; k >= 0; k -= 1 {
 			i      := rt.resolve_chain[k]
 			entity := &level.entities[i]
-			local  := mb.calculate_transform_matrix(transform_from_level_transform(entity.transform))
+			local  := mb.calculate_transform_matrix(get_transform_from_level_transform(entity.transform))
 
 			if k < top {
 				entity.world = level.entities[rt.resolve_chain[k + 1]].world * local
@@ -235,13 +235,13 @@ update_level :: proc(level: ^Level) {
 
 	Position is exact. Rotation and scale are exact unless a parent is
 	stretched unevenly above a turned child: that makes a skew, which
-	`transform_from_matrix` cannot describe and approximates. `get_world_matrix`
+	`calculate_transform_from_matrix` cannot describe and approximates. `get_world_matrix`
 	is always exact.
 */
 get_world_transform :: proc(level: ^Level, handle: Entity_Handle) -> (transform: mb.Transform, ok: bool) {
 	entity := get_entity(level, handle)
 	if entity == nil do return {}, false
-	return transform_from_matrix(entity.world), true
+	return calculate_transform_from_matrix(entity.world), true
 }
 
 // The entity's world matrix as of the last `update_level`.
@@ -279,35 +279,35 @@ set_world_transform :: proc(level: ^Level, handle: Entity_Handle, transform: mb.
 
 	local := linalg.matrix4_inverse(parent_world) * mb.calculate_transform_matrix(transform)
 
-	entity.transform = level_transform_from_transform(transform_from_matrix(local))
-	entity.world     = parent_world * mb.calculate_transform_matrix(transform_from_level_transform(entity.transform))
+	entity.transform = get_level_transform_from_transform(calculate_transform_from_matrix(local))
+	entity.world     = parent_world * mb.calculate_transform_matrix(get_transform_from_level_transform(entity.transform))
 	return true
 }
 
 // A saved transform as the `mb.Transform` drawing wants. The rotation is
 // stored x y z w, real part last.
-transform_from_level_transform :: proc(t: Level_Transform) -> mb.Transform {
+get_transform_from_level_transform :: proc(transform: Level_Transform) -> mb.Transform {
 	return mb.Transform{
-		position = t.position,
-		rotation = quaternion(x = t.rotation.x, y = t.rotation.y, z = t.rotation.z, w = t.rotation.w),
-		scale    = t.scale,
+		position = transform.position,
+		rotation = quaternion(x = transform.rotation.x, y = transform.rotation.y, z = transform.rotation.z, w = transform.rotation.w),
+		scale    = transform.scale,
 	}
 }
 
 // An `mb.Transform` in the shape a level saves, since JSON cannot hold a
 // quaternion.
-level_transform_from_transform :: proc(t: mb.Transform) -> Level_Transform {
+get_level_transform_from_transform :: proc(transform: mb.Transform) -> Level_Transform {
 	return Level_Transform{
-		position = t.position,
-		rotation = {t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w},
-		scale    = t.scale,
+		position = transform.position,
+		rotation = {transform.rotation.x, transform.rotation.y, transform.rotation.z, transform.rotation.w},
+		scale    = transform.scale,
 	}
 }
 
-/*Gets the transform information of an entity in a provided level, by the entity name or path (`find_entity_path`)*/
-get_level_entity_transform :: proc(level_instance: ^Level, name:string) -> [3]f32 {
-	entity := find_entity_path(level_instance, name) or_else Entity_Handle{}
-	if t, ok := get_world_transform(level_instance, entity); ok do return t.position
+/*Where an entity is in the world, by the entity name or path (`find_entity_path`); the origin when there is none*/
+get_level_entity_position :: proc(level: ^Level, name:string) -> [3]f32 {
+	entity := find_entity_path(level, name) or_else Entity_Handle{}
+	if transform, ok := get_world_transform(level, entity); ok do return transform.position
 	return {0, 0, 0}
 }
 
@@ -346,13 +346,13 @@ level_allocator :: proc(level: ^Level) -> runtime.Allocator {
 	a camera's aim). Kept here and not in Matchbox: only a level stores a transform as a matrix. A mirrored matrix
 	(negative determinant) puts the mirror on x. Shear cannot be held by a Transform; the result is the nearest shear-free one
 */
-transform_from_matrix :: proc(m: matrix[4, 4]f32) -> mb.Transform {
-	position := [3]f32{m[0, 3], m[1, 3], m[2, 3]}
-	x := [3]f32{m[0, 0], m[1, 0], m[2, 0]}
-	y := [3]f32{m[0, 1], m[1, 1], m[2, 1]}
-	z := [3]f32{m[0, 2], m[1, 2], m[2, 2]}
+calculate_transform_from_matrix :: proc(world: matrix[4, 4]f32) -> mb.Transform {
+	position := [3]f32{world[0, 3], world[1, 3], world[2, 3]}
+	x := [3]f32{world[0, 0], world[1, 0], world[2, 0]}
+	y := [3]f32{world[0, 1], world[1, 1], world[2, 1]}
+	z := [3]f32{world[0, 2], world[1, 2], world[2, 2]}
 	scale := [3]f32{linalg.length(x), linalg.length(y), linalg.length(z)}
-	if linalg.determinant(m) < 0 do scale.x = -scale.x
+	if linalg.determinant(world) < 0 do scale.x = -scale.x
 
 	rotation := linalg.QUATERNIONF32_IDENTITY
 	if scale.x != 0 && scale.y != 0 && scale.z != 0 {

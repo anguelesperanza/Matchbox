@@ -33,7 +33,7 @@ Input :: struct {
 	buttons: [mb.Mouse]Button_State,
 
 	/*
-		Whether something on top has claimed the pointer this frame. False again at the next begin_frame.
+		Whether something on top has claimed the pointer this frame. False again at the next frame_start.
 
 		Drawing is immediate, so what is drawn last is on top and nothing knows what is above it. A widget that opens out over
 		others claims the pointer, and whatever is underneath asks before acting on a click of its own: otherwise the click

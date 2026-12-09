@@ -211,7 +211,7 @@ main :: proc() {
 	// P-D2's lighting gaps, set twice so the log shows each warns once: an area light and a shadow (the handhelds), and one light more than this target's slots
 	gaps := make([]mb.Light, mb.get_max_lights() + 1)
 	defer delete(gaps)
-	gaps[0] = mb.create_area_rect_light({0, 2, -3}, {0, -1, 0}, {1, 0, 0}, 1, 1)
+	gaps[0] = mb.create_area_rectangle_light({0, 2, -3}, {0, -1, 0}, {1, 0, 0}, 1, 1)
 	gaps[1] = mb.create_directional_light({0, -1, 0})
 	gaps[1].casts_shadow = true
 	for _ in 0 ..< 2 do mb.set_lights(gaps)
@@ -221,7 +221,7 @@ main :: proc() {
 	when ODIN_OS != .Windows {
 		with_area: [9]mb.Light
 		as_points: [8]mb.Light
-		with_area[0] = mb.create_area_rect_light({0, 0, -1}, {0, 0, -1}, {1, 0, 0}, 1, 1, {0.5, 0.4, 0.3, 1})
+		with_area[0] = mb.create_area_rectangle_light({0, 0, -1}, {0, 0, -1}, {1, 0, 0}, 1, 1, {0.5, 0.4, 0.3, 1})
 		as_points[0] = mb.create_point_light({0, 0, -1}, {0.5, 0.4, 0.3, 1})
 		for index in 1 ..< 8 {
 			bulb := mb.create_point_light({f32(index) - 4, 3, -5}, {0.1, 0.1, 0.15, 1})

@@ -135,7 +135,7 @@ insert_text_field_text :: proc(field: ^Text_Field, text: string) {
 /*The room the label takes above the box, gap included. Zero without one*/
 calculate_text_field_label_height :: proc(field: ^Text_Field, font: ^Font = nil) -> f32 {
 	if len(field.label) == 0 do return 0
-	font := font if font != nil else default_font()
+	font := font if font != nil else get_default_font()
 	return font.ascent + font.descent + DEFAULTS.text_field_gap
 }
 
@@ -152,7 +152,7 @@ place_text_field :: proc(field: ^Text_Field, top_left: [2]f32, size: [2]f32, fon
 
 /*Draws the label, the box, the text and the caret. After update_text_field*/
 render_text_field :: proc(field: ^Text_Field, font: ^Font = nil) {
-	font := font if font != nil else default_font()
+	font := font if font != nil else get_default_font()
 	rectangle := field.rectangle
 
 	render_rectangle(rectangle, field.fill if field.fill != {} else TEXT_FIELD_FILL)

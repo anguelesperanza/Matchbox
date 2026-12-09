@@ -41,6 +41,7 @@ EMISSIVE_TEXTURE_REGISTER :: 6
 NORMAL_TEXTURE_REGISTER :: 4
 
 // The compiled stages of one shader for the API in use, and what meshes it draws. Part of Render_Pipeline
+@(private)
 Gpu_Program :: struct {
 	vertex: []u8,
 	fragment: []u8,
@@ -53,6 +54,7 @@ Gpu_Program :: struct {
 }
 
 // Everything that makes one NRI pipeline differ from another
+@(private)
 Gpu_Pipeline_Key :: struct {
 	program: ^Render_Pipeline,
 	vertex_stride: u32,
@@ -67,12 +69,14 @@ Gpu_Pipeline_Key :: struct {
 }
 
 // Where a constant block was written this frame, for CmdSetRootDescriptor
+@(private)
 Gpu_Constant_Binding :: struct {
 	view: ^nri.Descriptor,
 	offset: u32,
 	frame: u64, // the frame_index it was written in: upload memory is reused after that, so an older one is stale
 }
 
+@(private)
 Gpu_Descriptor_Pool :: struct {
 	pool: ^nri.DescriptorPool,
 	texture_sets_used: u32,
@@ -81,6 +85,7 @@ Gpu_Descriptor_Pool :: struct {
 }
 
 // What the draw path keeps, under mbi.gpu.draw
+@(private)
 Gpu_Draw_State :: struct {
 	layout: ^nri.PipelineLayout,
 	pipelines: map[Gpu_Pipeline_Key]^nri.Pipeline,
@@ -105,6 +110,7 @@ Gpu_Draw_State :: struct {
 }
 
 /*Where an instanced draw's copies are: a vertex buffer in the frame's upload memory, and the copies from `offset` on*/
+@(private)
 Gpu_Instance_Stream :: struct {
 	buffer: ^nri.Buffer,
 	offset: u64,

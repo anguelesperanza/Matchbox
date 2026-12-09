@@ -29,7 +29,7 @@ MISSING_MODEL_COLOR :: [4]f32{1, 0.25, 0.25, 1}
 get_entity_light :: proc(entity: Entity) -> (light: mb.Light, ok: bool) {
 	component := entity.light.? or_return
 
-	world   := transform_from_matrix(entity.world)
+	world   := calculate_transform_from_matrix(entity.world)
 	forward := linalg.normalize(linalg.quaternion128_mul_vector3(world.rotation, [3]f32{0, 0, -1}))
 
 	color := calculate_scaled_light_color(component.color, component.intensity)
@@ -44,7 +44,7 @@ get_entity_light :: proc(entity: Entity) -> (light: mb.Light, ok: bool) {
 	case .AREA_RECT:
 		// Faces along the entity's forward, its width along the entity's X. The component keeps half-extents, the light takes whole sizes
 		right := linalg.quaternion128_mul_vector3(world.rotation, [3]f32{1, 0, 0})
-		light = mb.create_area_rect_light(world.position, forward, right, component.area_size.x * 2, component.area_size.y * 2, color)
+		light = mb.create_area_rectangle_light(world.position, forward, right, component.area_size.x * 2, component.area_size.y * 2, color)
 	case .AREA_DISK:
 		light = mb.create_area_disk_light(world.position, forward, component.area_size.x, color)
 	}
@@ -155,7 +155,7 @@ render_level :: proc(level: ^Level) {
 		component, has_model := entity.model.?
 		if !has_model do continue
 
-		transform := transform_from_matrix(entity.world)
+		transform := calculate_transform_from_matrix(entity.world)
 
 		if component.model == nil {
 			if level.runtime.missing_box.parts == nil do level.runtime.missing_box = mb.create_cube_model(1)

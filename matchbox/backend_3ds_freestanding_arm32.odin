@@ -27,6 +27,7 @@ import "o3dx/o3dx"
 
 when !VITA {
 
+	@(private)
 	Backend_State :: struct {
 		// citro3d render targets, as `rawptr` because that is how o3dx's c3d binds them
 		top_screen:rawptr,
@@ -112,11 +113,13 @@ when !VITA {
 		clips make all point at one (its address must not move while the GPU reads it). nil
 		for the zero Texture, which the renderer draws with its white texture
 	*/
+	@(private)
 	Backend_Texture :: struct {
 		texture:^c3d.C3D_Tex,
 	}
 
 	/*What only a 3DS render target has besides its texture: citro3d's target, drawn to through C3D_FrameDrawOn*/
+	@(private)
 	Backend_Render_Target :: struct {
 		citro_target:rawptr,
 	}

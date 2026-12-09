@@ -150,6 +150,7 @@ when !VITA {
 	}
 
 	/*The scene's finish as the 3DS does it, set at each camera_end: the exposure a TexEnv stage after the plan's, fog the fog unit, the hemisphere the per-vertex program's ambient rows*/
+	@(private)
 	Pica_Finish :: struct {
 		exposure_on:bool, // only when the exposure is not 1, so a scene without one draws exactly as before
 		exposure_constant:[4]f32,
@@ -481,7 +482,7 @@ when !VITA {
 		}
 		if skinned != (has_joints && has_weights) || has_joints != has_weights do return "the shader is not drawn as it was loaded: a skinned one reads joints and weights, and a plain one reads neither"
 
-		pipeline.reads_normal = pica_reads_normal(&reflection)
+		pipeline.reads_normal = is_normal_read_by_pica(&reflection)
 		if uses_unit {
 			pipeline.lighting = .PER_PIXEL
 			if !pipeline.reads_normal do return "the .tev plan uses the lighting unit, which needs the vertex program to read the normal (attribute normal)"
@@ -611,7 +612,7 @@ when !VITA {
 			case .DIRECTIONAL:
 				position := c3d.C3D_FVec{x = direction.x, y = direction.y, z = direction.z, w = 0}
 				c3d.C3D_LightPosition(&light, &position)
-			case .POINT, .SPOT, .AREA_RECT, .AREA_DISK: // calculate_lights_block turns an area light into a point light here, so the last two never arrive
+			case .POINT, .SPOT, .AREA_RECTANGLE, .AREA_DISK: // calculate_lights_block turns an area light into a point light here, so the last two never arrive
 				place := block.position[slot]
 				position := c3d.C3D_FVec{x = place.x, y = place.y, z = place.z, w = 1}
 				c3d.C3D_LightPosition(&light, &position)
@@ -1050,7 +1051,7 @@ when !VITA {
 
 		// A render target is a texture, not a panel on its side: no tilt
 		panel := TILT_TO_PANEL if mbi.render_target_state.is_active == false else linalg.MATRIX4F32_IDENTITY
-		mbi.camera_view_projection = panel * GL_TO_PICA_DEPTH * calculate_camera_projection_gl(used, window.x / window.y) * mbi.view
+		mbi.camera_view_projection = panel * GL_TO_PICA_DEPTH * calculate_camera_projection(used, window.x / window.y) * mbi.view
 		set_view_culling(used, window.x / window.y)
 		set_depth_map(used)
 		// nil after destroy_shader freed the pipeline that was bound: the first draw binds one and sets these then

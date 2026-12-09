@@ -38,6 +38,7 @@ MAX_GPU_FRAMES :: 2
 MAX_SWAPCHAIN_TEXTURES :: 8
 
 // Everything NRI needs, under mbi.gpu
+@(private)
 Gpu_State :: struct {
 	api: nri.GraphicsAPIEnum, // the backend init got (D3D12, D3D11 when D3D12 would not start, Vulkan when asked for)
 	device: ^nri.Device,
@@ -63,6 +64,7 @@ Gpu_State :: struct {
 	callback_context: runtime.Context, // init's context, with the game's logger, for NRI's messages
 }
 
+@(private)
 Gpu_Frame :: struct {
 	command_allocator: ^nri.CommandAllocator,
 	command_buffer: ^nri.CommandBuffer,
@@ -70,6 +72,7 @@ Gpu_Frame :: struct {
 	descriptor_pools: [dynamic]Gpu_Descriptor_Pool, // this frame's texture and sampler sets (gpu_draw_windows.odin)
 }
 
+@(private)
 Gpu_Swapchain :: struct {
 	handle: ^nri.SwapChain,
 	format: nri.Format,
@@ -78,6 +81,7 @@ Gpu_Swapchain :: struct {
 	texture_count: u32,
 }
 
+@(private)
 Gpu_Swapchain_Texture :: struct {
 	texture: ^nri.Texture,
 	acquire_semaphore: ^nri.Fence, // signalled when this slot's acquire is done; indexed by frame, not by texture
@@ -85,6 +89,7 @@ Gpu_Swapchain_Texture :: struct {
 }
 
 // The picture the engine draws into, at the window's size (see the top of the file)
+@(private)
 Gpu_Frame_Target :: struct {
 	samples: u32, // 1, or the window_samples count
 	color: Gpu_Attachment, // multisampled when samples > 1
@@ -94,11 +99,13 @@ Gpu_Frame_Target :: struct {
 	memory_count: u32,
 }
 
+@(private)
 Gpu_Attachment :: struct {
 	texture: ^nri.Texture,
 	view: ^nri.Descriptor, // the colour or depth attachment view; nil for `resolved`, which is only copied from
 }
 
+@(private)
 Gpu_Recording :: struct {
 	active: bool,
 	command_buffer: ^nri.CommandBuffer,
@@ -108,6 +115,7 @@ Gpu_Recording :: struct {
 }
 
 // Settings the PC's GPU code works with, in mbi.gpu_settings
+@(private)
 Gpu_Settings :: struct {
 	frame_format: nri.Format, // the frame target's format when the swapchain is RGBA; BGRA8_SRGB when it is BGRA
 	depth_format: nri.Format, // the shadow map's and ambient occlusion's, which are sampled and want no stencil

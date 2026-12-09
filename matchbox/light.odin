@@ -62,7 +62,7 @@ Light_Kind :: enum {
 	DIRECTIONAL, // a sun: a direction and no place, everything is lit from the same angle (the zero value)
 	POINT, // a bulb: a place, shining every way, fading with distance
 	SPOT, // a torch: a place and a direction, lit inside a cone, fading with distance and towards the cone's edge
-	AREA_RECT, // PC only: a flat rectangle shining from its front face (`direction` is the way it faces). Elsewhere, and in per-vertex lighting, a point light at its centre; the handhelds warn once
+	AREA_RECTANGLE, // PC only: a flat rectangle shining from its front face (`direction` is the way it faces). Elsewhere, and in per-vertex lighting, a point light at its centre; the handhelds warn once
 	AREA_DISK, // PC only: the same as a disk of radius `area_size.x`. Elsewhere a point light
 }
 
@@ -83,8 +83,8 @@ Light :: struct {
 	specular:[4]f32,
 	inner_angle:f32, // SPOT only, degrees from the axis: full brightness inside it
 	outer_angle:f32, // SPOT only, degrees from the axis: faded to nothing by it
-	right:[3]f32, // AREA_RECT and AREA_DISK: the way the shape's width runs, world space, at right angles to `direction`; need not be unit length
-	area_size:[2]f32, // AREA_RECT: half the width and half the height; AREA_DISK: the radius in x
+	right:[3]f32, // AREA_RECTANGLE and AREA_DISK: the way the shape's width runs, world space, at right angles to `direction`; need not be unit length
+	area_size:[2]f32, // AREA_RECTANGLE: half the width and half the height; AREA_DISK: the radius in x
 	/*
 		PC only: this light throws shadows of what was queued under set_shadow_casting(true). Any number of lights can, sharing one shadow
 		atlas (Shadow_Settings): a sun or a spot takes a tile of it and a point light six, the faces of a cube around it. A spot wider than
@@ -320,15 +320,15 @@ create_spot_light :: proc(position, direction:[3]f32, color:[4]f32 = WHITE, inne
 }
 
 /*
-	create_area_rect_light makes a flat rectangle of light, `width` along `right` and `height` across it, centred on `position` and facing
+	create_area_rectangle_light makes a flat rectangle of light, `width` along `right` and `height` across it, centred on `position` and facing
 	`direction` (the way its light goes). It shines only from its front. PC only: the handhelds draw it as a point light at `position`.
 	The light is the nearest point of the rectangle to each pixel shining as a point light does, so it fades with distance like one
 */
-create_area_rect_light :: proc(position, direction, right:[3]f32, width, height:f32, color:[4]f32 = WHITE) -> Light {
-	return Light{kind = .AREA_RECT, position = position, direction = direction, right = right, area_size = {width * 0.5, height * 0.5}, diffuse = color, specular = color}
+create_area_rectangle_light :: proc(position, direction, right:[3]f32, width, height:f32, color:[4]f32 = WHITE) -> Light {
+	return Light{kind = .AREA_RECTANGLE, position = position, direction = direction, right = right, area_size = {width * 0.5, height * 0.5}, diffuse = color, specular = color}
 }
 
-// create_area_disk_light makes a flat disk of light of `radius` centred on `position` and facing `direction`, like create_area_rect_light.
+// create_area_disk_light makes a flat disk of light of `radius` centred on `position` and facing `direction`, like create_area_rectangle_light.
 create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]f32 = WHITE) -> Light {
 	// A disk is round, so which way is "right" is only the direction its two axes are measured from: any one at right angles will do
 	helper := [3]f32{1, 0, 0} if abs(direction.x) < 0.9 * math.sqrt(max(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z, 1e-12)) else [3]f32{0, 1, 0}
@@ -352,7 +352,7 @@ set_lights :: proc(lights:[]Light) {
 	}
 	when ODIN_OS != .Windows {
 		for light in lights {
-			if light.kind == .AREA_RECT || light.kind == .AREA_DISK do warn_target_gap(.AREA_LIGHTS, "Area lights are point lights at their centre on this target (parity_plan.md section 4)")
+			if light.kind == .AREA_RECTANGLE || light.kind == .AREA_DISK do warn_target_gap(.AREA_LIGHTS, "Area lights are point lights at their centre on this target (parity_plan.md section 4)")
 			if light.casts_shadow do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed (parity_plan.md section 4)")
 		}
 	}
@@ -411,8 +411,8 @@ set_ambient_volumes :: proc(volumes:[]Ambient_Volume) {
 	mbi.lighting.volume_count = min(len(volumes), MAX_AMBIENT_VOLUMES)
 }
 
-// get_ambient_occlusion_settings is what set_lighting's Ambient_Occlusion_Settings come to with the defaults filled in where it was left zero.
-get_ambient_occlusion_settings :: proc(settings:Ambient_Occlusion_Settings) -> Ambient_Occlusion_Settings {
+// calculate_ambient_occlusion_settings is what set_lighting's Ambient_Occlusion_Settings come to with the defaults filled in where it was left zero.
+calculate_ambient_occlusion_settings :: proc(settings:Ambient_Occlusion_Settings) -> Ambient_Occlusion_Settings {
 	filled := settings
 	if filled.radius <= 0 do filled.radius = 0.5
 	if filled.strength <= 0 do filled.strength = 1
@@ -420,8 +420,8 @@ get_ambient_occlusion_settings :: proc(settings:Ambient_Occlusion_Settings) -> A
 	return filled
 }
 
-// get_shadow_settings is what set_lighting's Shadow_Settings come to with the defaults filled in where it was left zero.
-get_shadow_settings :: proc(settings:Shadow_Settings) -> Shadow_Settings {
+// calculate_shadow_settings is what set_lighting's Shadow_Settings come to with the defaults filled in where it was left zero.
+calculate_shadow_settings :: proc(settings:Shadow_Settings) -> Shadow_Settings {
 	filled := settings
 	if filled.resolution <= 0 do filled.resolution = 4096
 	if filled.radius <= 0 do filled.radius = 20
@@ -457,7 +457,7 @@ when ODIN_OS == .Windows {
 	*/
 	@(private)
 	calculate_shadow_plan :: proc(lighting:Lighting_State, chosen:[LIGHT_SLOT_COUNT]int, chosen_count:int) -> (plan:Shadow_Plan) {
-		shadow := get_shadow_settings(lighting.settings.shadow)
+		shadow := calculate_shadow_settings(lighting.settings.shadow)
 		for slot in 0 ..< LIGHT_SLOT_COUNT do plan.first_tile[slot] = -1
 		for slot in 0 ..< chosen_count {
 			light := lighting.lights[chosen[slot]]
@@ -470,7 +470,7 @@ when ODIN_OS == .Windows {
 			// of floor in a texel 2.5 m below it, where a cube face puts under 1 cm, for six tiles rather than one. 45 degrees from the axis is
 			// where one tile is as wide as a face
 			case .SPOT: needed = 6 if light.outer_angle > 45 else 1
-			case .POINT, .AREA_RECT, .AREA_DISK: needed = 6
+			case .POINT, .AREA_RECTANGLE, .AREA_DISK: needed = 6
 			}
 			if plan.tile_count + needed > MAX_SHADOW_TILES {
 				plan.dropped = true
@@ -513,7 +513,7 @@ when ODIN_OS == .Windows {
 	calculate_shadow_softness :: proc(light:Light, shadow:Shadow_Settings, cube:bool) -> [4]f32 {
 		size := light.source_radius
 		switch light.kind {
-		case .AREA_RECT: size = math.sqrt(light.area_size.x * light.area_size.y) // the radius of a square of its area, near enough for a blur
+		case .AREA_RECTANGLE: size = math.sqrt(light.area_size.x * light.area_size.y) // the radius of a square of its area, near enough for a blur
 		case .AREA_DISK: size = light.area_size.x
 		case .DIRECTIONAL, .POINT, .SPOT:
 		}
@@ -541,7 +541,7 @@ when ODIN_OS == .Windows {
 */
 when ODIN_OS == .Windows {
 	calculate_shadow_matrix :: proc(light:Light, settings:Shadow_Settings) -> matrix[4,4]f32 {
-		shadow := get_shadow_settings(settings)
+		shadow := calculate_shadow_settings(settings)
 		direction := calculate_unit_direction(light.direction).xyz
 		if direction == {} do direction = {0, -1, 0}
 		// look_at breaks when the way up is the way it looks
@@ -730,7 +730,7 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 		// The handhelds' lighting has no area lights: the point light at the centre is the nearest it can do
 		effective := light.kind
 		when ODIN_OS != .Windows {
-			if effective == .AREA_RECT || effective == .AREA_DISK do effective = .POINT
+			if effective == .AREA_RECTANGLE || effective == .AREA_DISK do effective = .POINT
 		}
 		kind := f32(int(effective))
 		block.position[slot].w = kind
@@ -739,7 +739,7 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			// reversed, to point towards the light
 			towards := view * [4]f32{-light.direction.x, -light.direction.y, -light.direction.z, 0}
 			block.direction[slot] = calculate_unit_direction(towards.xyz)
-		case .AREA_RECT, .AREA_DISK:
+		case .AREA_RECTANGLE, .AREA_DISK:
 			// The way it faces, not reversed like a sun's: the shader tests which side of the shape a pixel is on. Its half height rides in
 			// the direction's w and its right vector and half width in `cone` (mbsc's mbs_light_sample)
 			place := view * [4]f32{light.position.x, light.position.y, light.position.z, 1}
@@ -777,7 +777,7 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 		}
 	}
 	when ODIN_OS == .Windows {
-		shadow := get_shadow_settings(settings.shadow)
+		shadow := calculate_shadow_settings(settings.shadow)
 		block.shadow_parameters = {0, 1 / f32(shadow.resolution), shadow.depth_bias, shadow.normal_offset}
 		plan := calculate_shadow_plan(lighting, chosen, chosen_count)
 		for slot in 0 ..< LIGHT_SLOT_COUNT do block.shadow_light[slot] = {f32(plan.first_tile[slot]), f32(plan.tile_count_of[slot]), 0, 0}

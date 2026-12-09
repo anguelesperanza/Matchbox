@@ -10,14 +10,14 @@ SCROLLBAR_HOVER :: [4]f32{1, 1, 1, 0.45}
 	A panel whose contents can be taller than it is. The offset is in units, not an index, so nothing has to know how many
 	items fit: they are laid out at their natural positions and the ones outside are clipped.
 
-		origin := ui.begin_scroll(&view, panel, f32(len(items)) * ROW)
-		defer ui.end_scroll(&view)
+		origin := ui.scroll_start(&view, panel, f32(len(items)) * ROW)
+		defer ui.scroll_end(&view)
 
 	Content is laid out downwards from `origin`, so the first row's top edge is at origin.y and the next is ROW below it.
 	The offset grows as the content goes up past the top edge: scrolled to the bottom it is `content - panel height`
 */
 Scroll_View :: struct {
-	offset: f32, // how far the content is pulled up; clamped by the next begin_scroll
+	offset: f32, // how far the content is pulled up; clamped by the next scroll_start
 
 	area:    Rectangle,
 	content: f32,
@@ -28,7 +28,7 @@ Scroll_View :: struct {
 }
 
 /*Starts the panel: takes the wheel and the thumb, clamps, clips to `area`, and returns the top-left to lay content out from*/
-begin_scroll :: proc(view: ^Scroll_View, area: Rectangle, content_height: f32) -> [2]f32 {
+scroll_start :: proc(view: ^Scroll_View, area: Rectangle, content_height: f32) -> [2]f32 {
 	view.area = area
 	view.content = max(content_height, 0)
 
@@ -41,13 +41,13 @@ begin_scroll :: proc(view: ^Scroll_View, area: Rectangle, content_height: f32) -
 	update_scroll_drag(view, max_offset)
 	view.offset = clamp(view.offset, 0, max_offset)
 
-	begin_clip(area)
+	clip_start(area)
 	return {area.min.x, area.max.y + view.offset}
 }
 
 /*Ends the panel and draws the bar, after the clip is lifted so the bar is not cut in half by it*/
-end_scroll :: proc(view: ^Scroll_View) {
-	end_clip()
+scroll_end :: proc(view: ^Scroll_View) {
+	clip_end()
 	render_scrollbar(view)
 }
 

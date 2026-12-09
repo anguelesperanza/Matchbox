@@ -52,7 +52,7 @@ parallax_axis_and_sign :: proc(direction:Parallax_Direction) -> (axis:int, sign:
 	filename: the image, looked up like load_texture does. Drawn with POINT filtering
 	amount: the least number of tiles. More are added until the strip covers the screen plus one spare
 		- Default: 1
-	direction: which way the tiles travel (used by parallax_move)
+	direction: which way the tiles travel (used by move_parallax)
 		- Default: RIGHT_TO_LEFT
 	scale_factor: the camera zoom the layer is made for (the screen size is divided by it)
 		- Default: 1 (no scaling)
@@ -97,7 +97,7 @@ create_parallax_layer :: proc(filename:string, amount:i32 = 1, direction:Paralla
 	speed: world units per second
 		- Default: 10
 */
-parallax_move :: proc(parallax:^Parallax_Layer, delta_time:f32, speed:f32 = 10) {
+move_parallax :: proc(parallax:^Parallax_Layer, delta_time:f32, speed:f32 = 10) {
 	if len(parallax.sprites) == 0 do return
 
 	axis, sign := parallax_axis_and_sign(parallax.direction)

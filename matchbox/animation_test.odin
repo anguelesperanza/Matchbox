@@ -14,27 +14,27 @@ test_sheet :: proc() -> Animation_Clip {
 range_is_inclusive_and_clamped :: proc(t:^testing.T) {
 	sheet := test_sheet()
 
-	r := animation_range(sheet, 3, 5)
+	r := create_animation_range(sheet, 3, 5)
 	testing.expect_value(t, r.frame_start, 3)
 	testing.expect_value(t, r.frame_count, 3)
 
-	r = animation_range(sheet, 18, 99) // past the end
+	r = create_animation_range(sheet, 18, 99) // past the end
 	testing.expect_value(t, r.frame_start, 18)
 	testing.expect_value(t, r.frame_count, 2)
 
-	r = animation_range(sheet, 7, 2) // last before first
+	r = create_animation_range(sheet, 7, 2) // last before first
 	testing.expect_value(t, r.frame_start, 7)
 	testing.expect_value(t, r.frame_count, 1)
 
-	r = animation_range(sheet, 0, 3, 0.5)
+	r = create_animation_range(sheet, 0, 3, 0.5)
 	testing.expect_value(t, r.seconds_per_frame, 0.5)
-	r = animation_range(sheet, 0, 3)
+	r = create_animation_range(sheet, 0, 3)
 	testing.expect_value(t, r.seconds_per_frame, 0.1)
 }
 
 @(test)
 starts_on_frame_start_not_zero :: proc(t:^testing.T) {
-	clip := animation_range(test_sheet(), 6, 9)
+	clip := create_animation_range(test_sheet(), 6, 9)
 	sprite := create_animated_sprite_from_clip(clip)
 	testing.expect_value(t, sprite.frame, 6)
 	testing.expect_value(t, sprite.playing, true)
@@ -42,7 +42,7 @@ starts_on_frame_start_not_zero :: proc(t:^testing.T) {
 
 @(test)
 looping_wraps_inside_the_clip :: proc(t:^testing.T) {
-	sprite := create_animated_sprite_from_clip(animation_range(test_sheet(), 6, 9))
+	sprite := create_animated_sprite_from_clip(create_animation_range(test_sheet(), 6, 9))
 
 	for _ in 0 ..< 3 do update_animation(&sprite, 0.1)
 	testing.expect_value(t, sprite.frame, 9)
@@ -52,7 +52,7 @@ looping_wraps_inside_the_clip :: proc(t:^testing.T) {
 
 @(test)
 big_step_keeps_the_rate :: proc(t:^testing.T) {
-	sprite := create_animated_sprite_from_clip(animation_range(test_sheet(), 0, 3))
+	sprite := create_animated_sprite_from_clip(create_animation_range(test_sheet(), 0, 3))
 	update_animation(&sprite, 0.35) // 3 frames and a bit
 	testing.expect_value(t, sprite.frame, 3)
 	update_animation(&sprite, 0.06) // the leftover bit adds up to another whole frame
@@ -61,7 +61,7 @@ big_step_keeps_the_rate :: proc(t:^testing.T) {
 
 @(test)
 one_shot_stops_on_last_frame :: proc(t:^testing.T) {
-	sprite := create_animated_sprite_from_clip(animation_range(test_sheet(), 2, 4), 1, false)
+	sprite := create_animated_sprite_from_clip(create_animation_range(test_sheet(), 2, 4), 1, false)
 
 	update_animation(&sprite, 100) // far more than the clip
 	testing.expect_value(t, sprite.frame, 4)
@@ -74,8 +74,8 @@ one_shot_stops_on_last_frame :: proc(t:^testing.T) {
 @(test)
 queue_takes_over_when_one_shot_ends :: proc(t:^testing.T) {
 	sheet := test_sheet()
-	attack := animation_range(sheet, 0, 2)
-	idle := animation_range(sheet, 10, 12)
+	attack := create_animation_range(sheet, 0, 2)
+	idle := create_animation_range(sheet, 10, 12)
 
 	sprite := create_animated_sprite_from_clip(idle)
 	switch_animation(&sprite, attack, looping = false)
@@ -94,8 +94,8 @@ queue_takes_over_when_one_shot_ends :: proc(t:^testing.T) {
 @(test)
 pause_does_not_skip_the_queue :: proc(t:^testing.T) {
 	sheet := test_sheet()
-	sprite := create_animated_sprite_from_clip(animation_range(sheet, 0, 2), 1, false)
-	queue_animation(&sprite, animation_range(sheet, 10, 12), true)
+	sprite := create_animated_sprite_from_clip(create_animation_range(sheet, 0, 2), 1, false)
+	queue_animation(&sprite, create_animation_range(sheet, 10, 12), true)
 
 	sprite.playing = false
 	update_animation(&sprite, 5)
@@ -106,14 +106,14 @@ pause_does_not_skip_the_queue :: proc(t:^testing.T) {
 @(test)
 switch_to_same_clip_does_nothing_but_tuning :: proc(t:^testing.T) {
 	sheet := test_sheet()
-	walk := animation_range(sheet, 4, 8)
+	walk := create_animation_range(sheet, 4, 8)
 	sprite := create_animated_sprite_from_clip(walk)
 
 	update_animation(&sprite, 0.25)
 	frame := sprite.frame
-	queue_animation(&sprite, animation_range(sheet, 0, 1), true)
+	queue_animation(&sprite, create_animation_range(sheet, 0, 1), true)
 
-	switch_animation(&sprite, animation_range(sheet, 4, 8, 0.5)) // same frames, new speed
+	switch_animation(&sprite, create_animation_range(sheet, 4, 8, 0.5)) // same frames, new speed
 	testing.expect_value(t, sprite.frame, frame) // not restarted
 	testing.expect_value(t, sprite.clip.seconds_per_frame, 0.5)
 	testing.expect_value(t, sprite.queue_len, 1) // queue kept
@@ -122,11 +122,11 @@ switch_to_same_clip_does_nothing_but_tuning :: proc(t:^testing.T) {
 @(test)
 real_switch_clears_queue_and_keeps_flip :: proc(t:^testing.T) {
 	sheet := test_sheet()
-	sprite := create_animated_sprite_from_clip(animation_range(sheet, 4, 8))
+	sprite := create_animated_sprite_from_clip(create_animation_range(sheet, 4, 8))
 	sprite.flip_x = true
-	queue_animation(&sprite, animation_range(sheet, 0, 1), true)
+	queue_animation(&sprite, create_animation_range(sheet, 0, 1), true)
 
-	switch_animation(&sprite, animation_range(sheet, 10, 12))
+	switch_animation(&sprite, create_animation_range(sheet, 10, 12))
 	testing.expect_value(t, sprite.frame, 10)
 	testing.expect_value(t, sprite.queue_len, 0)
 	testing.expect_value(t, sprite.flip_x, true) // the old seat_first_frame lost this
@@ -145,7 +145,7 @@ full_queue_drops_the_new_clip :: proc(t:^testing.T) {
 
 @(test)
 frozen_clip_does_not_move :: proc(t:^testing.T) {
-	clip := animation_range(test_sheet(), 2, 5)
+	clip := create_animation_range(test_sheet(), 2, 5)
 	clip.seconds_per_frame = 0
 	sprite := create_animated_sprite_from_clip(clip)
 	update_animation(&sprite, 10)
@@ -154,7 +154,7 @@ frozen_clip_does_not_move :: proc(t:^testing.T) {
 
 @(test)
 offset_scales_with_the_sprite_and_mirrors_with_flip :: proc(t:^testing.T) {
-	clip := animation_range(test_sheet(), 0, 3)
+	clip := create_animation_range(test_sheet(), 0, 3)
 	clip.offset = {32, 8}
 	sprite := create_animated_sprite_from_clip(clip, 2, true, 64) // 64 pixels per unit, twice as big
 
@@ -194,7 +194,7 @@ no_offset_moves_nothing :: proc(t:^testing.T) {
 
 @(test)
 switching_to_the_same_clip_updates_the_offset :: proc(t:^testing.T) {
-	clip := animation_range(test_sheet(), 4, 8)
+	clip := create_animation_range(test_sheet(), 4, 8)
 	sprite := create_animated_sprite_from_clip(clip)
 
 	nudged := clip
@@ -205,7 +205,7 @@ switching_to_the_same_clip_updates_the_offset :: proc(t:^testing.T) {
 
 @(test)
 window_is_relative_to_the_clip :: proc(t:^testing.T) {
-	sprite := create_animated_sprite_from_clip(animation_range(test_sheet(), 10, 15))
+	sprite := create_animated_sprite_from_clip(create_animation_range(test_sheet(), 10, 15))
 	update_animation(&sprite, 0.25) // frame 12, which is frame 2 of the clip
 
 	testing.expect_value(t, calculate_animation_frame(sprite), 2)

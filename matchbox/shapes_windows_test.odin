@@ -66,8 +66,8 @@ draw_shape :: proc(target: ^Render_Target, kind: Shape_Kind) -> []u8 {
 	half_black := [4]f32{0, 0, 0, 0.5}
 	switch kind {
 	case .ROUNDED: render_rounded_rectangle({-24, -16, 0}, {48, 32}, 9, half_black, pivot = {0, 0})
-	case .ROUNDED_THIN_OUTLINE: render_rounded_rectangle_outline({-24, -16}, {24, 16}, 0, 9, 3, half_black)
-	case .ROUNDED_THICK_OUTLINE: render_rounded_rectangle_outline({-24, -16}, {24, 16}, 0, 5, 8, half_black)
+	case .ROUNDED_THIN_OUTLINE: render_rounded_rectangle_outline({0, 0, 0}, {48, 32}, 9, 3, half_black)
+	case .ROUNDED_THICK_OUTLINE: render_rounded_rectangle_outline({0, 0, 0}, {48, 32}, 5, 8, half_black)
 	case .SECTOR: render_sector({0, 0, 0}, 24, 0, math.PI / 2, half_black)
 	case .ARC: render_arc({0, 0, 0}, 24, 6, math.PI / 4, math.PI * 1.5, half_black)
 	case .HEXAGON: render_polygon({0, 0, 0}, 24, 6, half_black, rotation = 0.3)

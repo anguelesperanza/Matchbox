@@ -60,7 +60,7 @@ load_level :: proc(path: string, allocator := context.allocator) -> (level: Leve
 	unmarshal_err: json.Unmarshal_Error
 	level, problems, unmarshal_err = unmarshal_level(data, allocator)
 	if unmarshal_err != nil do return {}, unmarshal_err
-	defer delete_problems(problems)
+	defer destroy_problems(problems)
 
 	for problem in problems do log.warnf("%s: %s", path, problem)
 
@@ -120,7 +120,7 @@ build_model :: proc(path: string) -> (model: mb.Model, ok: bool) {
 		// A prefixed name this build does not know comes back `NONE`, and
 		// `create_primitive_model` fails on it -- so a newer editor's primitive
 		// is a missing model here rather than the wrong shape.
-		return create_primitive_model(primitive_from_path(path))
+		return create_primitive_model(get_primitive_from_path(path))
 	}
 	// The editor saves paths from the project root; Matchbox looks inside the asset folder's models/
 	name := strings.trim_prefix(path, MODEL_PATH_PREFIX)

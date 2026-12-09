@@ -108,6 +108,14 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 			distance := squared * inverse
 			to_light = to * inverse
 			fade = 1.0 / (1.0 + distance * (0.09 + 0.032 * distance))
+			// PC's Light.range: 1 / range in the specular's w, the curve mbsc's mbs_light_distance_fade draws per pixel
+			when TARGET == .PC {
+				if lights.specular[i].w > 0.0 {
+					r := distance * lights.specular[i].w
+					window := saturate(1.0 - r * r * r * r)
+					fade = window * window / (1.0 + 25.0 * r * r)
+				}
+			}
 			if lights.position[i].w > 1.5 {
 				// A spot: a smoothstep from full brightness at the inner cone to nothing at the outer, on the cosine of
 				// the angle from the axis. The engine gives k = 1 / (inner - outer) in cone.z and -outer * k in cone.w, so the

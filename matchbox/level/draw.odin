@@ -8,7 +8,6 @@ package level
 	from its entities' world matrices, so call `update_level` first.
 */
 
-import "core:math"
 import "core:math/linalg"
 
 import mb ".."
@@ -23,8 +22,8 @@ MISSING_MODEL_COLOR :: [4]f32{1, 0.25, 0.25, 1}
 	points, and for an area light its +X as the width. Scale is ignored -- a
 	light under a scaled parent is not brighter or larger for it (plan 5.11).
 
-	`intensity` multiplies the colour's red, green and blue as light, in linear
-	space on PC; alpha is kept.
+	`intensity`, `range`, `source_radius` and `skip_shadow_group` are passed on
+	as `mb.Light`'s own fields.
 */
 get_entity_light :: proc(entity: Entity) -> (light: mb.Light, ok: bool) {
 	component := entity.light.? or_return
@@ -32,7 +31,7 @@ get_entity_light :: proc(entity: Entity) -> (light: mb.Light, ok: bool) {
 	world   := calculate_transform_from_matrix(entity.world)
 	forward := linalg.normalize(linalg.quaternion128_mul_vector3(world.rotation, [3]f32{0, 0, -1}))
 
-	color := calculate_scaled_light_color(component.color, component.intensity)
+	color := component.color
 
 	switch component.kind {
 	case .DIRECTIONAL:
@@ -49,41 +48,18 @@ get_entity_light :: proc(entity: Entity) -> (light: mb.Light, ok: bool) {
 		light = mb.create_area_disk_light(world.position, forward, component.area_size.x, color)
 	}
 
-	light.casts_shadow = component.casts_shadow // Matchbox lets one sun or spot throw it (Light.casts_shadow); the rest are read and left
+	// Any number of lights cast, sharing the shadow atlas (Light.casts_shadow)
+	light.casts_shadow = component.casts_shadow
+	light.intensity = component.intensity
+	light.range = component.range
+	light.source_radius = component.source_radius
+	light.skip_shadow_group = component.skip_shadow_group
 	return light, true
 }
 
 /*
-	calculate_scaled_light_color is `color` brightened by `intensity`, in the form `mb.Light` takes. PC decodes a light's
-	colour from sRGB when the lights are set, so the colour times the intensity would come out as decode(c * i) rather
-	than decode(c) * i -- intensity 2 on a 0.5 grey would be 4.8 times the light, not 2. So on PC the colour is decoded,
-	scaled and encoded again, and Matchbox's decode gives back exactly decode(c) * i. The handhelds write the colour
-	straight out, so c * i is right there and is what they did before.
-
-	An `intensity` on `mb.Light` would say this without the round trip, and is a public API change, so not made here.
-	The curve is a copy of Matchbox's private calculate_linear_color / calculate_srgb_color: neither is reachable from
-	this package, and must stay in step with them. Neither clamps, so a channel above 1 survives the round trip.
-*/
-@(private)
-calculate_scaled_light_color :: proc(color: [4]f32, intensity: f32) -> [4]f32 {
-	when ODIN_OS == .Windows {
-		decode :: proc(value: f32) -> f32 {
-			if value <= 0.04045 do return value / 12.92
-			return math.pow((value + 0.055) / 1.055, 2.4)
-		}
-		encode :: proc(value: f32) -> f32 {
-			if value <= 0.0031308 do return value * 12.92
-			return 1.055 * math.pow(value, 1 / 2.4) - 0.055
-		}
-		return {encode(decode(color.r) * intensity), encode(decode(color.g) * intensity), encode(decode(color.b) * intensity), color.a}
-	} else {
-		return {color.r * intensity, color.g * intensity, color.b * intensity, color.a}
-	}
-}
-
-/*
 	The level's lighting as Matchbox takes it, ready for `mb.set_lighting`: the ambient (a hemisphere when the file says so),
-	fog, exposure and tonemap, which only the PC draws (the handhelds ignore them). Like `get_level_lights` it is handed back rather
+	fog, exposure, tonemap, ambient occlusion, dither and the lighting mode. The handhelds draw what of it they can and warn once for the rest. Like `get_level_lights` it is handed back rather
 	than set, so a game can change a field first: `settings := get_level_lighting(&level); settings.exposure = 1.5`
 */
 get_level_lighting :: proc(level: ^Level) -> mb.Lighting_Settings {
@@ -96,6 +72,9 @@ get_level_lighting :: proc(level: ^Level) -> mb.Lighting_Settings {
 		fog = {enabled = file.fog.enabled, color = file.fog.color, start = file.fog.start, end = file.fog.end},
 		exposure = file.exposure,
 		tonemap = get_matchbox_tonemap(file.tonemap),
+		ambient_occlusion = {enabled = file.ssao.enabled, radius = file.ssao.radius, strength = file.ssao.intensity},
+		dither = file.dither,
+		mode = .PER_VERTEX if file.mode == .PER_VERTEX else .PER_PIXEL,
 		// Zeros stay zero: Matchbox reads a zero here as its own default. `center` is left at the origin because the level does
 		// not know where the camera is looking; a game or editor sets `shadow.center` to its focus each frame
 		shadow = {
@@ -143,8 +122,8 @@ get_level_lights :: proc(level: ^Level, allocator := context.allocator) -> [dyna
 	Draws every model, and a `MISSING_MODEL_COLOR` box for every model component whose file could not be loaded. Call it
 	inside `camera_start`, after `update_level`.
 
-	A model's `casts_shadow` is passed on through `mb.set_shadow_casting`, and a light's through `Light.casts_shadow` (get_entity_light): the
-	first sun or spot that asks throws the shadow of every model that does. PC only; the handhelds draw none. The shadow map's size and
+	A model's `casts_shadow` and `shadow_group` are passed on through `mb.set_shadow_casting` and `mb.set_shadow_group`, and a light's
+	through `Light.casts_shadow` (get_entity_light): every light that asks throws the shadow of every model that does, skinned ones in their pose. PC only; the handhelds draw none. The shadow map's size and
 	where it covers are `Lighting_Settings.shadow`, which the file does not carry: set them on `get_level_lighting`'s result.
 	The old `draw_level_shadow_casters` is gone.
 
@@ -164,7 +143,10 @@ render_level :: proc(level: ^Level) {
 		}
 
 		mb.set_shadow_casting(component.casts_shadow && level.settings.lighting.shadows.enabled)
+		mb.set_shadow_group(component.shadow_group)
 		mb.render_model(component.model^, transform, component.tint)
 	}
-	mb.set_shadow_casting(false) // what a game draws after the level is not the level's to decide
+	// What a game draws after the level is not the level's to decide
+	mb.set_shadow_casting(false)
+	mb.set_shadow_group(0)
 }

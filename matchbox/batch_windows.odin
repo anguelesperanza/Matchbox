@@ -144,8 +144,8 @@ is_depth_item_drawn :: proc(item:Render_Item, pass:Depth_Pass, skip_group:int) -
 	case .OCCLUSION:
 		return true
 	case .SHADOW:
-		// A skinned mesh's vertex shader is not the one the atlas draws with, and a screen item is not in the world
-		if !item.casts_shadow || item.mesh.skinned do return false
+		// A skinned mesh is drawn with the skinned shader's vertex stage and its own palette, so its shadow is the pose, not the bind pose
+		if !item.casts_shadow do return false
 		return skip_group == 0 || item.shadow_group != skip_group
 	}
 	return false

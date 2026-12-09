@@ -90,5 +90,12 @@ mbi := Matchbox_Info {
 		default_height = 12,
 		bottom_screen_aspect = 320.0 / 240.0,
 	},
+	/*
+		Here rather than in init, so a game's `odin test`, where init never runs, finds its models and textures where the game does:
+		set in init they were empty there, and every model loaded in a test was a missing-file box. PC's are relative to where the
+		game runs from, as `odin test` from the game's folder is; the Vita's is where vita_build.bat packs assets\, the 3DS's its romfs
+	*/
+	asset_path = "assets/" when ODIN_OS == .Windows else ("app0:/assets/" when VITA else "romfs:/"),
+	target_asset_path = "assets/pc/" when ODIN_OS == .Windows else "",
 	backend = BACKEND_DEFAULTS, // the backend's values, from backend_<target>.odin
 }

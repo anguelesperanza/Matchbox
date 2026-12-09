@@ -4,6 +4,7 @@ package matchbox
 
 import "core:fmt"
 import "core:math"
+import "core:math/linalg"
 import "core:testing"
 
 /*
@@ -27,7 +28,7 @@ lights_reach_the_block_towards_the_light_in_eye_space :: proc(t:^testing.T) {
 	testing.expect_value(t, front.direction[0], [4]f32{0, 1, 0, 0}) // unit length: the engine normalizes so the shaders needn't
 	testing.expect_value(t, front.direction[1], [4]f32{0, 0, -1, 0})
 	testing.expect_value(t, front.diffuse[1], [4]f32{1, 0, 0, 1})
-	testing.expect_value(t, front.specular[1], [4]f32{1, 0, 0, 1})
+	testing.expect_value(t, front.specular[1], [4]f32{1, 0, 0, 0}) // w is 1 / Light.range, which a sun never has
 
 	// Standing at x = 5 looking at the origin: the eye's right is world -Z. The second light shines
 	// along +Z, so it is towards world -Z, on the eye's right
@@ -36,6 +37,17 @@ lights_reach_the_block_towards_the_light_in_eye_space :: proc(t:^testing.T) {
 	for lane in 0 ..< 4 {
 		testing.expectf(t, abs(side.direction[1][lane] - want[lane]) < 1e-6, "eye direction %v, want %v", side.direction[1], want)
 	}
+
+	// A bulb's range rides in its specular's w as 1 / range on PC; its intensity multiplies both colours
+	bulb := create_point_light({0, 0, 0}, {0.5, 0.25, 1, 1})
+	bulb.range = 4
+	bulb.intensity = 3
+	lighting.lights[2] = bulb
+	lighting.light_count = 3
+	ranged := calculate_lights_block(lighting, linalg.MATRIX4F32_IDENTITY)
+	testing.expect_value(t, ranged.diffuse[2].rgb, calculate_block_color(bulb.diffuse).rgb * 3)
+	testing.expect_value(t, ranged.specular[2].w, 0.25 when ODIN_OS == .Windows else 0)
+	lighting.light_count = 2
 
 	// Unused slots stay zero colour and zero direction, which the shaders read as no light
 	for slot in 2 ..< MAX_PC_LIGHTS {

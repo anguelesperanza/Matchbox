@@ -71,9 +71,9 @@ Light_Kind :: enum {
 	colours rather than one because the 3DS's unit holds them apart for free, and a warm light with white highlights
 	is a common look. Which other fields count depends on `kind`; the create_ procedures fill them in.
 
-	A point or spot light fades with distance as 1 / (1 + 0.09 d + 0.032 d^2), d in world units, the same on every
-	light (the curve main's PsxGame lighting uses); there is no per-light range. Its highlight fades with it. A spot
-	adds a smoothstep from full brightness at `inner_angle` to nothing at `outer_angle`.
+	A point or spot light fades with distance as 1 / (1 + 0.09 d + 0.032 d^2), d in world units (the curve main's PsxGame
+	lighting uses), unless it is given a `range`. Its highlight fades with it. A spot adds a smoothstep from full
+	brightness at `inner_angle` to nothing at `outer_angle`.
 */
 Light :: struct {
 	kind:Light_Kind,
@@ -107,6 +107,20 @@ Light :: struct {
 		ignores it and uses its own shape
 	*/
 	source_radius:f32,
+	/*
+		How bright the light is: its diffuse and specular colours are multiplied by it, in linear light, so 2 is twice the light
+		rather than a colour pushed past white. Every target. 0 is read as 1, as Lighting_Settings.exposure's is: a light written
+		as a literal without it would otherwise be dark, which two of Matchbox's own tests did before this rule. To fade a light
+		out, fade its colours or leave it out of set_lights; an intensity that reaches exactly 0 jumps back to full
+	*/
+	intensity:f32,
+	/*
+		PC only: how far a POINT, SPOT or area light reaches, world units. Set, it fades as 1 / (1 + 25 (d / range)^2) eased to
+		exactly nothing at `range` (Unity's old built-in curve, with the cut-off smoothed), so lights of different sizes are tuned
+		by one number each. 0, the default, keeps the fixed curve above, which never quite reaches nothing. The handhelds keep the
+		fixed curve and warn once
+	*/
+	range:f32,
 }
 
 /*
@@ -374,8 +388,8 @@ set_lighting :: proc(settings := Lighting_Settings{enabled = true, ambient = {0.
 
 /*
 	set_shadow_casting chooses whether what is queued from now on throws a shadow, until it is called again (PC only; the handhelds draw no shadows). It
-	is separate from the light that casts: this says which things are in the way, `Light.casts_shadow` which light they are in the way of. A model
-	that is skinned or see-through casts none, whatever this says
+	is separate from the light that casts: this says which things are in the way, `Light.casts_shadow` which light they are in the way of. A skinned
+	model casts in the pose it is drawn in; a see-through one casts none, whatever this says
 */
 set_shadow_casting :: proc(enabled:bool) {
 	when ODIN_OS != .Windows {
@@ -725,8 +739,22 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 	block.count = i32(chosen_count)
 	for slot in 0 ..< chosen_count {
 		light := lighting.lights[chosen[slot]]
+		// Scaled after the decode, so intensity is a multiple of the light itself rather than of its sRGB numbers
 		block.diffuse[slot] = calculate_block_color(light.diffuse)
 		block.specular[slot] = calculate_block_color(light.specular)
+		intensity := light.intensity if light.intensity != 0 else 1
+		block.diffuse[slot].rgb *= intensity
+		block.specular[slot].rgb *= intensity
+		/*
+			1 / range in the specular's w, which no shader read before: a new PC-only array would have done too, but the per-vertex shader
+			declares the shared rows only and is compiled for all three targets, and this row reaches it without changing any layout
+		*/
+		block.specular[slot].w = 0
+		when ODIN_OS == .Windows {
+			if light.range > 0 && light.kind != .DIRECTIONAL do block.specular[slot].w = 1 / light.range
+		} else {
+			if light.range > 0 do warn_target_gap(.LIGHT_RANGE, "Light.range is PC only for now: this target fades every light by the fixed curve")
+		}
 		// The handhelds' lighting has no area lights: the point light at the centre is the nearest it can do
 		effective := light.kind
 		when ODIN_OS != .Windows {

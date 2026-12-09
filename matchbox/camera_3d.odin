@@ -59,8 +59,10 @@ calculate_yaw_from_direction :: proc(direction:[3]f32) -> f32 {
 	return math.atan2(-direction.x, -direction.z)
 }
 
-/*The flat direction W walks along for a yaw, and the direction D walks along*/
-@(private)
+/*
+	The flat ways a yaw faces: `forward`, the way W walks and a character turned to `yaw` looks, and `right`, the way D walks. Both unit
+	length with no height; yaw 0 faces -Z. The inverse of calculate_yaw_from_direction
+*/
 calculate_yaw_axes :: proc(yaw:f32) -> (forward:[3]f32, right:[3]f32) {
 	return {-math.sin(yaw), 0, -math.cos(yaw)}, {math.cos(yaw), 0, -math.sin(yaw)}
 }

@@ -25,7 +25,6 @@ when VITA {
 	init :: proc(title:string, width:i32, height:i32) {
 		mbi.is_running = true
 		mbi.logger = context.logger // the handheld logger start_runtime put on the game's context (logger.odin)
-		mbi.asset_path = "app0:/assets/" // vita_build.bat packs assets\ there
 		mbi.screen_height = mbi.screen_settings.default_height // the HUD's height until set_screen_height
 
 		// Emptied before anything can fail, and vito's crash report pointed at the same file, so a

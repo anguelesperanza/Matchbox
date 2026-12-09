@@ -203,6 +203,7 @@ Model_Component :: struct {
 	path:         string,
 	tint:         [4]f32,
 	casts_shadow: bool,
+	shadow_group: int, // mb.set_shadow_group: a light whose skip_shadow_group is this is not shadowed by the model; 0 is no group
 
 	// Kept out of every instance, so that changing this one's tint or its model
 	// does not change the others'. What "make this one different" means.
@@ -230,9 +231,9 @@ Light_Kind :: enum {
 
 /*
 	A level's whole `lighting` block, every key the format has ever had. Matchbox reads only part of it: whether lighting runs,
-	the ambient (flat or a hemisphere), fog, exposure, tonemap and the shadow map's size, reach and bias (`get_level_lighting`).
-	`pipeline`, `cluster`, `post`, `ssao` and `volumetric` belong to the renderer on `main`, which this branch does not have;
-	they are **carried, not used**, so that opening a level and saving it again does not take them out of the file. A subset
+	the ambient (flat or a hemisphere), fog, exposure, tonemap, the shadow map's size, reach and bias, ambient occlusion (from
+	`ssao`), dither and the lighting mode (`get_level_lighting`). `pipeline`, `cluster`, `post`, `volumetric` and the rest of `ssao`
+	belong to the renderer on `main`, which this branch does not have; they are **carried, not used**, so that opening a level and saving it again does not take them out of the file. A subset
 	was tried first and lost them: json.unmarshal skips keys it has no field for, so a re-save wrote the file without them.
 	A key left out reads as its zero, which means "as before" (flat ambient, no fog, no tonemap); `create_level` fills the
 	ones that have no usable zero (an exposure of 1, shadows on).
@@ -250,6 +251,14 @@ Lighting_Settings :: struct {
 	post:       Level_Post,
 	ssao:       Level_Ssao,
 	volumetric: Level_Volumetric,
+	dither:     bool, // mb.Lighting_Settings.dither: PC only
+	mode:       Level_Lighting_Mode, // per pixel or per vertex, for every part whose material doesn't choose
+}
+
+// Its own enum, not Matchbox's, for the reason `Tonemap` gives. The zero is per pixel, as Matchbox's is, so a level from before keeps it
+Level_Lighting_Mode :: enum {
+	PER_PIXEL,
+	PER_VERTEX,
 }
 
 Level_Pipeline :: enum {
@@ -307,6 +316,11 @@ Level_Post :: struct {
 	},
 }
 
+/*
+	Ambient occlusion. Read: `enabled`, `radius` and `intensity`, which is mb.Ambient_Occlusion_Settings' strength (0 is Matchbox's
+	default, 1). Mapped rather than replaced, so a file from `main` keeps meaning what it did. `bias`, `samples` and `blur` are
+	carried: Matchbox's pass has its own and takes none of them
+*/
 Level_Ssao :: struct {
 	enabled:   bool,
 	radius:    f32,
@@ -356,11 +370,15 @@ Tonemap :: enum {
 Light_Component :: struct {
 	kind:         Light_Kind,
 	color:        [4]f32,
-	intensity:    f32, // multiplied into color when the mb.Light is built
+	intensity:    f32, // mb.Light.intensity: multiplies the colour as light (0 is read as 1, as Matchbox reads it)
 	casts_shadow: bool,
 	inner_angle:  f32, // spot, degrees
 	outer_angle:  f32, // spot, degrees
 	area_size:    [2]f32, // an area rectangle's half-extents; x alone is a disk's radius
+	// These three are mb.Light's own, and 0 is Matchbox's default for each: the fixed falloff, a hard shadow, no group skipped
+	range:             f32, // how far a point, spot or area light reaches, world units (PC only)
+	source_radius:     f32, // how big the light is, which softens its shadow: a radius in world units, a sun's in degrees (PC only)
+	skip_shadow_group: int, // the shadow group (Model_Component.shadow_group) that throws no shadow from this light: a lamp's own shade (PC only)
 }
 
 /*

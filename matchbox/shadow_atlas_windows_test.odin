@@ -87,6 +87,7 @@ the_shadow_atlas_draws_on_every_api :: proc(t:^testing.T) {
 		check_soft_shadow_edge(t, &scene, entry.name)
 		check_thin_wall(t, &scene, entry.name)
 		check_no_self_shadow(t, entry.name)
+		check_skinned_caster(t, &scene, entry.name)
 
 		destroy_mesh(scene.caster)
 		destroy_mesh(scene.floor)
@@ -341,4 +342,46 @@ check_no_self_shadow :: proc(t:^testing.T, name:string) {
 			testing.expectf(t, worst <= 2, "%v: a floor under a skimming %v of size %v shadowed itself by %d at (%d, %d), %d lit", name, light.kind, radius, worst, worst_at % SIDE, worst_at / SIDE, plain[worst_at * 4])
 		}
 	}
+}
+
+/*
+	A skinned caster shadows in its pose, not its bind pose: one joint moves the whole plane. Bound far off to the side it blocks nothing;
+	posed over the bulb's path to the floor's middle it shadows it, and with no palette at all (its bind pose) it does not
+*/
+@(private = "file")
+check_skinned_caster :: proc(t:^testing.T, scene:^Atlas_Scene, name:string) {
+	set_lighting({enabled = true, shadow = {resolution = 512, radius = 12}})
+	bulb := create_point_light({-2, 2.5, 0})
+	bulb.specular = {}
+	bulb.casts_shadow = true
+	set_lights({bulb})
+
+	lit_vertices, indices := create_plane_geometry(1, context.temp_allocator)
+	vertices := make([]Skinned_Vertex, len(lit_vertices), context.temp_allocator)
+	for vertex, index in lit_vertices do vertices[index] = {lit = vertex, joints = {0, 0, 0, 0}, weights = {255, 0, 0, 0}}
+	// Bound at (8, 1, 0): out of the camera's view and nowhere between the bulb and the floor's middle
+	for &vertex in vertices do vertex.position += {8, 1, 0}
+	caster := create_skinned_mesh(vertices, indices)
+	defer destroy_mesh(caster)
+
+	draw :: proc(scene:^Atlas_Scene, caster:Mesh, posed:bool) -> u8 {
+		render_target_start(&scene.target, [4]f32{0, 0, 0, 1})
+		camera_start(create_camera_3d({0, 3, 0.001}, {0, 0, 0}, 50))
+		set_shadow_casting(false)
+		render_mesh(scene.floor)
+		set_shadow_casting(true)
+		offset, count := 0, 0
+		// The one joint carries the plane from (8, 1, 0) to (-1, 1, 0), between the bulb and the middle
+		if posed do offset, count = push_skin_palette({linalg.matrix4_translate_f32({-9, 0, 0})})
+		queue_render(caster, linalg.MATRIX4F32_IDENTITY, {1, 1, 1, 1}, .NONE, .NONE, {}, {0, 0, 1, 1}, 0, joint_offset = offset, joint_count = count)
+		set_shadow_casting(false)
+		camera_end()
+		render_target_end()
+		pixels := read_render_target_pixels(scene.target, context.temp_allocator)
+		return pixels[(4 * 8 + 4) * 4]
+	}
+	posed := draw(scene, caster, true)
+	bound := draw(scene, caster, false)
+	testing.expectf(t, posed <= 3, "%v: a skinned caster posed over the bulb's path left the middle at %v", name, posed)
+	testing.expectf(t, bound > 40, "%v: a skinned caster in its bind pose, off to the side, shadowed the middle to %v", name, bound)
 }

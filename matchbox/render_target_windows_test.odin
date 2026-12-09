@@ -637,3 +637,69 @@ a_gltf_colour_stays_linear_through_the_srgb_api :: proc(t:^testing.T) {
 		testing.expectf(t, abs(int(pixel.r) - 188) <= 1, "%s: got %v, want 188 (linear 0.5 encoded)", "base colour factor" if index == 0 else "COLOR_0", pixel)
 	}
 }
+
+/*
+	Light.range and Light.intensity, per pixel: a bulb 2 above the floor's middle. With a range of 4 it fades by 1 / (1 + 25 (d / r)^2) times
+	(1 - (d / r)^4)^2, 0.12123 at d = 2; a range shorter than the distance leaves nothing; intensity 2 doubles the light before the encode, and 0 is 1
+*/
+@(test)
+a_lights_range_and_intensity_set_its_fade :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+
+	sync.mutex_lock(&mbi_lock)
+	defer sync.mutex_unlock(&mbi_lock)
+	saved_lighting := mbi.lighting
+	defer mbi.lighting = saved_lighting
+
+	set_lighting({enabled = true})
+	target := create_render_target({width = 8, height = 8})
+	defer destroy_render_target(&target)
+	vertices, indices := create_plane_geometry(40, context.temp_allocator)
+	plane := create_lit_mesh(vertices, indices)
+	defer destroy_mesh(plane)
+
+	draw :: proc(target:^Render_Target, plane:Mesh, range, intensity:f32) -> f32 {
+		bulb := create_point_light({0, 2, 0})
+		bulb.specular = {} // the diffuse alone: a highlight straight under a light would saturate
+		bulb.range = range
+		bulb.intensity = intensity
+		set_lights({bulb})
+		render_target_start(target, [4]f32{0, 0, 0, 1})
+		camera_start(create_camera_3d({0, 3, 0.001}, {0, 0, 0}, 50))
+		render_mesh(plane)
+		camera_end()
+		render_target_end()
+		return f32(pixel_at(read_render_target_pixels(target^, context.temp_allocator), 8, 4, 4).x)
+	}
+	encode :: proc(linear:f32) -> f32 {return (math.pow(linear, 1 / 2.4) * 1.055 - 0.055) * 255}
+
+	ranged:f32 = 0.87890625 / 7.25
+	fixed:f32 = 1 / (1 + 2 * (0.09 + 0.032 * 2.0))
+	cases := [?]struct{range, intensity, want:f32}{
+		{0, 1, encode(fixed)}, // no range: the fixed curve, as before
+		{4, 1, encode(ranged)},
+		{4, 2, encode(2 * ranged)},
+		{1.5, 1, 0}, // the floor is past the light's reach
+		{4, 0, encode(ranged)}, // 0 is read as 1, as exposure's is
+	}
+	for entry in cases {
+		got := draw(&target, plane, entry.range, entry.intensity)
+		testing.expectf(t, abs(got - entry.want) <= 3, "range %v intensity %v: %v, wanted about %v", entry.range, entry.intensity, got, entry.want)
+	}
+
+	// Per vertex: a floor a unit across, its corners sqrt(4.5) from the bulb, each lit by the ranged curve there, and the middle the same blend
+	set_lighting({enabled = true, mode = .PER_VERTEX})
+	small_vertices, small_indices := create_plane_geometry(1, context.temp_allocator)
+	small := create_lit_mesh(small_vertices, small_indices)
+	defer destroy_mesh(small)
+	r := math.sqrt(f32(4.5)) / 4
+	window := 1 - r * r * r * r
+	corner := window * window / (1 + 25 * r * r)
+	got := draw(&target, small, 4, 1)
+	testing.expectf(t, abs(got - encode(corner)) <= 3, "per vertex, range 4: %v, wanted about %v", got, encode(corner))
+	got = draw(&target, small, 1.5, 1)
+	testing.expectf(t, got <= 1, "per vertex, out of range: %v", got)
+}

@@ -18,6 +18,10 @@ These items were deliberately left, or were not verified. Each says why, so it c
 - **PBR materials.** Lighting stays Blinn-Phong plus emissive and normal maps; glTF roughness/metallic are still
   converted to shininess rather than used.
 - **Audio** is a silent stub on purpose; it is being developed on the side.
+- **`odin check -vet` fails, on purpose for now.** The unused `import lib` in nine NRI binding files (`NRIDescs`,
+  `NRIImgui`, `NRILowLatency`, `NRIMeshShader`, `NRIRayTracing`, `NRIStreamer`, `NRISwapChain`, `NRIUpscaler`,
+  `NRIVideo`) and the unused `import nri` in `render_windows.odin` are extensions that will be used later. Do not
+  delete them to make vet pass. spirit-game raised this on 2026-12-09 and was told the same.
 
 ## Limits of what was added
 

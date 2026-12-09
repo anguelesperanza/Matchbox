@@ -33,7 +33,6 @@ when !VITA {
 
 		mbi.is_running = true
 		mbi.logger = context.logger // the handheld logger start_runtime put on the game's context (logger.odin)
-		mbi.asset_path = "romfs:/"
 		mbi.screen_height = mbi.screen_settings.default_height // the HUD's height until set_screen_height
 
 		romfs_rc := ctru.romfsInit()

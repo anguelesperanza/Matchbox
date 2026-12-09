@@ -94,6 +94,7 @@ calculate_camera_right :: proc(camera:Camera) -> [3]f32
 calculate_direction_from_angles :: proc(yaw:f32, pitch:f32) -> [3]f32
 calculate_camera_angles :: proc(camera:Camera) -> (yaw:f32, pitch:f32)
 calculate_yaw_from_direction :: proc(direction:[3]f32) -> f32
+calculate_yaw_axes :: proc(yaw:f32) -> (forward:[3]f32, right:[3]f32)
 calculate_walk_direction :: proc(yaw:f32, input:[2]f32) -> [3]f32
 turn_angle_toward :: proc(angle:^f32, target:f32, speed:f32, delta_time:f32)
 calculate_orbit_position :: proc(focus:[3]f32, yaw:f32, pitch:f32, distance:f32) -> [3]f32

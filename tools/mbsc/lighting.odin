@@ -21,7 +21,7 @@ import "core:strings"
 
 	- a point or spot light's L is the way to its eye-space position (a sun's is its direction), and its fade is
 	  1 / (1 + 0.09 d + 0.032 d^2) with d the distance in world units, times for a spot smoothstep(cos outer, cos inner,
-	  cos of the angle from its axis). The curve is main's, fixed, no per-light range; the 3DS's DA and SP tables give
+	  cos of the angle from its axis). The curve is main's; on PC a light with a range fades by mbs_light_distance_fade's instead; the 3DS's DA and SP tables give
 	  it to the level (G2 L8-0, measured on the real unit)
 
 	The values arrive in the engine's lights block, filled once a frame with directions already in eye space (the
@@ -158,6 +158,17 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	write_light_volume(builder)
 	write_light_occlusion(builder)
 
+	// A bulb's fade at distance d. `inverse_range` is 1 / Light.range, in the specular row's w (0 when there is none): then
+	// 1 / (1 + 25 (d / range)^2), eased to exactly 0 at the range by (1 - (d / range)^4)^2 so nothing past it is lit at all.
+	// Without one, main's fixed curve. A select rather than an if, for the reason mbs_light_sample gives below
+	fmt.sbprintln(builder, "\nfloat mbs_light_distance_fade(float d, float inverse_range) {")
+	fmt.sbprintln(builder, "    float r = d * inverse_range;")
+	fmt.sbprintln(builder, "    float r2 = r * r;")
+	fmt.sbprintln(builder, "    float window = saturate(1.0 - r2 * r2);")
+	fmt.sbprintln(builder, "    float ranged = window * window / (1.0 + 25.0 * r2);")
+	fmt.sbprintln(builder, "    return inverse_range > 0.0 ? ranged : 1.0 / (1.0 + d * (0.09 + 0.032 * d));")
+	fmt.sbprintln(builder, "}")
+
 	// One light seen from a pixel: the way to it in `l`, and how much of it arrives (the distance fade and a spot's
 	// cone), 1 for a sun. `position` is the pixel in eye space, which is the view vector negated
 	// Written without a branch on the kind: Vita3K's recompiled shader drew a point light on only a scatter of
@@ -186,7 +197,7 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	fmt.sbprintln(builder, "        float inverse = rsqrt(squared);")
 	fmt.sbprintln(builder, "        float d = squared * inverse;")
 	fmt.sbprintln(builder, "        l = to * inverse;")
-	fmt.sbprintln(builder, "        arrives = (dot(away, normal) > 0.0 ? 1.0 : 0.0) / (1.0 + d * (0.09 + 0.032 * d));")
+	fmt.sbprintln(builder, "        arrives = (dot(away, normal) > 0.0 ? 1.0 : 0.0) * mbs_light_distance_fade(d, lights_specular[i].w);")
 	fmt.sbprintln(builder, "    } else {")
 	fmt.sbprintln(builder, "        float is_point = step(0.5, kind);")
 	fmt.sbprintln(builder, "        float is_spot = step(1.5, kind);")
@@ -196,7 +207,7 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	fmt.sbprintln(builder, "        float inverse = rsqrt(squared);")
 	fmt.sbprintln(builder, "        float d = squared * inverse;")
 	fmt.sbprintln(builder, "        l = lerp(axis, to * inverse, is_point);")
-	fmt.sbprintln(builder, "        float fade = lerp(1.0, 1.0 / (1.0 + d * (0.09 + 0.032 * d)), is_point);")
+	fmt.sbprintln(builder, "        float fade = lerp(1.0, mbs_light_distance_fade(d, lights_specular[i].w), is_point);")
 	// smoothstep(cos outer, cos inner, cos angle), written out: HLSL's is undefined for equal edges
 	fmt.sbprintln(builder, "        float t = saturate(dot(l, axis) * lights_cone[i].z + lights_cone[i].w);")
 	fmt.sbprintln(builder, "        arrives = fade * lerp(1.0, t * t * (3.0 - 2.0 * t), is_spot);")

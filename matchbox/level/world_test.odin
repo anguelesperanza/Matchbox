@@ -161,7 +161,8 @@ test_a_light_turned_about_each_axis :: proc(t: ^testing.T) {
 		expect_near(t, spot.position, {1, 2, 3}, fmt.tprintf("%s: spot position", what))
 		expect_near(t, spot.direction, c.forward, fmt.tprintf("%s: spot direction", what))
 		testing.expect_value(t, spot.kind, mb.Light_Kind.SPOT)
-		testing.expect_value(t, spot.diffuse, calculate_scaled_light_color({1, 0.5, 0.25, 1}, 2)) // what the intensity does to it is a_light_intensity_scales_the_decoded_colour's
+		testing.expect_value(t, spot.diffuse, [4]f32{1, 0.5, 0.25, 1}) // the colour as it is: intensity rides apart (a_light_component_passes_its_fields_on)
+		testing.expect_value(t, spot.intensity, 2)
 		testing.expect_value(t, spot.inner_angle, 10)
 		testing.expect_value(t, spot.outer_angle, 25)
 		testing.expect(t, spot.casts_shadow, "the component's casts_shadow did not reach the light")
@@ -349,23 +350,20 @@ test_children_are_the_direct_ones_in_list_order :: proc(t: ^testing.T) {
 }
 
 /*
-	Intensity 2 on a 0.5 grey is twice the light of the grey: decode(0.5) * 2 = 0.42808, once Matchbox has decoded the
-	colour on PC. The bug it guards against multiplied first and got decode(1.0) = 1, 2.3 times that. The numbers are
-	Python's, from the sRGB standard's curve (IEC 61966-2-1), not this code's: the light carries encode(0.42808) =
-	0.68584, which the standard's decode takes back to 0.42808
+	A light component's intensity, range, softness and skipped group reach mb.Light as its own fields. Intensity used to be folded into
+	the colour through an sRGB round trip; mb.Light.intensity multiplies in linear light itself now, so the colour is passed as it is
 */
 @(test)
-a_light_intensity_scales_the_decoded_colour :: proc(t: ^testing.T) {
+a_light_component_passes_its_fields_on :: proc(t: ^testing.T) {
 	entity := Entity{world = linalg.MATRIX4F32_IDENTITY}
-	entity.light = Light_Component{kind = .POINT, color = {0.5, 0.5, 0.5, 0.75}, intensity = 2}
+	entity.light = Light_Component{kind = .POINT, color = {0.5, 0.5, 0.5, 0.75}, intensity = 2, range = 6, source_radius = 0.04, skip_shadow_group = 3, casts_shadow = true}
 	light, ok := get_entity_light(entity)
 	if !testing.expect(t, ok, "no light from a light component") do return
-
-	decode :: proc(value: f32) -> f32 { return value / 12.92 if value <= 0.04045 else math.pow((value + 0.055) / 1.055, 2.4) }
-	for channel in 0 ..< 3 {
-		testing.expectf(t, abs(light.diffuse[channel] - 0.68583612) < 1e-5, "channel %v carries %v", channel, light.diffuse[channel])
-		testing.expectf(t, abs(decode(light.diffuse[channel]) - 0.42808228) < 1e-5, "channel %v decodes to %v", channel, decode(light.diffuse[channel]))
-	}
-	testing.expect_value(t, light.diffuse.a, 0.75)
+	testing.expect_value(t, light.diffuse, [4]f32{0.5, 0.5, 0.5, 0.75})
 	testing.expect_value(t, light.specular, light.diffuse)
+	testing.expect_value(t, light.intensity, 2)
+	testing.expect_value(t, light.range, 6)
+	testing.expect_value(t, light.source_radius, 0.04)
+	testing.expect_value(t, light.skip_shadow_group, 3)
+	testing.expect(t, light.casts_shadow, "casts_shadow did not reach the light")
 }

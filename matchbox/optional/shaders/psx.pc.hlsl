@@ -35,6 +35,7 @@ cbuffer render_block : register(b1) {
     float render_alpha_cutoff;
     float render_shininess;
     float render_specular_strength;
+    float render_normal_scale;
     float4 render_emissive;
 };
 
@@ -315,6 +316,14 @@ float mbs_light_occlusion(float3 position) {
     return mbs_occlusion_map.Load(int3(at, 0));
 }
 
+float mbs_light_distance_fade(float d, float inverse_range) {
+    float r = d * inverse_range;
+    float r2 = r * r;
+    float window = saturate(1.0 - r2 * r2);
+    float ranged = window * window / (1.0 + 25.0 * r2);
+    return inverse_range > 0.0 ? ranged : 1.0 / (1.0 + d * (0.09 + 0.032 * d));
+}
+
 float mbs_light_sample(int i, float3 position, out float3 l) {
     float kind = lights_position[i].w;
     float arrives;
@@ -332,7 +341,7 @@ float mbs_light_sample(int i, float3 position, out float3 l) {
         float inverse = rsqrt(squared);
         float d = squared * inverse;
         l = to * inverse;
-        arrives = (dot(away, normal) > 0.0 ? 1.0 : 0.0) / (1.0 + d * (0.09 + 0.032 * d));
+        arrives = (dot(away, normal) > 0.0 ? 1.0 : 0.0) * mbs_light_distance_fade(d, lights_specular[i].w);
     } else {
         float is_point = step(0.5, kind);
         float is_spot = step(1.5, kind);
@@ -342,7 +351,7 @@ float mbs_light_sample(int i, float3 position, out float3 l) {
         float inverse = rsqrt(squared);
         float d = squared * inverse;
         l = lerp(axis, to * inverse, is_point);
-        float fade = lerp(1.0, 1.0 / (1.0 + d * (0.09 + 0.032 * d)), is_point);
+        float fade = lerp(1.0, mbs_light_distance_fade(d, lights_specular[i].w), is_point);
         float t = saturate(dot(l, axis) * lights_cone[i].z + lights_cone[i].w);
         arrives = fade * lerp(1.0, t * t * (3.0 - 2.0 * t), is_spot);
     }

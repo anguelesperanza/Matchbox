@@ -18,6 +18,7 @@ value render uv_rectangle [4]f32 80 16 0 0
 value render alpha_cutoff f32 96 4 0 0
 value render shininess f32 100 4 0 0
 value render specular_strength f32 104 4 0 0
+value render normal_scale f32 108 4 0 0
 value render emissive [4]f32 112 16 0 0
 value game strength f32 0 4 0 0
 value game band_centre f32 4 4 0 0

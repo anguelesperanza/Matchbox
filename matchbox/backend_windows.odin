@@ -40,6 +40,10 @@ Backend_State :: struct {
 	windowed_area: win.RECT, // the drawing area in desktop pixels from before FULLSCREEN, put back when the window leaves it
 	logger_made: bool, // init made mbi.logger (the game's context had none), so cleanup destroys it
 	vsync_off: bool, // set_vsync(false); stored inverted so the zero value, before init and under odin test, is vsync on
+	window_status: Window_Status, // focus, minimised and resized, from the window's messages (window_windows.odin)
+	window_icon: win.HICON, // set_window_icon's, destroyed when replaced and at cleanup; nil for Windows' own
+	frame_pacing: Frame_Pacing, // set_target_frame_rate and the wait it makes poll_events do (frame_pacing_windows.odin)
+	frame_pacing_settings: Frame_Pacing_Settings,
 
 	mouse_wheel_value:i16,
 	mouse_wheel_horizontal_value:i16, // positive is right; added up over the frame, like mouse_wheel_value
@@ -54,17 +58,8 @@ Backend_State :: struct {
 	mouse_capture:Mouse_Capture,
 
 	// GameInput
-	gamepad_pressed: bit_set [Button],
-	gamepad_released: bit_set [Button],
-	gamepad_held: bit_set [Button],
-
 	input:^gi.IGameInput,
-	gamepad:^gi.IDevice,
-	reading:^gi.IReading,
-	left_thumbstick_axis:[2]f32,
-	right_thumbstick_axis:[2]f32,
-	left_trigger_value:f32,
-	right_trigger_value:f32,
+	gamepads:[MAX_GAMEPADS]Gamepad_State, // by id (gamepad_windows.odin)
 
 	// For feature parity; the controller on PC can also be a button as the 3DS
 	// so added these as values to set the value where the trigger being >= to
@@ -116,6 +111,8 @@ BACKEND_DEFAULTS :: Backend_State {
 	// at the cost of models that no longer compile to the other targets. It is a setting rather than shared code so
 	// that raising it is this number and the shaders' JOINT_SLOT_COUNT (tools/mbsc/lighting.odin get_max_joints)
 	skin_settings = {joint_limit = 256, layer_limit = 4},
+	// The high-resolution timer wakes within about half a millisecond; the rest is spun, which costs a core for that long
+	frame_pacing_settings = {spin_seconds = 0.001},
 	gpu_settings = {
 		frame_format = .RGBA8_SRGB,
 		depth_format = .D32_SFLOAT,

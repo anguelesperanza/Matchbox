@@ -108,8 +108,8 @@ when VITA {
 		vito.shutdown()
 	}
 
-	/*{width, height, 0, 0} in pixels: 960 x 544, and no second screen*/
-	get_window_size :: proc() -> [4]i32 {
+	/*The screen's width and height in pixels: 960 x 544*/
+	get_window_size :: proc() -> [2]i32 {
 		return mbi.window_size
 	}
 

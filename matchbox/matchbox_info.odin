@@ -22,7 +22,7 @@ import "base:runtime"
 Matchbox_Info :: struct {
 	is_running:bool,
 	did_resize:bool,
-	window_size:[4]i32,
+	window_size:[2]i32, // the window's drawing area on PC, the screen on the Vita, the top screen on the 3DS (get_bottom_screen_size has the other)
 	asset_path:string, // shared assets
 	target_asset_path:string, // this target's own assets
 
@@ -59,7 +59,7 @@ Matchbox_Info :: struct {
 
 	font_settings:Font_Settings,
 	screen_settings:Screen_Settings,
-	thumbstick_settings:Thumbstick_Settings, // read by the 3DS's poll_events (thumbstick.odin)
+	thumbstick_settings:Thumbstick_Settings, // read by the PC's and the 3DS's poll_events (thumbstick.odin)
 	mouse_motion:Mouse_Motion, // pointer drag between frames, sampled by poll_events (camera_input.odin)
 	clock:Clock, // frame timing, sampled by poll_events (clock.odin)
 	graphics_api:Maybe(Graphics_Api), // what set_graphics_api forced; nil for the default, D3D12 then D3D11 (graphics_api.odin)

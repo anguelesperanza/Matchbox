@@ -32,6 +32,7 @@ when !VITA {
 		top_screen:rawptr,
 		bottom_screen:rawptr,
 		drawing_bottom_screen:bool, // between bottom_screen_start and _end: the target camera_start sizes its view by
+		bottom_screen_size:[2]i32, // pixels as the screen is held, 320 x 240; the top one is mbi.window_size
 
 		// HID button masks for this frame (hidKeysDown / Held / Up)
 		gamepad_pressed:u32,
@@ -102,6 +103,8 @@ when !VITA {
 		// scale what the hardware gives, so they are right from the start
 		left_thumbstick_max = 156,
 		right_thumbstick_max = 146,
+
+		bottom_screen_size = {320, 240},
 	}
 
 	/*
@@ -189,12 +192,11 @@ when !VITA {
 	}
 
 	/*
-		{top width, top height, bottom width, bottom height} in pixels, as the screens are held:
-		400 x 240 on top, 320 x 240 below. citro3d's targets are 240 x 400 because the panels are
-		mounted on their side; that is the backend's business, and the camera wants the size the
-		player sees
+		The top screen's width and height in pixels, as it is held: 400 x 240. citro3d's targets are
+		240 x 400 because the panels are mounted on their side; that is the backend's business, and
+		the camera wants the size the player sees. The bottom screen is get_bottom_screen_size
 	*/
-	get_window_size :: proc() -> [4]i32 {
+	get_window_size :: proc() -> [2]i32 {
 		return mbi.window_size
 	}
 

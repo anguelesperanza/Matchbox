@@ -49,8 +49,8 @@ when !VITA {
 		o3dx.print_to_console = false
 
 		// As the player holds it (see get_window_size). The render target below is the
-		// panel's own way round, 240 x 400
-		mbi.window_size = {400, 240, 320, 240}
+		// panel's own way round, 240 x 400. The bottom screen's size is in BACKEND_DEFAULTS
+		mbi.window_size = {400, 240}
 
 		mbi.top_screen = c3d.RenderTargetCreate(
 			width = 240,

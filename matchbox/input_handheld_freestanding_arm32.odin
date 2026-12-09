@@ -252,9 +252,40 @@ get_pressed_key :: proc() -> (key:Key, ok:bool) {
 	return {}, false
 }
 
-/*Always true on the handhelds: the buttons are part of the console*/
+/*True for id 0 on the handhelds: the buttons are part of the console, and there is no second pad*/
 is_gamepad_connected :: proc(id:i32 = 0) -> bool {
+	return id == 0
+}
+
+/*Does nothing on the handhelds: neither has a rumble motor*/
+set_gamepad_rumble :: proc(low_frequency, high_frequency:f32, duration:f32, id:i32 = 0) {
+}
+
+/*Does nothing on the handhelds: a frame always waits for the screen, 60 a second*/
+set_target_frame_rate :: proc(frames_per_second:i32) {
+}
+
+/*Does nothing on the handhelds: there is no title bar*/
+set_window_title :: proc(title:string) {
+}
+
+/*Does nothing on the handhelds: the icon is the one packed with the game (the .3dsx's or the .vpk's)*/
+set_window_icon :: proc(image:Image) {
+}
+
+/*Always true on the handhelds: the game has the screen*/
+is_window_focused :: proc() -> bool {
 	return true
+}
+
+/*Always false on the handhelds*/
+is_window_minimized :: proc() -> bool {
+	return false
+}
+
+/*Always false on the handhelds: the screen has one size*/
+is_window_resized :: proc() -> bool {
+	return false
 }
 
 /*Does nothing on the handhelds: there is no pointer to show*/
@@ -288,8 +319,7 @@ get_window_position :: proc() -> [2]i32 {
 
 /*The screen's size, as get_window_size gives it*/
 get_monitor_size :: proc() -> [2]i32 {
-	size := get_window_size()
-	return size.xy
+	return get_window_size()
 }
 
 /*Always 60 on the handhelds*/

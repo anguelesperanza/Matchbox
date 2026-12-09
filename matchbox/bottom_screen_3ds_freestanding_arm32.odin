@@ -89,8 +89,8 @@ when !VITA {
 		if log.count == 0 || log.font.pixels_per_unit == 0 do return
 		if mbi.bottom_screen_layout == .CONSOLE do return // the lines went to the console as they were printed
 
-		width := f32(mbi.window_size[2])
-		height := f32(mbi.window_size[3])
+		width := f32(mbi.bottom_screen_size.x)
+		height := f32(mbi.bottom_screen_size.y)
 		usable_width := width - 2 * settings.margin
 
 		// Long lines wrap. Wrapped from the newest back, until the screen is full, so the lines
@@ -169,6 +169,11 @@ when !VITA {
 		return mbi.bottom_screen_layout != .CONSOLE
 	}
 
+	/*The bottom screen's width and height in pixels, as it is held: 320 x 240, whatever the layout*/
+	get_bottom_screen_size :: proc() -> [2]i32 {
+		return mbi.bottom_screen_size
+	}
+
 	/*
 		Gives the bottom screen to ctru's console. citro3d's target is unlinked from it first, or
 		every frame end would copy the game's (empty) bottom screen over the console's text
@@ -238,7 +243,7 @@ when !VITA {
 		touching := (mbi.gamepad_held | mbi.gamepad_released) & ctru.KEY_TOUCH != 0
 		if touching == false do return {}, false
 
-		bottom_screen_size := [2]f32{f32(mbi.window_size[2]), f32(mbi.window_size[3])}
+		bottom_screen_size := [2]f32{f32(mbi.bottom_screen_size.x), f32(mbi.bottom_screen_size.y)}
 		return calculate_screen_to_world_2d(get_bottom_screen_camera(), mbi.touch_position, bottom_screen_size), true
 	}
 }

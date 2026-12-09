@@ -93,7 +93,7 @@ settings_defaults_have_a_depth_buffer_and_point_sampling :: proc(t:^testing.T) {
 // The internal resolution tests set the window size and the pointer, which the bottom screen tests read, so they share a lock
 @(private="file")
 Saved_Window :: struct {
-	window_size:[4]i32,
+	window_size:[2]i32,
 	mouse_position:[2]i32,
 	internal:Internal_Resolution_Settings,
 }
@@ -102,7 +102,7 @@ Saved_Window :: struct {
 use_window :: proc(size:[2]i32, internal:Internal_Resolution_Settings) -> Saved_Window {
 	sync.mutex_lock(&mbi_lock)
 	saved := Saved_Window{mbi.window_size, mbi.mouse_position, mbi.render_target_state.internal}
-	mbi.window_size = {size.x, size.y, 0, 0}
+	mbi.window_size = {size.x, size.y}
 	mbi.render_target_state.internal = internal
 	return saved
 }
@@ -149,7 +149,7 @@ the_pointer_is_unscaled_through_the_fit :: proc(t:^testing.T) {
 	testing.expect_value(t, calculate_mouse_world_position(create_camera_2d(272)), [2]f32{-190, 111})
 
 	// A window of 1920x1080 with a 400x240 picture at x4 from (160, 60): the window's (240, 100) is the picture's (20, 10)
-	mbi.window_size = {1920, 1080, 0, 0}
+	mbi.window_size = {1920, 1080}
 	mbi.render_target_state.internal = {width = 400, height = 240, fit = .INTEGER}
 	testing.expect_value(t, calculate_pointer_draw_position({240, 100}), [2]f32{20, 10})
 	// And with the internal resolution off the pointer is the window's own

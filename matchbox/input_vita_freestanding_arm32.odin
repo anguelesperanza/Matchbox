@@ -76,9 +76,11 @@ when VITA {
 
 	/*
 		The stick's x and y, -1..1, with a dead zone. vito gives +y down, like the screen;
-		Matchbox's world is +y up, as the PC's and the 3DS's sticks are, so y is flipped here
+		Matchbox's world is +y up, as the PC's and the 3DS's sticks are, so y is flipped here.
+		id: only 0, the console's own; others are 0, 0
 	*/
-	get_thumbstick_value :: proc(thumbstick:Button) -> (axis:[2]f32) {
+	get_thumbstick_value :: proc(thumbstick:Button, id:i32 = 0) -> (axis:[2]f32) {
+		if id != 0 do return {}
 		#partial switch thumbstick {
 		case .LEFT_THUMBSTICK:
 			return {mbi.input.left_stick.x, -mbi.input.left_stick.y}
@@ -89,7 +91,7 @@ when VITA {
 	}
 
 	/*Always 0: the Vita has no triggers (see the fake LEFT_TRIGGER / RIGHT_TRIGGER above)*/
-	get_trigger_value :: proc(trigger:Button) -> f32 {
+	get_trigger_value :: proc(trigger:Button, id:i32 = 0) -> f32 {
 		return 0
 	}
 

@@ -44,6 +44,15 @@ when ODIN_OS != .Freestanding || VITA {
 	}
 
 	/*
+		The bottom screen's size in pixels: the window's while it fills the window (.FULLSCREEN), and 0, 0 while it is
+		not shown. Zero rather than the 3DS's 320 x 240, so a layout sized by it cannot be mistaken for one on screen
+	*/
+	get_bottom_screen_size :: proc() -> [2]i32 {
+		if is_bottom_screen_visible() == false do return {}
+		return get_window_size()
+	}
+
+	/*
 		True while the bottom screen fills the window, so the world and HUD are not shown. Asked
 		by camera_start, which throws those passes away, so a game draws them every frame and
 		never has to pick a screen itself

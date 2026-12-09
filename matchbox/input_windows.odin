@@ -197,49 +197,50 @@ Mouse :: enum {
 }
 
 /*
-
-	gb -> value from the Gamepad_Button enum
-	id -> This is supposed to track the gamepad ID;
-		  however using GameInput so that functionality isn't implemented in
-		  Matchbox yet -- Just grabbing first registered controller
+	True on the frame `button` went down on pad `id`. Ids are 0 to MAX_GAMEPADS - 1, given to pads in the order they are
+	first used (gamepad_windows.odin); an id with no pad answers false
 */
 is_gamepad_pressed :: proc (button:Button, id:i32 = 0) -> bool {
-	return button in mbi.gamepad_pressed
+	pad := get_gamepad_state(id)
+	return pad != nil && button in pad.pressed
 }
 is_gamepad_held :: proc (button:Button, id:i32 = 0) -> bool {
-	return button in mbi.gamepad_held
+	pad := get_gamepad_state(id)
+	return pad != nil && button in pad.held
 }
 is_gamepad_released :: proc (button:Button, id:i32 = 0) -> bool {
-	return button in mbi.gamepad_released
+	pad := get_gamepad_state(id)
+	return pad != nil && button in pad.released
 }
 
-/*Returns the x, y values on a range of -1-1 for a joystick*/
-get_thumbstick_value :: proc(thumbstick:Button) -> (axis:[2]f32) {
-
+/*
+	A stick's x and y on pad `id`, each -1..1, +y up, with mbi.thumbstick_settings' dead zone taken out. `thumbstick` is
+	.LEFT_THUMBSTICK or .RIGHT_THUMBSTICK; anything else, or an id with no pad, is 0, 0
+*/
+get_thumbstick_value :: proc(thumbstick:Button, id:i32 = 0) -> (axis:[2]f32) {
+	pad := get_gamepad_state(id)
+	if pad == nil do return {}
 	#partial switch thumbstick {
 		case .LEFT_THUMBSTICK:
-			return mbi.left_thumbstick_axis
+			return pad.left_thumbstick
 		case .RIGHT_THUMBSTICK:
-			return mbi.right_thumbstick_axis
+			return pad.right_thumbstick
 	}
 	return {}
 }
 
-
 /*
-	Behaves differenlty depending on the Platform
-	On Windows: The value is tracked on a range of 0 - 1 (not pressed to full pressed)
-	On 3DS: Value is tracked as either 0 or 1 (not pressed or pressed) as the 3DS does not have analoge triggers
-
-	As such, this behavior is slightly different depending on the target platform
+	How far a trigger on pad `id` is pulled, 0..1. `trigger` is .LEFT_TRIGGER or .RIGHT_TRIGGER. The 3DS's ZL and ZR are
+	buttons, so there it is only ever 0 or 1; the Vita has none, and it is 0
 */
-get_trigger_value :: proc(trigger:Button) -> f32 {
-	
+get_trigger_value :: proc(trigger:Button, id:i32 = 0) -> f32 {
+	pad := get_gamepad_state(id)
+	if pad == nil do return 0
 	#partial switch trigger {
 		case .LEFT_TRIGGER:
-			return mbi.left_trigger_value
+			return pad.left_trigger
 		case .RIGHT_TRIGGER:
-			return mbi.right_trigger_value
+			return pad.right_trigger
 	}
 	return 0
 }
@@ -339,11 +340,12 @@ get_pressed_key :: proc() -> (key:Key, ok:bool) {
 }
 
 /*
-	Whether a gamepad is plugged in and was read this frame. id is not used yet: Matchbox reads the first pad GameInput
-	finds. A pad plugged in shows up from the next frame
+	Whether pad `id` is plugged in and was read this frame. A pad gets its id from the first reading GameInput has of it,
+	so one plugged in but not yet touched may not be connected until it is
 */
 is_gamepad_connected :: proc(id:i32 = 0) -> bool {
-	return mbi.gamepad != nil
+	pad := get_gamepad_state(id)
+	return pad != nil && pad.device != nil
 }
 
 /*

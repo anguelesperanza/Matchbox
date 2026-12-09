@@ -17,15 +17,14 @@ import win "core:sys/windows"
 Saved_State :: struct {
 	keys_pressed, keys_released, keys_held, keys_repeated: #sparse [Key]bool,
 	pressed_key:                                           Maybe(Key),
-	gamepad_pressed:                                       bit_set[Button],
-	gamepad:                                               type_of(mbi.gamepad),
+	gamepads:                                              [MAX_GAMEPADS]Gamepad_State,
 	cursor_hidden:                                         bool,
 	cursor_shape:                                          Cursor_Shape,
 	cursors:                                               [Cursor_Shape]win.HCURSOR,
 	window:                                                win.HWND,
 	window_mode:                                           Window_Mode,
 	windowed_area:                                         win.RECT,
-	window_size:                                           [4]i32,
+	window_size:                                           [2]i32,
 	vsync_off, did_resize:                                 bool,
 }
 
@@ -33,8 +32,8 @@ Saved_State :: struct {
 save_state :: proc() -> Saved_State {
 	sync.mutex_lock(&mbi_lock)
 	saved := Saved_State{
-		mbi.keys_pressed, mbi.keys_released, mbi.keys_held, mbi.keys_repeated, mbi.pressed_key, mbi.gamepad_pressed,
-		mbi.gamepad, mbi.cursor_hidden, mbi.cursor_shape, mbi.cursors, mbi.window, mbi.window_mode, mbi.windowed_area,
+		mbi.keys_pressed, mbi.keys_released, mbi.keys_held, mbi.keys_repeated, mbi.pressed_key, mbi.gamepads,
+		mbi.cursor_hidden, mbi.cursor_shape, mbi.cursors, mbi.window, mbi.window_mode, mbi.windowed_area,
 		mbi.window_size, mbi.vsync_off, mbi.did_resize,
 	}
 	mbi.keys_pressed = {}
@@ -42,8 +41,7 @@ save_state :: proc() -> Saved_State {
 	mbi.keys_held = {}
 	mbi.keys_repeated = {}
 	mbi.pressed_key = nil
-	mbi.gamepad_pressed = {}
-	mbi.gamepad = nil
+	mbi.gamepads = {}
 	mbi.cursor_hidden = false
 	mbi.cursor_shape = .ARROW
 	mbi.window_mode = .WINDOWED
@@ -57,8 +55,7 @@ restore_state :: proc(saved: Saved_State) {
 	mbi.keys_held = saved.keys_held
 	mbi.keys_repeated = saved.keys_repeated
 	mbi.pressed_key = saved.pressed_key
-	mbi.gamepad_pressed = saved.gamepad_pressed
-	mbi.gamepad = saved.gamepad
+	mbi.gamepads = saved.gamepads
 	mbi.cursor_hidden = saved.cursor_hidden
 	mbi.cursor_shape = saved.cursor_shape
 	mbi.cursors = saved.cursors
@@ -188,7 +185,7 @@ the_pressed_gamepad_button_and_whether_a_pad_is_there :: proc(t: ^testing.T) {
 
 	_, ok := get_pressed_gamepad_button()
 	testing.expect(t, ok == false)
-	mbi.gamepad_pressed = {.DPAD_UP, .FACE_RIGHT}
+	mbi.gamepads[0].pressed = {.DPAD_UP, .FACE_RIGHT}
 	button, pressed := get_pressed_gamepad_button()
 	testing.expect(t, pressed)
 	testing.expect_value(t, button, Button.FACE_RIGHT) // first in Button's order

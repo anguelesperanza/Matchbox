@@ -61,16 +61,19 @@ when VITA {
 		id -> Unused: the Vita has one controller, so it defaults to 0
 	*/
 	is_gamepad_pressed :: proc(button:Button, id:i32 = 0) -> bool {
+		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
 		return mbi.input.pressed & u32(button) != 0
 	}
 
 	/*True while `button` is down*/
 	is_gamepad_held :: proc(button:Button, id:i32 = 0) -> bool {
+		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
 		return mbi.input.held & u32(button) != 0
 	}
 
 	/*True on the frame `button` was let go*/
 	is_gamepad_released :: proc(button:Button, id:i32 = 0) -> bool {
+		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
 		return mbi.input.released & u32(button) != 0
 	}
 

@@ -69,6 +69,7 @@ when !VITA {
 	*/
 	is_gamepad_pressed :: proc (button:Button, id:i32 = 0) -> bool {
 
+		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
 		if button == .LEFT_THUMBSTICK || button == .RIGHT_THUMBSTICK do return false
 
 		return mbi.gamepad_pressed & u32(button) != 0
@@ -76,6 +77,7 @@ when !VITA {
 	}
 	is_gamepad_held :: proc (button:Button, id:i32 = 0) -> bool {
 
+		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
 		if button == .LEFT_THUMBSTICK || button == .RIGHT_THUMBSTICK do return false
 
 		return mbi.gamepad_held & u32(button) != 0
@@ -84,6 +86,7 @@ when !VITA {
 
 	is_gamepad_released :: proc (button:Button, id:i32 = 0) -> bool {
 
+		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
 		if button == .LEFT_THUMBSTICK || button == .RIGHT_THUMBSTICK do return false
 
 		return mbi.gamepad_released & u32(button) != 0

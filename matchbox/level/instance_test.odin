@@ -304,3 +304,42 @@ test_primitives_round_trip_and_instance :: proc(t: ^testing.T) {
 		testing.expect_value(t, get_primitive_from_path(model.path), Primitive_Kind.CUBE)
 	}
 }
+
+/*
+	Two crates alike in all but their shadow group stay apart on save, and each
+	comes back with its own group; two in the same group still fold. The key
+	once left shadow_group out, which merged them and lost one group
+*/
+@(test)
+test_a_shadow_group_keeps_models_apart :: proc(t: ^testing.T) {
+	level := create_level()
+	defer destroy_level(&level)
+	crate :: proc(id: u64, group: int) -> Entity {
+		return Entity{
+			id        = id,
+			name      = strings.clone("crate"),
+			transform = {rotation = {0, 0, 0, 1}, scale = {1, 1, 1}},
+			model     = Model_Component{path = strings.clone("assets/models/crate.gltf"), tint = {1, 1, 1, 1}, casts_shadow = true, shadow_group = group},
+		}
+	}
+	append(&level.entities, crate(1, 0))
+	append(&level.entities, crate(2, 3))
+	append(&level.entities, crate(3, 3))
+
+	data, err := marshal_level(level, instancing = true)
+	defer delete(data)
+	if !testing.expectf(t, err == nil, "marshal: %v", err) do return
+	again, problems, load_err := unmarshal_level(data)
+	defer delete(problems)
+	defer destroy_level(&again)
+	if !testing.expectf(t, load_err == nil, "unmarshal: %v", load_err) do return
+
+	if !testing.expect_value(t, len(again.entities), 3) do return
+	for entity, index in again.entities {
+		model, has_model := entity.model.?
+		if !testing.expectf(t, has_model, "entities[%d] lost its model", index) do continue
+		testing.expectf(t, model.shadow_group == level.entities[index].model.?.shadow_group, "entities[%d] came back in group %d", index, model.shadow_group)
+	}
+	// The two in group 3 are one instance; the one in no group is its own
+	testing.expect_value(t, len(again.instances), 1)
+}

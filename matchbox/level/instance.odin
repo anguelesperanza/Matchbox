@@ -212,7 +212,18 @@ expand_instances :: proc(level: ^Level, problems: ^[dynamic]string, allocator :=
 // The text two model components have in common exactly when they may share an
 // instance. A key rather than a comparison, so the grouping is one map lookup
 // per entity instead of a scan of everything grouped so far.
+//
+// The whole component, printed, not a list of its fields: the list this used
+// to be was path, tint and casts_shadow, and when shadow_group was added two
+// crates in different groups folded into one instance and one lost its group
+// on save. Printed whole, a field added later counts without anyone
+// remembering this. Only what is not the component's look is left out: the
+// loaded model (a pointer, never saved) and `unique` (folded components are
+// never unique, so it is always false here anyway).
 @(private)
 instance_key :: proc(model: Model_Component, allocator := context.temp_allocator) -> string {
-	return fmt.aprintf("%s|%v|%v", model.path, model.tint, model.casts_shadow, allocator = allocator)
+	key := model
+	key.model = nil
+	key.unique = false
+	return fmt.aprintf("%v", key, allocator = allocator)
 }

@@ -56,7 +56,7 @@ every_graphics_api_draws_the_same_frame :: proc(t:^testing.T) {
 		mbi.opaque_items, mbi.transparent_items = {}, {}
 		mbi.view_culling = {}
 		mbi.render_target_state = {} // what render_start clears each frame: the last API's frame drew to the screen
-		mbi.window_size = {size, size, 0, 0}
+		mbi.window_size = {size, size}
 		if !start_test_gpu({size, size}, entry.api, entry.software) {
 			// A machine without the API (Vulkan with no driver) has nothing to compare; not a failure
 			log.infof("%v did not start, skipped", entry.name)

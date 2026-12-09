@@ -44,7 +44,7 @@ when VITA {
 			panic("gfx.init failed")
 		}
 
-		mbi.window_size = {gfx.WIDTH, gfx.HEIGHT, 0, 0}
+		mbi.window_size = {gfx.WIDTH, gfx.HEIGHT}
 
 		create_render_pipeline()
 

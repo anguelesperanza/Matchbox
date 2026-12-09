@@ -33,7 +33,7 @@ init :: proc(title:string, width:i32, height:i32) {
 	mbi.right_trigger_as_button_value = 0.2
 	mbi.asset_path = "assets/"
 	mbi.target_asset_path = "assets/pc/"
-	mbi.window_size = {width, height, 0, 0}
+	mbi.window_size = {width, height}
 
 	rectangle:win.RECT = {left = 0, top = 0, right = width, bottom = height}
 	mbi.screen_height = mbi.screen_settings.default_height
@@ -122,9 +122,12 @@ cleanup :: proc() {
 
 	// Win32
 	release_mouse_capture() // the clip and the hidden cursor outlive a program that exits holding them
+	destroy_frame_timer()
+	if mbi.window_icon != nil do win.DestroyIcon(mbi.window_icon)
+	mbi.window_icon = nil
 
 	// GameInput -- User may not have a controller so the values can be nil by cleanup call
-	if mbi.gamepad != nil do mbi.gamepad->Release()
+	release_gamepads()
 	if mbi.input != nil do mbi.input->Release() // -> Left commented out as something causes this to wait for 8 seconds and not sure what
 
 	// Every GPU object goes before the device: D3D12 and Vulkan report what the process left
@@ -279,6 +282,96 @@ set_vsync :: proc(enabled:bool) {
 	if mbi.vsync_off == (enabled == false) do return
 	mbi.vsync_off = enabled == false
 	mbi.did_resize = true
+}
+
+/*What the window's messages have said about it. Lives in mbi.window_status*/
+Window_Status :: struct {
+	focused:bool, // WM_SETFOCUS until WM_KILLFOCUS: the keyboard's input comes here
+	minimized:bool, // the last WM_SIZE was SIZE_MINIMIZED
+	resized:bool, // the drawing area's size changed between the last two poll_events: is_window_resized's answer all frame
+	resize_pending:bool, // a WM_SIZE changed it since the last poll_events, which moves this into `resized`
+}
+
+/*Sets the text in the window's title bar and on its taskbar button*/
+set_window_title :: proc(title:string) {
+	if mbi.window == nil do return
+	win.SetWindowTextW(mbi.window, win.utf8_to_wstring(title, context.temp_allocator))
+}
+
+/*
+	Sets the picture on the window's title bar, taskbar button and alt-tab, from `image`'s pixels (copied, so the image
+	can be destroyed after). Windows scales it to each place: 32 x 32 or 256 x 256 scale best. Without a call the window
+	has Windows' blank program icon
+*/
+set_window_icon :: proc(image:Image) {
+	if mbi.window == nil || image.width <= 0 || image.height <= 0 do return
+	ensure(len(image.pixels) >= int(image.width) * int(image.height), "set_window_icon: the image has fewer pixels than its size")
+	icon := create_icon_from_pixels(image.pixels, image.width, image.height)
+	if icon == nil do return
+	// ICON_BIG (1) is alt-tab's and the taskbar's, ICON_SMALL (0) the title bar's; one icon, scaled, serves both
+	win.SendMessageW(mbi.window, win.WM_SETICON, 1, win.LPARAM(uintptr(icon)))
+	win.SendMessageW(mbi.window, win.WM_SETICON, 0, win.LPARAM(uintptr(icon)))
+	// The window does not own an icon it was sent: the one before is ours to destroy, now nothing shows it
+	if mbi.window_icon != nil do win.DestroyIcon(mbi.window_icon)
+	mbi.window_icon = icon
+}
+
+/*
+	An icon from straight-alpha RGBA pixels, top row first. A 32-bit colour bitmap with alpha is drawn by its alpha, so the
+	mask CreateIconIndirect insists on is all zeros, which leaves every pixel to the alpha
+*/
+@(private)
+create_icon_from_pixels :: proc(pixels:[][4]u8, width, height:i32) -> win.HICON {
+	header := win.BITMAPINFO{bmiHeader = {
+		biSize = size_of(win.BITMAPINFOHEADER),
+		biWidth = width,
+		biHeight = -height, // negative: top row first, as the image is
+		biPlanes = 1,
+		biBitCount = 32,
+		biCompression = win.BI_RGB,
+	}}
+	bits:rawptr
+	color := win.CreateDIBSection(nil, &header, win.DIB_RGB_COLORS, &bits, nil, 0)
+	if color == nil do return nil
+	defer win.DeleteObject(win.HGDIOBJ(color))
+	destination := ([^][4]u8)(bits)[:len(pixels)]
+	for pixel, index in pixels do destination[index] = {pixel.b, pixel.g, pixel.r, pixel.a} // Windows' order is BGRA
+
+	mask := win.CreateBitmap(width, height, 1, 1, nil)
+	if mask == nil do return nil
+	defer win.DeleteObject(win.HGDIOBJ(mask))
+
+	info := win.ICONINFO{fIcon = win.TRUE, hbmMask = mask, hbmColor = color}
+	return win.CreateIconIndirect(&info) // copies both bitmaps, so they are deleted above
+}
+
+/*Whether the window is the one the keyboard types into. A game can pause, or quieten its sound, while it is not*/
+is_window_focused :: proc() -> bool {
+	return mbi.window_status.focused
+}
+
+/*Whether the window is minimised to the taskbar. Nothing drawn is seen, so a game can skip drawing until it is not*/
+is_window_minimized :: proc() -> bool {
+	return mbi.window_status.minimized
+}
+
+/*
+	True for the one frame after the drawing area's size changed: the user dragged an edge, maximised it, or the game
+	called set_window_size or set_window_mode. get_window_size has the new size. A minimise is not a resize, nor is the
+	restore that puts back the size it had
+*/
+is_window_resized :: proc() -> bool {
+	return mbi.window_status.resized
+}
+
+/*
+	Called by poll_events after the messages. Latched there rather than cleared before them: a resize the game made
+	itself since the last poll (set_window_size mid-frame sends WM_SIZE there and then) is still the next frame's news
+*/
+@(private)
+update_window_status :: proc() {
+	mbi.window_status.resized = mbi.window_status.resize_pending
+	mbi.window_status.resize_pending = false
 }
 
 /*The window's drawing area in desktop pixels*/

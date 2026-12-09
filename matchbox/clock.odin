@@ -21,6 +21,7 @@ Clock :: struct {
 	now:u64, // the counter at the last poll_events
 	delta_time:f32, // seconds between the last two poll_events
 	ticked:bool, // poll_events has run once, so there is a previous frame to measure from
+	frame_count:u64, // poll_events since init: how a Fixed_Step tells a new frame from the same one asked again
 }
 
 /*Seconds between the last two poll_events. The same all frame, however often it is asked. Multiply movement by it so speeds don't depend on the frame rate*/
@@ -59,6 +60,7 @@ start_clock :: proc(clock:^Clock, counter:u64, frequency:u64) {
 tick_clock :: proc(clock:^Clock, counter:u64) {
 	previous := clock.now
 	clock.now = counter
+	clock.frame_count += 1
 	if clock.ticked == false || clock.frequency == 0 {
 		clock.delta_time = 0
 		clock.ticked = true

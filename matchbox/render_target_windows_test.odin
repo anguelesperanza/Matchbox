@@ -197,7 +197,7 @@ a_frame_with_an_internal_resolution_reaches_the_screen_scaled :: proc(t:^testing
 	defer sync.mutex_unlock(&mbi_lock)
 	saved_window := mbi.window_size
 	defer mbi.window_size = saved_window
-	mbi.window_size = {16, 8, 0, 0}
+	mbi.window_size = {16, 8}
 
 	// 8x4 internal, scaled x2 to fill the screen exactly
 	set_internal_resolution({width = 8, height = 4, fit = .INTEGER})

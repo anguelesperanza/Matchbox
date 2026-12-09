@@ -52,7 +52,7 @@ a_target_drawn_outside_a_frame_is_ready_in_the_next_one :: proc(t:^testing.T) {
 		mbi.opaque_items, mbi.transparent_items = {}, {}
 		mbi.view_culling = {}
 		mbi.render_target_state = {}
-		mbi.window_size = {16, 8, 0, 0}
+		mbi.window_size = {16, 8}
 		if !start_test_gpu({16, 8}, entry.api, entry.software) {
 			log.infof("%v did not start, skipped", entry.name)
 			continue

@@ -89,9 +89,9 @@ when !VITA {
 		return mbi.gamepad_released & u32(button) != 0
 
 	}
-	/*Returns the x, y values on a range of 0-1 for a joystick*/
-	get_thumbstick_value :: proc(thumbstick:Button) -> (axis:[2]f32) {
-
+	/*The circle pad's (LEFT) or C-stick's (RIGHT) x and y, each -1..1, +y up. id: only 0, the console's own; others are 0, 0*/
+	get_thumbstick_value :: proc(thumbstick:Button, id:i32 = 0) -> (axis:[2]f32) {
+		if id != 0 do return {}
 		#partial switch thumbstick {
 			case .LEFT_THUMBSTICK:
 				return mbi.left_thumbstick_axis
@@ -100,18 +100,11 @@ when !VITA {
 		}
 		return {}
 	}
-	/*
-		Behaves differenlty depending on the Platform
-		On Windows: The value is tracked on a range of 0 - 1 (not pressed to full pressed)
-		On 3DS: Value is tracked as either 0 or 1 (not pressed or pressed) as the 3DS does not have analoge triggers
-
-		As such, this behavior is slightly different depending on the target platform
-	*/
-	get_trigger_value :: proc(trigger:Button) -> f32 {
-
+	/*ZL or ZR: 0 or 1, as they are buttons here, where the PC's triggers go 0..1. id: only 0*/
+	get_trigger_value :: proc(trigger:Button, id:i32 = 0) -> f32 {
+		if id != 0 do return 0
 		#partial switch trigger {
 			case .LEFT_TRIGGER, .RIGHT_TRIGGER:
-				if mbi.gamepad_held & u32(trigger) != 0 do return 1
 				if mbi.gamepad_held & u32(trigger) != 0 do return 1
 		}
 		return 0

@@ -62,6 +62,7 @@ calculate_bottom_screen_view_height :: proc(height:f32, aspect:f32) -> f32
 set_bottom_screen :: proc(layout:Bottom_Screen_Layout)
 get_bottom_screen_layout :: proc() -> Bottom_Screen_Layout
 is_bottom_screen_visible :: proc() -> bool
+get_bottom_screen_size :: proc() -> [2]i32 // 3DS: 320 x 240; PC and Vita: the window's while .FULLSCREEN, else 0, 0
 bottom_screen_start :: proc()
 bottom_screen_end :: proc()
 calculate_bottom_screen_visible_rectangle :: proc() -> (min, max:[2]f32)
@@ -123,6 +124,12 @@ get_movement_input :: proc() -> [2]f32
 get_delta_time :: proc() -> f32
 get_time :: proc() -> f64
 
+// Frame pacing. The cap makes poll_events wait (PC; the handhelds always wait for the screen). A Fixed_Step is polled:
+// `for mb.is_fixed_step_due(&step) { update(step.delta_time) }`, then draw between states with step.interpolation
+set_target_frame_rate :: proc(frames_per_second:i32) // 0 is no cap
+create_fixed_step :: proc(updates_per_second:f32 = 60, max_updates:int = 5) -> Fixed_Step
+is_fixed_step_due :: proc(step:^Fixed_Step) -> bool
+
 is_bounding_box_collision :: proc(a_min, a_max, b_min, b_max:[2]f32) -> bool
 is_bounding_box_contact :: proc(a_min, a_max, b_min, b_max:[2]f32) -> bool
 calculate_sprite_collision_bounds :: proc(sprite:Sprite) -> (min, max:[2]f32)
@@ -151,8 +158,9 @@ is_gamepad_held :: proc (button:Button, id:i32 = 0) -> bool
 is_gamepad_released :: proc (button:Button, id:i32 = 0) -> bool
 get_pressed_gamepad_button :: proc(id:i32 = 0) -> (button:Button, ok:bool)
 is_gamepad_connected :: proc(id:i32 = 0) -> bool
-get_thumbstick_value :: proc(thumbstick:Button) -> (axis:[2]f32)
-get_trigger_value :: proc(trigger:Button) -> f32
+get_thumbstick_value :: proc(thumbstick:Button, id:i32 = 0) -> (axis:[2]f32)
+get_trigger_value :: proc(trigger:Button, id:i32 = 0) -> f32
+set_gamepad_rumble :: proc(low_frequency, high_frequency:f32, duration:f32, id:i32 = 0) // PC; nothing on the handhelds
 is_key_pressed :: proc(key:Key) -> bool
 is_key_held :: proc(key:Key) -> bool
 is_key_released :: proc(key:Key) -> bool
@@ -345,6 +353,11 @@ get_window_position :: proc() -> [2]i32
 get_monitor_size :: proc() -> [2]i32
 get_monitor_refresh_rate :: proc() -> i32
 set_vsync :: proc(enabled:bool)
+set_window_title :: proc(title:string)
+set_window_icon :: proc(image:Image)
+is_window_focused :: proc() -> bool
+is_window_minimized :: proc() -> bool
+is_window_resized :: proc() -> bool // true for the one frame after the drawing area's size changed
 open_folder :: proc(path:string) -> bool
 open_url :: proc(url:string) -> bool
 
@@ -397,7 +410,7 @@ load_skybox_cubemap_checked :: proc(filename:string) -> (skybox:Skybox, ok:bool)
 get_asset_names :: proc(asset_type:Asset_Type, extensions:[]string = {}, allocator := context.temp_allocator) -> []string
 
 print :: proc(args: ..any)
-get_window_size :: proc() -> [4]i32
+get_window_size :: proc() -> [2]i32 // the window, the Vita's screen, the 3DS's top screen
 get_asset :: proc(filename:string, asset_type:Asset_Type) -> string
 
 init :: proc(title:string, width:i32, height:i32)

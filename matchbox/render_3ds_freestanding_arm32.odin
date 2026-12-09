@@ -1030,7 +1030,7 @@ when !VITA {
 		check_camera_destination(camera)
 		draw_size := get_draw_size()
 		window := [2]f32{f32(draw_size.x), f32(draw_size.y)}
-		if mbi.drawing_bottom_screen == true do window = {f32(mbi.window_size[2]), f32(mbi.window_size[3])}
+		if mbi.drawing_bottom_screen == true do window = {f32(mbi.bottom_screen_size.x), f32(mbi.bottom_screen_size.y)}
 		used := calculate_camera_snapped(camera, window)
 		mbi.pixel_scale = calculate_camera_snap_scale(camera, window.y)
 

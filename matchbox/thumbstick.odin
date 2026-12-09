@@ -5,7 +5,7 @@ package matchbox
 	==========
 	What a stick reports when nobody touches it. The 3DS circle pad rests at a few counts off zero (about 15 of 156 on
 	the one that found this), and libctru gives it as it is, so a character crept along at 0.1 a frame once the finger
-	was off. Shared so the maths is tested on PC; the 3DS's poll_events is what calls it
+	was off. Shared so the maths is tested on PC; the PC's and the 3DS's poll_events call it
 */
 
 import "core:math/linalg"

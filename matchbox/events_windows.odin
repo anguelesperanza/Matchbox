@@ -9,7 +9,6 @@ package matchbox
 */
 
 import win "core:sys/windows"
-import gi "vendor:windows/GameInput"
 import "base:runtime"
 import "core:reflect"
 import "core:unicode/utf8"
@@ -31,7 +30,10 @@ window_event_proc :: proc "stdcall" (window: win.HWND, message: win.UINT, wParam
 			stop_running()
 		case win.WM_DESTROY:
 			stop_running()
+		case win.WM_SETFOCUS:
+			mbi.window_status.focused = true
 		case win.WM_KILLFOCUS:
+			mbi.window_status.focused = false
 			mbi.keys_pressed = {}
 			mbi.keys_released = {}
 			mbi.keys_held = {}
@@ -39,10 +41,12 @@ window_event_proc :: proc "stdcall" (window: win.HWND, message: win.UINT, wParam
 			mbi.typed_high_surrogate = 0
 			if win.GetCapture() == window do win.ReleaseCapture()
 	
-			mbi.gamepad_pressed = {}
-			mbi.gamepad_released = {}
-			mbi.gamepad_held = {}
-	
+			for &pad in mbi.gamepads {
+				pad.pressed = {}
+				pad.released = {}
+				pad.held = {}
+			}
+
 			mbi.mouse_pressed = {}
 			mbi.mouse_released = {}
 			mbi.mouse_held = {}
@@ -55,9 +59,12 @@ window_event_proc :: proc "stdcall" (window: win.HWND, message: win.UINT, wParam
 			}
 		case win.WM_SIZE:
 			mbi.did_resize = true
+			mbi.window_status.minimized = wParam == win.SIZE_MINIMIZED
 			if wParam != win.SIZE_MINIMIZED {
-				mbi.window_size[0] = i32(win.LOWORD(lParam))
-				mbi.window_size[1] = i32(win.HIWORD(lParam))
+				size := [2]i32{i32(win.LOWORD(lParam)), i32(win.HIWORD(lParam))}
+				// Compared, since a restore from the taskbar sends the size the window already had
+				if size != mbi.window_size do mbi.window_status.resize_pending = true
+				mbi.window_size = size
 			}
 		// Alt, F10 and keys held with Alt arrive as WM_SYSKEY*: the same keys to a game. DefWindowProc still sees them after,
 		// which is what keeps Alt+F4 closing the window
@@ -318,9 +325,8 @@ add_typed_unit :: proc(unit: u16) {
 /*Process the events sent to the window (events/inputs/etc)*/
 poll_events :: proc() {
 
-	counter:win.LARGE_INTEGER
-	win.QueryPerformanceCounter(&counter)
-	tick_clock(&mbi.clock, u64(counter))
+	wait_for_next_frame() // set_target_frame_rate's cap, before the clock is read so delta time includes the wait
+	tick_clock(&mbi.clock, read_performance_counter())
 
 	free_all(context.allocator)
 	
@@ -349,75 +355,11 @@ poll_events :: proc() {
 
 	release_stuck_side_keys()
 
+	update_window_status()
+
 	if update_mouse_capture() == false {
 		update_mouse_motion(&mbi.mouse_motion, {f32(mbi.mouse_position.x), f32(mbi.mouse_position.y)}, true)
 	}
 
-	// GameInput Checking for controller/gampad
-	connected:bool = false
-	result := mbi.input->GetCurrentReading({.Gamepad}, mbi.gamepad, &mbi.reading)
-
-	if win.SUCCEEDED(result) {
-		if mbi.gamepad == nil do mbi.reading->GetDevice(&mbi.gamepad)
-
-		state:gi.GamepadState
-		connected = mbi.reading->GetGamepadState(&state)
-		mbi.reading->Release()
-
-		if connected {
-			previous := mbi.gamepad_held
-			current: bit_set[Button]
-
-			if .A in state.buttons do current += {.FACE_DOWN}
-			if .X in state.buttons do current += {.FACE_LEFT}
-			if .Y in state.buttons do current += {.FACE_UP}
-			if .B in state.buttons do current += {.FACE_RIGHT}
-			if .DPadUp in state.buttons do current += {.DPAD_UP}
-			if .DPadDown in state.buttons do current += {.DPAD_DOWN}
-			if .DPadLeft in state.buttons do current += {.DPAD_LEFT}
-			if .DPadRight in state.buttons do current += {.DPAD_RIGHT}
-			if .LeftShoulder in state.buttons do current += {.LEFT_SHOULDER}
-			if .RightShoulder in state.buttons do current += {.RIGHT_SHOULDER}
-			if .LeftThumbstick in state.buttons do current += {.LEFT_THUMBSTICK}
-			if .RightThumbstick in state.buttons do current += {.RIGHT_THUMBSTICK}
-			if .Menu in state.buttons do current += {.START}
-			if .View in state.buttons do current += {.SELECT}
-			
-			// gamepad joysticks
-
-			mbi.left_thumbstick_axis = {state.leftThumbstickX, state.leftThumbstickY}
-			mbi.right_thumbstick_axis = {state.rightThumbstickX, state.rightThumbstickY}
-
-			mbi.left_trigger_value = state.leftTrigger
-			mbi.right_trigger_value = state.rightTrigger
-
-
-			if state.leftTrigger  > mbi.left_trigger_as_button_value  do current += {.LEFT_TRIGGER}
-			if state.rightTrigger > mbi.right_trigger_as_button_value do current += {.RIGHT_TRIGGER}
-
-
-			mbi.gamepad_held = current
-			mbi.gamepad_pressed = current - previous
-			mbi.gamepad_released = previous - current
-		}
-	}
-
-	// No valid reading this frame (unplugged, read failed, etc.): treat as everything released
-	if connected == false {
-		mbi.gamepad_released = mbi.gamepad_held
-		mbi.gamepad_held = {}
-		mbi.gamepad_pressed = {}
-		
-		mbi.left_thumbstick_axis = {}
-		mbi.right_thumbstick_axis = {}
-		
-		mbi.left_trigger_value = 0
-		mbi.right_trigger_value = 0
-
-		// Drop the stale device so the next call can pick up whichever pad is plugged in
-		if mbi.gamepad != nil {
-			mbi.gamepad->Release()
-			mbi.gamepad = nil
-		}
-	}
+	update_gamepads()
 }

@@ -13,7 +13,7 @@ mbi_lock:sync.Mutex // package-level: the internal resolution tests set the wind
 @(private="file")
 Saved_State :: struct {
 	layout:Bottom_Screen_Layout,
-	window_size:[4]i32,
+	window_size:[2]i32,
 	screen_height:f32,
 }
 
@@ -78,7 +78,7 @@ bottom_screen_fills_a_wide_window :: proc(t:^testing.T) {
 	defer restore_state(saved)
 
 	mbi.screen_height = 12
-	mbi.window_size = {1600, 800, 0, 0} // aspect 2
+	mbi.window_size = {1600, 800} // aspect 2
 	min, max := calculate_bottom_screen_visible_rectangle()
 	testing.expect_value(t, min, [2]f32{-12, -6}) // the HUD's height, the window's width
 	testing.expect_value(t, max, [2]f32{12, 6})
@@ -90,7 +90,7 @@ bottom_screen_keeps_its_width_in_a_narrow_window :: proc(t:^testing.T) {
 	defer restore_state(saved)
 
 	mbi.screen_height = 12
-	mbi.window_size = {800, 800, 0, 0} // square: narrower than 4:3
+	mbi.window_size = {800, 800} // square: narrower than 4:3
 	min, max := calculate_bottom_screen_visible_rectangle()
 	testing.expect_value(t, max.x - min.x, 16) // 4:3 of 12, not cut off
 	testing.expect_value(t, max.y - min.y, 16) // so the view grew taller
@@ -102,7 +102,7 @@ bottom_screen_anchors_follow_the_window :: proc(t:^testing.T) {
 	defer restore_state(saved)
 
 	mbi.screen_height = 12
-	mbi.window_size = {1600, 800, 0, 0}
+	mbi.window_size = {1600, 800}
 	testing.expect_value(t, calculate_bottom_screen_anchor_position(.TOP_LEFT), [3]f32{-12, 6, 0})
 	testing.expect_value(t, calculate_bottom_screen_anchor_position(.BOTTOM_RIGHT, {-1, 1}), [3]f32{11, -5, 0})
 	testing.expect_value(t, calculate_bottom_screen_anchor_position(.CENTER), [3]f32{0, 0, 0})
@@ -117,7 +117,7 @@ bottom_screen_mouse_is_in_screen_units :: proc(t:^testing.T) {
 
 	// 512 units in a 512 pixel tall window: one unit is one pixel, so the sums are exact
 	mbi.screen_height = 512
-	mbi.window_size = {1024, 512, 0, 0}
+	mbi.window_size = {1024, 512}
 	set_bottom_screen(.FULLSCREEN)
 
 	mbi.mouse_position = {256, 128} // a quarter across, a quarter down
@@ -134,7 +134,7 @@ bottom_screen_mouse_is_not_inside_when_hidden_or_outside :: proc(t:^testing.T) {
 	defer mbi.mouse_position = saved_mouse
 
 	mbi.screen_height = 512
-	mbi.window_size = {1024, 512, 0, 0}
+	mbi.window_size = {1024, 512}
 
 	mbi.mouse_position = {256, 128}
 	set_bottom_screen(.HIDDEN)

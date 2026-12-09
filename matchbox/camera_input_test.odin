@@ -3,7 +3,7 @@
 package matchbox
 
 /*
-	The camera inputs, driven with synthetic state (`mbi.keys_held`, `mbi.left_thumbstick_axis`, the mouse
+	The camera inputs, driven with synthetic state (`mbi.keys_held`, `mbi.gamepads[0].left_thumbstick`, the mouse
 	motion and the clock) rather than by hand. They write `mbi`, so each takes the lock and puts back what it changed.
 */
 
@@ -12,8 +12,8 @@ import "core:math/linalg"
 import "core:sync"
 import "core:testing"
 
-@(private="file")
-mbi_lock:sync.Mutex
+// The package's mbi_lock (bottom_screen_windows_test.odin), not one of this file's: the pad and the clock are written
+// by the gamepad and frame pacing tests too
 
 @(private="file")
 Saved_State :: struct {
@@ -30,15 +30,15 @@ Saved_State :: struct {
 @(private="file")
 save_state :: proc() -> Saved_State {
 	sync.mutex_lock(&mbi_lock)
-	return {mbi.keys_held, mbi.left_thumbstick_axis, mbi.right_thumbstick_axis, mbi.gamepad_held, mbi.mouse_held, mbi.mouse_wheel_value, mbi.mouse_motion, mbi.clock}
+	return {mbi.keys_held, mbi.gamepads[0].left_thumbstick, mbi.gamepads[0].right_thumbstick, mbi.gamepads[0].held, mbi.mouse_held, mbi.mouse_wheel_value, mbi.mouse_motion, mbi.clock}
 }
 
 @(private="file")
 restore_state :: proc(saved:Saved_State) {
 	mbi.keys_held = saved.keys_held
-	mbi.left_thumbstick_axis = saved.left_stick
-	mbi.right_thumbstick_axis = saved.right_stick
-	mbi.gamepad_held = saved.gamepad_held
+	mbi.gamepads[0].left_thumbstick = saved.left_stick
+	mbi.gamepads[0].right_thumbstick = saved.right_stick
+	mbi.gamepads[0].held = saved.gamepad_held
 	mbi.mouse_held = saved.mouse_held
 	mbi.mouse_wheel_value = saved.mouse_wheel
 	mbi.mouse_motion = saved.motion
@@ -72,8 +72,8 @@ movement_input_reads_keys_stick_and_dpad_and_clamps_each_axis :: proc(t:^testing
 	defer restore_state(saved)
 
 	mbi.keys_held = {}
-	mbi.left_thumbstick_axis = {}
-	mbi.gamepad_held = {}
+	mbi.gamepads[0].left_thumbstick = {}
+	mbi.gamepads[0].held = {}
 	testing.expect_value(t, get_movement_input(), [2]f32{0, 0})
 
 	mbi.keys_held[.W] = true
@@ -82,12 +82,12 @@ movement_input_reads_keys_stick_and_dpad_and_clamps_each_axis :: proc(t:^testing
 	testing.expect_value(t, get_movement_input(), [2]f32{1, 1}) // a diagonal is not shortened here: tank wants both axes
 
 	// W and the stick together are not twice as fast
-	mbi.left_thumbstick_axis = {0, 1}
+	mbi.gamepads[0].left_thumbstick = {0, 1}
 	testing.expect_value(t, get_movement_input(), [2]f32{1, 1})
 
 	mbi.keys_held = {}
-	mbi.left_thumbstick_axis = {-0.5, 0}
-	mbi.gamepad_held = {.DPAD_DOWN}
+	mbi.gamepads[0].left_thumbstick = {-0.5, 0}
+	mbi.gamepads[0].held = {.DPAD_DOWN}
 	testing.expect_value(t, get_movement_input(), [2]f32{-0.5, -1})
 }
 
@@ -98,7 +98,7 @@ look_input_turns_by_the_drag_and_the_right_stick :: proc(t:^testing.T) {
 
 	mbi.mouse_held = {}
 	mbi.mouse_motion = {}
-	mbi.right_thumbstick_axis = {}
+	mbi.gamepads[0].right_thumbstick = {}
 
 	// Moving the pointer without a button down does not look: the cursor is on its way to a menu
 	mbi.mouse_motion.delta = {100, 0}
@@ -114,7 +114,7 @@ look_input_turns_by_the_drag_and_the_right_stick :: proc(t:^testing.T) {
 
 	// A full right push for one second at 2.5 rad/s: right is a smaller yaw, up looks up
 	mbi.mouse_held = {}
-	mbi.right_thumbstick_axis = {1, 1}
+	mbi.gamepads[0].right_thumbstick = {1, 1}
 	look = get_camera_look_input(0.003, 2.5, 1)
 	testing.expect_value(t, look, [2]f32{-2.5, 2.5})
 }
@@ -124,17 +124,17 @@ zoom_input_reads_shoulders_and_the_wheel :: proc(t:^testing.T) {
 	saved := save_state()
 	defer restore_state(saved)
 
-	mbi.gamepad_held = {}
+	mbi.gamepads[0].held = {}
 	mbi.mouse_wheel_value = 0
 	testing.expect_value(t, get_camera_zoom_input(1, 0.25), f32(0))
 
-	mbi.gamepad_held = {.RIGHT_SHOULDER}
+	mbi.gamepads[0].held = {.RIGHT_SHOULDER}
 	testing.expect_value(t, get_camera_zoom_input(1, 0.25), f32(1)) // out: four units a second
-	mbi.gamepad_held = {.LEFT_SHOULDER}
+	mbi.gamepads[0].held = {.LEFT_SHOULDER}
 	testing.expect_value(t, get_camera_zoom_input(1, 0.25), f32(-1))
 
 	// One notch up (+120) pulls the camera in by `speed`
-	mbi.gamepad_held = {}
+	mbi.gamepads[0].held = {}
 	mbi.mouse_wheel_value = 120
 	testing.expect_value(t, get_camera_zoom_input(2, 0.25), f32(-2))
 }
@@ -145,9 +145,9 @@ first_person_walks_where_the_keys_and_the_view_say :: proc(t:^testing.T) {
 	defer restore_state(saved)
 
 	mbi.keys_held = {}
-	mbi.left_thumbstick_axis = {}
-	mbi.right_thumbstick_axis = {}
-	mbi.gamepad_held = {}
+	mbi.gamepads[0].left_thumbstick = {}
+	mbi.gamepads[0].right_thumbstick = {}
+	mbi.gamepads[0].held = {}
 	mbi.mouse_held = {}
 	mbi.clock.delta_time = 0.5
 
@@ -170,18 +170,18 @@ third_person_zoom_and_steering_follow_the_input :: proc(t:^testing.T) {
 	defer restore_state(saved)
 
 	mbi.keys_held = {}
-	mbi.left_thumbstick_axis = {}
-	mbi.right_thumbstick_axis = {}
+	mbi.gamepads[0].left_thumbstick = {}
+	mbi.gamepads[0].right_thumbstick = {}
 	mbi.mouse_held = {}
 	mbi.mouse_wheel_value = 0
 	mbi.clock.delta_time = 0.25
-	mbi.gamepad_held = {.RIGHT_SHOULDER}
+	mbi.gamepads[0].held = {.RIGHT_SHOULDER}
 
 	rig := create_third_person_camera(distance = 6)
 	update_third_person_input(&rig)
 	testing.expectf(t, abs(rig.distance - 7) < 1e-5, "R pulled the camera out to %v", rig.distance)
 
-	mbi.gamepad_held = {}
+	mbi.gamepads[0].held = {}
 	mbi.keys_held[.D] = true // CAMERA steering: right of the camera, +X at yaw 0
 	update_third_person_input(&rig)
 	testing.expect(t, near(rig.move, {1, 0, 0}))

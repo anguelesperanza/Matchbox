@@ -59,7 +59,7 @@ get_entity_light :: proc(entity: Entity) -> (light: mb.Light, ok: bool) {
 
 /*
 	The level's lighting as Matchbox takes it, ready for `mb.set_lighting`: the ambient (a hemisphere when the file says so),
-	fog, exposure, tonemap, ambient occlusion, dither and the lighting mode. The handhelds draw what of it they can and warn once for the rest. Like `get_level_lights` it is handed back rather
+	fog, exposure, tonemap, ambient occlusion, dither, volumetric fog and the lighting mode. The handhelds draw what of it they can and warn once for the rest. Like `get_level_lights` it is handed back rather
 	than set, so a game can change a field first: `settings := get_level_lighting(&level); settings.exposure = 1.5`
 */
 get_level_lighting :: proc(level: ^Level) -> mb.Lighting_Settings {
@@ -74,6 +74,14 @@ get_level_lighting :: proc(level: ^Level) -> mb.Lighting_Settings {
 		tonemap = get_matchbox_tonemap(file.tonemap),
 		ambient_occlusion = {enabled = file.ssao.enabled, radius = file.ssao.radius, strength = file.ssao.intensity},
 		dither = file.dither,
+		volumetric = {
+			enabled = file.volumetric.enabled,
+			density = file.volumetric.density,
+			anisotropy = file.volumetric.anisotropy,
+			steps = file.volumetric.steps,
+			max_distance = file.volumetric.max_distance,
+			intensity = file.volumetric.intensity,
+		},
 		mode = .PER_VERTEX if file.mode == .PER_VERTEX else .PER_PIXEL,
 		// Zeros stay zero: Matchbox reads a zero here as its own default. `center` is left at the origin because the level does
 		// not know where the camera is looking; a game or editor sets `shadow.center` to its focus each frame

@@ -66,6 +66,8 @@ cbuffer mbs_lights_block : register(b3) {
     float4 lights_eye_to_clip_w;
     float4 lights_occlusion_params;
     float4 lights_dither_params;
+    float4 lights_volumetric_params;
+    float4 lights_volumetric_intensity;
     float4 lights_volume_min[16];
     float4 lights_volume_max[16];
     float4 lights_volume_color[16];
@@ -117,9 +119,19 @@ float3 mbs_tonemap(float3 c, float kind) {
     return saturate(c);
 }
 
-// Exposure, then the curve, then fog, so the fog colour reaches the screen as it was chosen
+// Written with the light functions, after the shadows and the light sample it needs (mbs_light_volumetric there)
+float3 mbs_light_volumetric(float3 view, out float transmittance);
+
+// Volumetric fog first, as light arriving with the surface's, then exposure, the curve, and the distance fog, so the fog colour reaches the
+// screen as it was chosen
 float4 mbs_light_finish(float4 color, float3 view) {
-    float3 rgb = color.rgb * lights_fog_range.z;
+    float3 rgb = color.rgb;
+    if (lights_volumetric_params.x > 0.5) {
+        float transmittance;
+        float3 scattered = mbs_light_volumetric(view, transmittance);
+        rgb = rgb * transmittance + scattered;
+    }
+    rgb *= lights_fog_range.z;
     rgb = mbs_tonemap(rgb, lights_fog_range.w);
     float fog = saturate((length(view) - lights_fog_range.x) * lights_fog_range.y) * lights_fog_color.w;
     rgb = lerp(rgb, lights_fog_color.rgb, fog);
@@ -353,6 +365,57 @@ float mbs_light_sample(int i, float3 position, out float3 l) {
         arrives = fade * lerp(1.0, t * t * (3.0 - 2.0 * t), is_spot);
     }
     return arrives;
+}
+
+float mbs_volume_shadow(int i, float3 position) {
+    float4 shadow = lights_shadow_light[i];
+    if (shadow.x < -0.5) return 1.0;
+    int t = (int)(shadow.x + 0.5);
+    if (shadow.y > 1.5) {
+        float3 away = position - lights_position[i].xyz;
+        float3 w = float3(dot(lights_eye_to_world_x.xyz, away), dot(lights_eye_to_world_y.xyz, away), dot(lights_eye_to_world_z.xyz, away));
+        float3 a = abs(w);
+        t += (a.x >= a.y && a.x >= a.z) ? (w.x >= 0.0 ? 0 : 1) : ((a.y >= a.z) ? (w.y >= 0.0 ? 2 : 3) : (w.z >= 0.0 ? 4 : 5));
+    }
+    if (dot(lights_tile_w[t], float4(position, 1.0)) <= 1e-6) return 1.0;
+    float4 depth = lights_tile_depth[t];
+    float3 here = mbs_shadow_place(t, depth, position);
+    float z = mbs_shadow_depth(depth, here.z - lights_shadow_params.z * (depth.y - depth.x));
+    if (here.x < 0.0 || here.x > 1.0 || here.y < 0.0 || here.y > 1.0 || z > 1.0 || z < 0.0) return 1.0;
+    float4 rect = lights_tile_rect[t];
+    int2 texel = int2((rect.xy + here.xy * rect.zw) / lights_shadow_params.y);
+    return z <= mbs_shadow_map.Load(int3(texel, 0)) ? 1.0 : 0.0;
+}
+
+float3 mbs_light_volumetric(float3 view, out float transmittance) {
+    float distance = length(view);
+    float3 direction = -view / max(distance, 1e-6);
+    float reach = min(distance, lights_volumetric_params.w);
+    int steps = max((int)(lights_volumetric_params.x + 0.5), 1);
+    float density = lights_volumetric_params.y;
+    float g = lights_volumetric_params.z;
+    float piece = reach / steps;
+    float jitter = frac(sin(dot(view, float3(39.346, 11.135, 83.155))) * 43758.5453);
+    float through = exp(-density * piece);
+    float3 scattered = float3(0.0, 0.0, 0.0);
+    transmittance = 1.0;
+    for (int s = 0; s < steps; s++) {
+        float3 position = direction * (piece * (s + jitter));
+        float3 arriving = float3(0.0, 0.0, 0.0);
+        int total = (int)(lights_count);
+        for (int i = 0; i < total; i++) {
+            float3 l;
+            float arrives = mbs_light_sample(i, position, l);
+            if (arrives <= 0.0) continue;
+            float cosine = dot(l, direction);
+            float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosine, 1e-4), 1.5);
+            arriving += lights_diffuse[i].rgb * (arrives * phase * mbs_volume_shadow(i, position));
+        }
+        scattered += arriving * (transmittance * density * piece);
+        transmittance *= through;
+    }
+    // Past the furthest distance the surface is seen through the fog as it stands there, not scattered into any more
+    return scattered * lights_volumetric_intensity.x;
 }
 
 float4 mbs_light_diffuse(float4 q, float3 view) {

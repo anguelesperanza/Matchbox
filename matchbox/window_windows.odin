@@ -93,6 +93,7 @@ init :: proc(title:string, width:i32, height:i32) {
 	win.QueryPerformanceFrequency(&frequency)
 	win.QueryPerformanceCounter(&counter)
 	start_clock(&mbi.clock, u64(counter), u64(frequency))
+	play_input_script_from_arguments() // -input-script:<path>, so a game's own build can be driven by a check
 
 
 	result := gi.Create(&mbi.input)
@@ -121,6 +122,7 @@ cleanup :: proc() {
 	// Win32
 	release_mouse_capture() // the clip and the hidden cursor outlive a program that exits holding them
 	destroy_frame_timer()
+	stop_input_script()
 	if mbi.window_icon != nil do win.DestroyIcon(mbi.window_icon)
 	mbi.window_icon = nil
 

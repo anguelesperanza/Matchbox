@@ -363,4 +363,5 @@ poll_events :: proc() {
 	}
 
 	update_gamepads()
+	update_input_script() // last: a script's holds are set again over what the messages said
 }

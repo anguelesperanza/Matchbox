@@ -98,6 +98,8 @@ LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color",
 	    the pixel a point is drawn at in the ambient occlusion map
 	  - lights_occlusion_params: x 1 when this camera drew an ambient occlusion map, y and z its size in pixels
 	  - lights_dither_params: x 1 when the finish nudges each pixel by under a step of the screen, against banding
+	  - lights_volumetric_params: x the steps along a pixel's ray (0 for no volumetric fog), y the density, z the anisotropy,
+	    w the furthest distance; lights_volumetric_intensity x how bright the scattered light is
 	  - lights_volume_min / _max: an ambient volume's box, world space; lights_volume_color its colour, linear, added to
 	    the ambient of a lit point inside it (Ambient_Volume in light.odin)
 	  - lights_shadow_light: per light slot, x its first tile in the shadow atlas (-1 for no shadow), y how many it has:
@@ -107,7 +109,7 @@ LIGHT_SCENE_NAMES := [?]string{"lights_ground", "lights_up", "lights_fog_color",
 	    planes in xy, the rate its penumbra grows at in z (0 for a hard shadow), w 1 for perspective, 0 for a sun's box
 */
 @(rodata)
-LIGHT_PC_ROW_NAMES := [?]string{"lights_eye_to_world_x", "lights_eye_to_world_y", "lights_eye_to_world_z", "lights_volume_params", "lights_eye_to_clip_x", "lights_eye_to_clip_y", "lights_eye_to_clip_w", "lights_occlusion_params", "lights_dither_params"}
+LIGHT_PC_ROW_NAMES := [?]string{"lights_eye_to_world_x", "lights_eye_to_world_y", "lights_eye_to_world_z", "lights_volume_params", "lights_eye_to_clip_x", "lights_eye_to_clip_y", "lights_eye_to_clip_w", "lights_occlusion_params", "lights_dither_params", "lights_volumetric_params", "lights_volumetric_intensity"}
 
 // How many ambient volumes PC's block has room for: the engine's MAX_AMBIENT_VOLUMES must say the same
 MAX_AMBIENT_VOLUMES :: 16
@@ -214,6 +216,9 @@ write_light_functions :: proc(builder: ^strings.Builder, render_block: string, l
 	fmt.sbprintln(builder, "    }")
 	fmt.sbprintln(builder, "    return arrives;")
 	fmt.sbprintln(builder, "}")
+	fmt.sbprint(builder, LIGHT_VOLUMETRIC_FUNCTIONS_START)
+	fmt.sbprintfln(builder, "        int total = (int)(%s);", loop_end)
+	fmt.sbprint(builder, LIGHT_VOLUMETRIC_FUNCTIONS_END)
 
 	fmt.sbprintln(builder, "\nfloat4 mbs_light_diffuse(float4 q, float3 view) {")
 	fmt.sbprintln(builder, "    float3 n = mbs_light_normal(q);")
@@ -541,9 +546,19 @@ write_light_normal_map :: proc(builder: ^strings.Builder, render_block: string) 
 write_light_finish :: proc(builder: ^strings.Builder) {
 	fmt.sbprint(builder, LIGHT_TONEMAP_FUNCTIONS)
 	fmt.sbprint(builder, `
-// Exposure, then the curve, then fog, so the fog colour reaches the screen as it was chosen
+// Written with the light functions, after the shadows and the light sample it needs (mbs_light_volumetric there)
+float3 mbs_light_volumetric(float3 view, out float transmittance);
+
+// Volumetric fog first, as light arriving with the surface's, then exposure, the curve, and the distance fog, so the fog colour reaches the
+// screen as it was chosen
 float4 mbs_light_finish(float4 color, float3 view) {
-    float3 rgb = color.rgb * lights_fog_range.z;
+    float3 rgb = color.rgb;
+    if (lights_volumetric_params.x > 0.5) {
+        float transmittance;
+        float3 scattered = mbs_light_volumetric(view, transmittance);
+        rgb = rgb * transmittance + scattered;
+    }
+    rgb *= lights_fog_range.z;
     rgb = mbs_tonemap(rgb, lights_fog_range.w);
     float fog = saturate((length(view) - lights_fog_range.x) * lights_fog_range.y) * lights_fog_color.w;
     rgb = lerp(rgb, lights_fog_color.rgb, fog);
@@ -562,6 +577,71 @@ float4 mbs_light_finish(float4 color, float3 view) {
 }
 `)
 }
+
+/*
+	Volumetric fog (PC only; Lighting_Settings.volumetric in matchbox/light.odin), called by the finish. The ray from the eye to the
+	surface is cut into `steps` pieces, out to the furthest distance, the first piece's length jittered by a hash of the point so the
+	steps between pixels turn to noise rather than bands. At each, every light's share arrives as it does at a surface (mbs_light_sample:
+	the fade, a spot's cone, a range), times whether the point is in its shadow, times Henyey-Greenstein's phase function scaled so that
+	scattering the same every way is 1, times the density and the piece's length, dimmed by the fog between it and the eye. The surface's
+	own colour is dimmed by all of it (`transmittance`).
+
+	The shadow is one texel of the atlas, not the filtered lookup the surfaces have: a ray's samples are spread along it, which blurs a
+	beam's edge as much as a filter would, at a sixteenth of the cost. Nor does it need the surface's slope, since a point in the air
+	has none; the depth bias alone keeps a beam from shadowing itself.
+*/
+LIGHT_VOLUMETRIC_FUNCTIONS_START :: `
+float mbs_volume_shadow(int i, float3 position) {
+    float4 shadow = lights_shadow_light[i];
+    if (shadow.x < -0.5) return 1.0;
+    int t = (int)(shadow.x + 0.5);
+    if (shadow.y > 1.5) {
+        float3 away = position - lights_position[i].xyz;
+        float3 w = float3(dot(lights_eye_to_world_x.xyz, away), dot(lights_eye_to_world_y.xyz, away), dot(lights_eye_to_world_z.xyz, away));
+        float3 a = abs(w);
+        t += (a.x >= a.y && a.x >= a.z) ? (w.x >= 0.0 ? 0 : 1) : ((a.y >= a.z) ? (w.y >= 0.0 ? 2 : 3) : (w.z >= 0.0 ? 4 : 5));
+    }
+    if (dot(lights_tile_w[t], float4(position, 1.0)) <= 1e-6) return 1.0;
+    float4 depth = lights_tile_depth[t];
+    float3 here = mbs_shadow_place(t, depth, position);
+    float z = mbs_shadow_depth(depth, here.z - lights_shadow_params.z * (depth.y - depth.x));
+    if (here.x < 0.0 || here.x > 1.0 || here.y < 0.0 || here.y > 1.0 || z > 1.0 || z < 0.0) return 1.0;
+    float4 rect = lights_tile_rect[t];
+    int2 texel = int2((rect.xy + here.xy * rect.zw) / lights_shadow_params.y);
+    return z <= mbs_shadow_map.Load(int3(texel, 0)) ? 1.0 : 0.0;
+}
+
+float3 mbs_light_volumetric(float3 view, out float transmittance) {
+    float distance = length(view);
+    float3 direction = -view / max(distance, 1e-6);
+    float reach = min(distance, lights_volumetric_params.w);
+    int steps = max((int)(lights_volumetric_params.x + 0.5), 1);
+    float density = lights_volumetric_params.y;
+    float g = lights_volumetric_params.z;
+    float piece = reach / steps;
+    float jitter = frac(sin(dot(view, float3(39.346, 11.135, 83.155))) * 43758.5453);
+    float through = exp(-density * piece);
+    float3 scattered = float3(0.0, 0.0, 0.0);
+    transmittance = 1.0;
+    for (int s = 0; s < steps; s++) {
+        float3 position = direction * (piece * (s + jitter));
+        float3 arriving = float3(0.0, 0.0, 0.0);
+`
+LIGHT_VOLUMETRIC_FUNCTIONS_END :: `        for (int i = 0; i < total; i++) {
+            float3 l;
+            float arrives = mbs_light_sample(i, position, l);
+            if (arrives <= 0.0) continue;
+            float cosine = dot(l, direction);
+            float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosine, 1e-4), 1.5);
+            arriving += lights_diffuse[i].rgb * (arrives * phase * mbs_volume_shadow(i, position));
+        }
+        scattered += arriving * (transmittance * density * piece);
+        transmittance *= through;
+    }
+    // Past the furthest distance the surface is seen through the fog as it stands there, not scattered into any more
+    return scattered * lights_volumetric_intensity.x;
+}
+`
 
 // The Vita's finish: its colours are sRGB as written (P-D3 (a)), so the curve and the fog blend run decoded by a 2.2 power, as PC's run in linear; the engine sends the fog colour decoded and the exposure to the 1 / 2.2
 CG_LIGHT_FINISH :: `

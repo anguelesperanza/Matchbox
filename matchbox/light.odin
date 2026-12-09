@@ -192,6 +192,32 @@ Ambient_Occlusion_Settings :: struct {
 }
 
 /*
+	Light scattered by fog in the air (PC only): beams from lamps and torches, cut by the shadows of what stands in them. Worked out in
+	each lit pixel by stepping from the eye to the surface and adding each light's share at every step, shadow included, so it is seen
+	in front of lit models and not against the sky, a sprite or empty space: indoors, where a wall is behind every beam, that is
+	everywhere. It costs `steps` times the lights, a shadow lookup each, per lit pixel. Zero in a field means its default, except
+	`density`, whose 0 is no fog, and `anisotropy`, whose 0 scatters the same every way
+*/
+Volumetric_Settings :: struct {
+	enabled:bool,
+	density:f32, // how much light the air takes out and scatters back, per world unit; 0.05 is a light haze, 0.3 a thick fog
+	anisotropy:f32, // -1..1: above 0 scatters forward, so a beam glows most looking along it towards its light; 0.3 is common for fog
+	steps:int, // samples along each pixel's ray; 16. Fewer bands, more is smoother and dearer; the start is jittered per pixel to hide the steps
+	max_distance:f32, // world units from the eye the fog reaches; 30. Past it a ray stops stepping
+	intensity:f32, // how bright the scattered light is, times the lights' colours; 1
+}
+
+// calculate_volumetric_settings is Volumetric_Settings with the defaults filled in where it was left zero
+calculate_volumetric_settings :: proc(settings:Volumetric_Settings) -> Volumetric_Settings {
+	filled := settings
+	if filled.steps <= 0 do filled.steps = 16
+	if filled.max_distance <= 0 do filled.max_distance = 30
+	if filled.intensity <= 0 do filled.intensity = 1
+	filled.anisotropy = clamp(filled.anisotropy, -0.95, 0.95) // at 1 the phase function divides by zero
+	return filled
+}
+
+/*
 	A box of extra ambient light, for the light a room's walls bounce around it (PC only; set_ambient_volumes). A lit point
 	inside the box gets `color` added to the scene's ambient. Where boxes overlap, the first in the list counts
 */
@@ -230,6 +256,7 @@ Lighting_Settings :: struct {
 		each band's edge breaks into a grain too fine to see. Lit models only, as the rest of these
 	*/
 	dither:bool,
+	volumetric:Volumetric_Settings, // PC only: light scattered in fog, beams and their shadows; the handhelds draw without it and warn once
 }
 
 // What set_lights and set_lighting keep, held in mbi.lighting.
@@ -288,6 +315,8 @@ Lights_Block :: struct {
 	eye_to_clip_w:Pc_Row,
 	occlusion_parameters:Pc_Row, // x 1 when the map was drawn, y and z its size in pixels
 	dither_parameters:Pc_Row, // x 1 when Lighting_Settings.dither is on
+	volumetric_parameters:Pc_Row, // x the steps (0 for off), y the density, z the anisotropy, w the furthest distance
+	volumetric_intensity:Pc_Row, // x how bright the scattered light is
 	volume_minimum:[MAX_AMBIENT_VOLUMES]Pc_Row,
 	volume_maximum:[MAX_AMBIENT_VOLUMES]Pc_Row,
 	volume_color:[MAX_AMBIENT_VOLUMES]Pc_Row,
@@ -382,6 +411,7 @@ set_lights :: proc(lights:[]Light) {
 set_lighting :: proc(settings := Lighting_Settings{enabled = true, ambient = {0.2, 0.2, 0.2, 1}}) {
 	when ODIN_OS != .Windows {
 		if settings.ambient_occlusion.enabled do warn_target_gap(.AMBIENT_OCCLUSION, "Ambient occlusion is PC only: this target draws without it")
+		if settings.volumetric.enabled do warn_target_gap(.VOLUMETRIC, "Volumetric fog is PC only: this target draws without it")
 	}
 	mbi.lighting.settings = settings
 }
@@ -827,6 +857,11 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 		block.eye_to_world_z = {eye_to_world[2, 0], eye_to_world[2, 1], eye_to_world[2, 2], eye_to_world[2, 3]}
 		block.volume_parameters = {f32(lighting.volume_count), 0, 0, 0}
 		block.dither_parameters = {1 if settings.dither else 0, 0, 0, 0}
+		if settings.volumetric.enabled && settings.volumetric.density > 0 {
+			volumetric := calculate_volumetric_settings(settings.volumetric)
+			block.volumetric_parameters = {f32(volumetric.steps), volumetric.density, volumetric.anisotropy, volumetric.max_distance}
+			block.volumetric_intensity = {volumetric.intensity, 0, 0, 0}
+		}
 		for index in 0 ..< lighting.volume_count {
 			volume := lighting.volumes[index]
 			block.volume_minimum[index] = {volume.minimum.x, volume.minimum.y, volume.minimum.z, 0}

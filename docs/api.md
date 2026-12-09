@@ -97,6 +97,12 @@ calculate_yaw_from_direction :: proc(direction:[3]f32) -> f32
 calculate_yaw_axes :: proc(yaw:f32) -> (forward:[3]f32, right:[3]f32)
 calculate_walk_direction :: proc(yaw:f32, input:[2]f32) -> [3]f32
 turn_angle_toward :: proc(angle:^f32, target:f32, speed:f32, delta_time:f32)
+
+// Input scripts (PC): keys and mouse buttons played from a text file on numbered frames, for automated checks of a game's
+// own build; `-input-script:<path>` on the command line plays one from init. The format is in input_script_windows.odin
+play_input_script :: proc(path:string) -> bool
+stop_input_script :: proc()
+is_input_script_playing :: proc() -> bool
 calculate_orbit_position :: proc(focus:[3]f32, yaw:f32, pitch:f32, distance:f32) -> [3]f32
 calculate_facing_rotation :: proc(yaw:f32, facing:Model_Facing = .NEG_Z) -> quaternion128
 calculate_aim_rotation :: proc(yaw:f32, pitch:f32, facing:Model_Facing = .NEG_Z) -> quaternion128
@@ -408,6 +414,11 @@ resize_render_target :: proc(target:^Render_Target, width, height:i32) -> (resiz
 // Lights beyond sun, point and spot; shadows from any number of lights; ambient volumes and ambient occlusion
 // Light.source_radius softens a light's shadows: a bulb's radius, or a sun's angle in degrees (0.27 for the real one)
 // Lighting_Settings.dither breaks the bands in slow dark gradients into a grain too fine to see
+// Light.intensity multiplies a light's colours in linear light (0 reads as 1, every target); Light.range (PC) is how far a
+// point, spot or area light reaches, fading to nothing there; 0 keeps the fixed curve
+// Lighting_Settings.volumetric: Volumetric_Settings{enabled, density, anisotropy, steps, max_distance, intensity}, light scattered
+// in fog with the shadows cutting it, worked out in each lit pixel (PC only); calculate_volumetric_settings fills its defaults
+// A skinned model casts its shadow in the pose it is drawn in
 // (PC only in effect: the handhelds draw an area light as a point light, and no shadows, volumes or occlusion)
 create_area_rectangle_light :: proc(position, direction, right:[3]f32, width, height:f32, color:[4]f32 = WHITE) -> Light
 create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]f32 = WHITE) -> Light

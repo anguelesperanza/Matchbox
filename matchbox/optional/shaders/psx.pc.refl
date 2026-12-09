@@ -9,7 +9,7 @@ attribute normal [3]f32
 block frame 0 144
 block render 1 128
 block game 2 16
-block lights 3 13312
+block lights 3 13344
 
 value frame view_projection matrix[4,4]f32 0 64 0 0
 value frame time f32 64 4 0 0
@@ -44,16 +44,18 @@ value lights eye_to_clip_y [4]f32 5312 16 0 0
 value lights eye_to_clip_w [4]f32 5328 16 0 0
 value lights occlusion_params [4]f32 5344 16 0 0
 value lights dither_params [4]f32 5360 16 0 0
-value lights volume_min [4]f32 5376 256 16 16
-value lights volume_max [4]f32 5632 256 16 16
-value lights volume_color [4]f32 5888 256 16 16
-value lights shadow_light [4]f32 6144 1024 64 16
-value lights tile_x [4]f32 7168 1024 64 16
-value lights tile_y [4]f32 8192 1024 64 16
-value lights tile_z [4]f32 9216 1024 64 16
-value lights tile_w [4]f32 10240 1024 64 16
-value lights tile_rect [4]f32 11264 1024 64 16
-value lights tile_depth [4]f32 12288 1024 64 16
+value lights volumetric_params [4]f32 5376 16 0 0
+value lights volumetric_intensity [4]f32 5392 16 0 0
+value lights volume_min [4]f32 5408 256 16 16
+value lights volume_max [4]f32 5664 256 16 16
+value lights volume_color [4]f32 5920 256 16 16
+value lights shadow_light [4]f32 6176 1024 64 16
+value lights tile_x [4]f32 7200 1024 64 16
+value lights tile_y [4]f32 8224 1024 64 16
+value lights tile_z [4]f32 9248 1024 64 16
+value lights tile_w [4]f32 10272 1024 64 16
+value lights tile_rect [4]f32 11296 1024 64 16
+value lights tile_depth [4]f32 12320 1024 64 16
 
 texture tex 0
 sampler 0

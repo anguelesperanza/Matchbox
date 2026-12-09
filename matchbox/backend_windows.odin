@@ -57,6 +57,7 @@ Backend_State :: struct {
 	mouse_released:[Mouse]bool,
 	mouse_held:[Mouse]bool,
 	mouse_capture:Mouse_Capture,
+	input_script:Input_Script, // play_input_script's (input_script_windows.odin)
 
 	// GameInput
 	input:^gi.IGameInput,

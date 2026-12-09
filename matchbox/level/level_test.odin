@@ -394,12 +394,13 @@ the_lighting_keys_matchbox_does_not_use_survive_a_save :: proc(t: ^testing.T) {
 
 // ssao's enabled, radius and intensity are Matchbox's ambient occlusion; dither and mode pass straight on, and all of them survive a save
 @(test)
-the_level_carries_ambient_occlusion_dither_and_mode :: proc(t: ^testing.T) {
+the_level_carries_ambient_occlusion_dither_mode_and_volumetric :: proc(t: ^testing.T) {
 	level := create_level()
 	defer destroy_level(&level)
 	level.settings.lighting.ssao = {enabled = true, radius = 0.7, intensity = 0.8, samples = 16}
 	level.settings.lighting.dither = true
 	level.settings.lighting.mode = .PER_VERTEX
+	level.settings.lighting.volumetric = {enabled = true, density = 0.1, anisotropy = 0.3, steps = 24, max_distance = 20, intensity = 1.5}
 
 	data, err := marshal_level(level)
 	defer delete(data)
@@ -414,6 +415,7 @@ the_level_carries_ambient_occlusion_dither_and_mode :: proc(t: ^testing.T) {
 	testing.expect_value(t, settings.ambient_occlusion, mb.Ambient_Occlusion_Settings{enabled = true, radius = 0.7, strength = 0.8})
 	testing.expect(t, settings.dither, "dither did not reach Matchbox")
 	testing.expect_value(t, settings.mode, mb.Lighting_Mode.PER_VERTEX)
+	testing.expect_value(t, settings.volumetric, mb.Volumetric_Settings{enabled = true, density = 0.1, anisotropy = 0.3, steps = 24, max_distance = 20, intensity = 1.5})
 
 	// A level from before has none of the keys: no occlusion, no dither, per pixel
 	fresh := create_level()

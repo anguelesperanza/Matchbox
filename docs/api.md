@@ -278,6 +278,16 @@ destroy_image_font :: proc(font:^Image_Font)
 calculate_image_text_size :: proc(font:Image_Font, text:string, size:f32) -> [2]f32   // PC
 render_image_text :: proc(image:^Image, font:Image_Font, text:string, position:[2]f32, size:f32, color:[4]f32)   // PC
 write_image_png :: proc(image:Image, path:string) -> bool   // PC
+// Reshaping takes an Image and returns a new one, the source untouched; the render_image_ procedures (^Image) change one in place
+load_image :: proc(filename:string, allocator := context.allocator) -> (image:Image)   // PC; from the images folder, as load_texture
+load_image_checked :: proc(filename:string, allocator := context.allocator) -> (image:Image, ok:bool)   // PC
+create_image_from_pixels :: proc(pixels:[][4]u8, width, height:i32, allocator := context.allocator) -> (image:Image)
+get_image_pixel :: proc(image:Image, position:[2]i32) -> [4]u8   // {0, 0, 0, 0} off the image
+crop_image :: proc(image:Image, position, size:[2]i32, allocator := context.allocator) -> (cropped:Image)   // clear past the source
+resize_image :: proc(image:Image, width, height:i32, filter:Filter_Mode = .LINEAR, allocator := context.allocator) -> (resized:Image)
+flip_image :: proc(image:Image, direction:Flip_Direction, allocator := context.allocator) -> (flipped:Image)   // .HORIZONTAL, .VERTICAL
+rotate_image :: proc(image:Image, quarter_turns:int, allocator := context.allocator) -> (rotated:Image)   // counter-clockwise
+create_texture_from_image :: proc(image:Image, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture)
 
 is_model_skinned :: proc(model:Model) -> bool
 
@@ -376,6 +386,16 @@ create_line_mesh :: proc(vertices:[]Vertex, indices:[]u16) -> (mesh:Mesh)
 create_line_geometry :: proc(allocator := context.allocator) -> (vertices:[]Vertex, indices:[]u16)
 render_circle_outline :: proc(position:[3]f32, radius, thickness:f32, color:[4]f32)
 render_texture_rectangle :: proc(texture:Texture, min, max:[2]f32, z:f32 = 0, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {0, 0, 1, 1})
+// Corners unscaled, edges stretched along their length: UI panels. borders {left, top, right, bottom} and source {x, y, w, h} in texture pixels
+render_texture_nine_slice :: proc(texture:Texture, min, max:[2]f32, borders:[4]f32, z:f32 = 0, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {}, pixels_per_unit:f32 = 0, mode:Sprite_Mode = .BLENDED)
+
+// Tilemaps: row 0 at the top, `position` the top left corner, a tile below 0 empty. Only the cells an orthographic camera sees are queued
+create_tilemap :: proc(tileset:Texture, columns, rows:i32, tile_size:[2]f32 = {1, 1}, position:[3]f32 = {}, tile_source_size:[2]i32 = {}, allocator := context.allocator) -> (tilemap:Tilemap)
+destroy_tilemap :: proc(tilemap:^Tilemap)   // the cells, not the tileset
+get_tile :: proc(tilemap:Tilemap, cell:[2]i32) -> i32   // -1 off the map
+set_tile :: proc(tilemap:^Tilemap, cell:[2]i32, tile:i32)   // off the map does nothing
+calculate_tilemap_cell :: proc(tilemap:Tilemap, point:[2]f32) -> (cell:[2]i32, inside:bool)
+render_tilemap :: proc(tilemap:Tilemap, mode:Sprite_Mode = .CUTOUT)
 
 // Fonts and loading that reports failure instead of stopping (PC)
 create_font_metrics :: proc(bytes:[]byte, pixel_size:f32, pixels_per_unit:f32 = 0) -> Font

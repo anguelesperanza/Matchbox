@@ -1,0 +1,189 @@
+#+build windows
+
+package matchbox
+
+/*
+	render_texture_nine_slice (sprite.odin) and render_tilemap (tilemap.odin) drawn on WARP into a 64x64 target through a
+	screen camera 64 units tall, one unit a pixel: pixel (px, py) is centred on (px - 31.5, 31.5 - py). Every colour is 0 or
+	255 in each channel, which the sRGB round trip keeps exactly
+*/
+
+import "core:sync"
+import "core:testing"
+
+@(private = "file")
+SIZE :: 64
+
+@(private = "file")
+Saved_Device :: struct {
+	backend:           Backend_State,
+	opaque_items:      [dynamic]Render_Item,
+	transparent_items: [dynamic]Render_Item,
+	camera_active:     bool,
+	state:             Render_Target_State,
+}
+
+@(private = "file")
+start_device :: proc() -> (saved:Saved_Device, ok:bool) {
+	sync.mutex_lock(&render_queue_lock)
+	saved = {mbi.backend, mbi.opaque_items, mbi.transparent_items, mbi.camera_active, mbi.render_target_state}
+	if !start_test_gpu() do return saved, false
+	mbi.opaque_items = {}
+	mbi.transparent_items = {}
+	return saved, true
+}
+
+@(private = "file")
+stop_device :: proc(saved:Saved_Device) {
+	stop_test_gpu()
+	mbi.backend = saved.backend
+	mbi.opaque_items = saved.opaque_items
+	mbi.transparent_items = saved.transparent_items
+	mbi.camera_active = saved.camera_active
+	mbi.render_target_state = saved.state
+	sync.mutex_unlock(&render_queue_lock)
+}
+
+@(private = "file")
+pixel_at :: proc(pixels:[]u8, x, y:int) -> [4]u8 {
+	offset := (y * SIZE + x) * 4
+	return {pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3]}
+}
+
+@(private = "file") RED :: [4]u8{255, 0, 0, 255}
+@(private = "file") GREEN_BYTES :: [4]u8{0, 255, 0, 255}
+@(private = "file") BLUE_BYTES :: [4]u8{0, 0, 255, 255}
+@(private = "file") YELLOW_BYTES :: [4]u8{255, 255, 0, 255}
+@(private = "file") WHITE_BYTES :: [4]u8{255, 255, 255, 255}
+@(private = "file") CYAN_BYTES :: [4]u8{0, 255, 255, 255}
+@(private = "file") MAGENTA_BYTES :: [4]u8{255, 0, 255, 255}
+
+/*
+	A 6x6 panel with 2-pixel borders. Each corner is red, green, blue and yellow from its top left, so a corner drawn
+	stretched, mirrored or turned shows; each edge is white on its outer row and cyan on its inner one, so an edge stretched
+	across its thickness shows; the middle is magenta
+*/
+@(private = "file")
+create_panel_image :: proc() -> Image {
+	image := create_image(6, 6)
+	corner := [2][2][4]u8{{RED, GREEN_BYTES}, {BLUE_BYTES, YELLOW_BYTES}} // [row][column]
+	for y in 0 ..< 6 {
+		for x in 0 ..< 6 {
+			region := [2]int{x / 2, y / 2}
+			pixel := MAGENTA_BYTES
+			if region.x != 1 && region.y != 1 {
+				pixel = corner[y % 2][x % 2]
+			} else if region.y != 1 {
+				pixel = WHITE_BYTES if y == 0 || y == 5 else CYAN_BYTES // top or bottom edge
+			} else if region.x != 1 {
+				pixel = WHITE_BYTES if x == 0 || x == 5 else CYAN_BYTES // left or right edge
+			}
+			image.pixels[y * 6 + x] = pixel
+		}
+	}
+	return image
+}
+
+@(test)
+a_nine_slice_keeps_its_corners_and_edge_thickness_and_stretches_the_rest :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+
+	image := create_panel_image()
+	defer destroy_image(&image)
+	texture := create_texture_from_image(image, .POINT)
+	defer destroy_texture(texture)
+
+	target := create_render_target({width = SIZE, height = SIZE, no_depth = true})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_screen_camera(SIZE))
+	// 40 by 20 units at one pixel a unit: pixels 12..51 across, 22..41 down
+	render_texture_nine_slice(texture, {-20, -10}, {20, 10}, {2, 2, 2, 2})
+	camera_end()
+	render_target_end()
+	pixels := read_render_target_pixels(target, context.temp_allocator)
+
+	// Each corner is its four texture pixels, one to a screen pixel, the right way round
+	for corner in ([4][2]int{{12, 22}, {50, 22}, {12, 40}, {50, 40}}) {
+		testing.expectf(t, pixel_at(pixels, corner.x, corner.y) == RED, "corner at %v: %v", corner, pixel_at(pixels, corner.x, corner.y))
+		testing.expect_value(t, pixel_at(pixels, corner.x + 1, corner.y), GREEN_BYTES)
+		testing.expect_value(t, pixel_at(pixels, corner.x, corner.y + 1), BLUE_BYTES)
+		testing.expect_value(t, pixel_at(pixels, corner.x + 1, corner.y + 1), YELLOW_BYTES)
+	}
+	// The edges stretch along their length and keep their two rows
+	wrong := 0
+	for x in 14 ..< 50 {
+		if pixel_at(pixels, x, 22) != WHITE_BYTES || pixel_at(pixels, x, 23) != CYAN_BYTES do wrong += 1
+		if pixel_at(pixels, x, 40) != CYAN_BYTES || pixel_at(pixels, x, 41) != WHITE_BYTES do wrong += 1
+	}
+	for y in 24 ..< 40 {
+		if pixel_at(pixels, 12, y) != WHITE_BYTES || pixel_at(pixels, 13, y) != CYAN_BYTES do wrong += 1
+		if pixel_at(pixels, 50, y) != CYAN_BYTES || pixel_at(pixels, 51, y) != WHITE_BYTES do wrong += 1
+		for x in 14 ..< 50 do if pixel_at(pixels, x, y) != MAGENTA_BYTES do wrong += 1
+	}
+	testing.expect_value(t, wrong, 0)
+	// Nothing outside the rectangle
+	testing.expect_value(t, pixel_at(pixels, 11, 30), [4]u8{0, 0, 0, 255})
+	testing.expect_value(t, pixel_at(pixels, 52, 30), [4]u8{0, 0, 0, 255})
+	testing.expect_value(t, pixel_at(pixels, 30, 21), [4]u8{0, 0, 0, 255})
+	testing.expect_value(t, pixel_at(pixels, 30, 42), [4]u8{0, 0, 0, 255})
+}
+
+@(test)
+a_tilemap_draws_its_tiles_in_their_cells_and_queues_only_the_visible_ones :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+
+	// Tile 0 red, tile 1 green, 2x2 pixels each
+	tiles := create_image(4, 2, {1, 0, 0, 1})
+	defer destroy_image(&tiles)
+	render_image_rectangle(&tiles, {2, 0}, {2, 2}, {0, 1, 0, 1})
+	tileset := create_texture_from_image(tiles, .POINT)
+	defer destroy_texture(tileset)
+
+	// 20 by 20 cells of 4 units from (-40, 40): 80 units square, wider than the 64 seen, so x and y -32..32 show columns and
+	// rows 2 to 18, 17 by 17
+	tilemap := create_tilemap(tileset, 20, 20, tile_size = {4, 4}, position = {-40, 40, 0}, tile_source_size = {2, 2})
+	defer destroy_tilemap(&tilemap)
+	for row in i32(0) ..< 20 {
+		for column in i32(0) ..< 20 do set_tile(&tilemap, {column, row}, (column + row) % 2)
+	}
+	set_tile(&tilemap, {10, 10}, -1) // an empty cell, in view
+	set_tile(&tilemap, {11, 10}, 9) // past the tileset's two tiles: drawn as nothing
+
+	target := create_render_target({width = SIZE, height = SIZE, no_depth = true})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_screen_camera(SIZE))
+	render_tilemap(tilemap)
+	queued := len(mbi.opaque_items) + len(mbi.transparent_items)
+	camera_end()
+	render_target_end()
+	testing.expect_value(t, queued, 17 * 17 - 2)
+
+	pixels := read_render_target_pixels(target, context.temp_allocator)
+	wrong := 0
+	for row in 2 ..< 18 {
+		for column in 2 ..< 18 {
+			// The pixel at the cell's centre: x -40 + 4 column + 2, y 40 - 4 row - 2
+			px, py := -40 + 4 * column + 2 + 32, 32 - (40 - 4 * row - 2)
+			want := RED if (column + row) % 2 == 0 else GREEN_BYTES
+			if (column == 10 || column == 11) && row == 10 do want = {0, 0, 0, 255}
+			if pixel_at(pixels, px, py) != want {
+				wrong += 1
+				testing.expectf(t, false, "cell %v, %v: %v, wanted %v", column, row, pixel_at(pixels, px, py), want)
+			}
+		}
+	}
+	testing.expect_value(t, wrong, 0)
+	// A cell's edge pixels are its own, with no seam: cell (8, 8) covers x -8..-4 and y 8..4, pixels 24..27 and 24..27
+	for y in 24 ..< 28 {
+		for x in 24 ..< 28 do testing.expect_value(t, pixel_at(pixels, x, y), RED)
+	}
+	testing.expect_value(t, pixel_at(pixels, 28, 24), GREEN_BYTES)
+}

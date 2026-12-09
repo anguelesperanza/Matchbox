@@ -162,4 +162,62 @@ render_texture_rectangle :: proc(texture:Texture, min, max:[2]f32, z:f32 = 0, ti
 	queue_render(mbi.sprite_mesh, model, tint, shape_blend(tint), .NONE, texture, source, 0)
 }
 
+/*
+	A texture stretched over the rectangle from `min` (bottom left) to `max` (top right) with its border kept at its own
+	size, for UI panels and buttons: the four corners are drawn unscaled, the four edges stretch along their length only and
+	the middle stretches both ways. Raylib's DrawTextureNPatch.
+
+	`borders` is how much of each side is border, {left, top, right, bottom} in the texture's pixels (the order of a
+	sprite's bounding_box_padding). `source` is the part of the texture to use, {x, y, width, height} in pixels from its top
+	left, for a panel in an atlas; all zero is the whole texture. Pixels, not render_texture_rectangle's uvs, because the
+	borders are counted in pixels and the two have to agree. A border is `pixels_per_unit` texture pixels a world unit (0
+	takes the texture's own, 1 without a .meta), so under a screen camera one unit a pixel, a corner is drawn pixel for
+	pixel. A rectangle too small for both borders shrinks them in proportion rather than turning the middle inside out.
+
+	`.BLENDED` by default, unlike a sprite, because a panel's edge is usually soft (a rounded corner, a shadow) and a
+	cut-out would make it jagged
+*/
+render_texture_nine_slice :: proc(texture:Texture, min, max:[2]f32, borders:[4]f32, z:f32 = 0, tint:[4]f32 = {1, 1, 1, 1}, source:[4]f32 = {}, pixels_per_unit:f32 = 0, mode:Sprite_Mode = .BLENDED) {
+	ensure(texture.width > 0, "render_texture_nine_slice needs a texture")
+	size := max - min
+	if size.x <= 0 || size.y <= 0 do return
+	region := source if source[2] > 0 && source[3] > 0 else [4]f32{0, 0, f32(texture.width), f32(texture.height)}
+	units_per_pixel := 1 / (pixels_per_unit if pixels_per_unit > 0 else (texture.pixels_per_unit if texture.pixels_per_unit > 0 else 1))
+
+	// The borders in world units, shrunk together when the two on one axis would overlap
+	left, top, right, bottom := borders[0] * units_per_pixel, borders[1] * units_per_pixel, borders[2] * units_per_pixel, borders[3] * units_per_pixel
+	if left + right > size.x {
+		shrink := size.x / (left + right)
+		left, right = left * shrink, right * shrink
+	}
+	if top + bottom > size.y {
+		shrink := size.y / (top + bottom)
+		top, bottom = top * shrink, bottom * shrink
+	}
+
+	// Edges across (x) left to right and down (y) top to bottom, the order the texture's own pixels run
+	across := [4]f32{min.x, min.x + left, max.x - right, max.x}
+	down := [4]f32{max.y, max.y - top, min.y + bottom, min.y}
+	if mbi.pixel_scale > 0 {
+		// On whole screen pixels, as render_sprite does, so a corner is not smeared over a pixel boundary. Neighbours
+		// share each snapped edge, so the pieces still meet
+		for &edge in across do edge = calculate_snapped_to_pixel(edge, mbi.pixel_scale)
+		for &edge in down do edge = calculate_snapped_to_pixel(edge, mbi.pixel_scale)
+	}
+	texture_size := [2]f32{f32(texture.width), f32(texture.height)}
+	u := [4]f32{region[0], region[0] + borders[0], region[0] + region[2] - borders[2], region[0] + region[2]} / texture_size.x
+	v := [4]f32{region[1], region[1] + borders[1], region[1] + region[3] - borders[3], region[1] + region[3]} / texture_size.y
+
+	blend, alpha_cutoff := calculate_sprite_blend(mode)
+	for row in 0 ..< 3 {
+		for column in 0 ..< 3 {
+			width, height := across[column + 1] - across[column], down[row] - down[row + 1]
+			if width <= 0 || height <= 0 do continue // a border of 0, or squeezed out
+			centre := [3]f32{(across[column] + across[column + 1]) * 0.5, (down[row] + down[row + 1]) * 0.5, z}
+			model := calculate_model_matrix(centre, linalg.QUATERNIONF32_IDENTITY, {width, height, 1})
+			queue_render(mbi.sprite_mesh, model, tint, blend, .NONE, texture, {u[column], v[row], u[column + 1], v[row + 1]}, alpha_cutoff)
+		}
+	}
+}
+
 // calculate_position_from_array :: proc()

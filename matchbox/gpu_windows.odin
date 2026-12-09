@@ -59,6 +59,7 @@ Gpu_State :: struct {
 	white_texture: Texture, // the 1x1 white a draw with no texture samples
 	constant_buffer_alignment: u32, // where a constant buffer may start in upload memory
 	draw: Gpu_Draw_State, // pipelines, the layout and what the next draw binds (gpu_draw_windows.odin)
+	timer: Gpu_Timer, // get_gpu_times' timestamps (gpu_timer_windows.odin)
 	callback_context: runtime.Context, // init's context, with the game's logger, for NRI's messages
 }
 
@@ -161,6 +162,7 @@ create_gpu_queue_and_frames :: proc() {
 	ensure(gpu.core.CreateFence(gpu.device, &{initialValue = 0}, &gpu.frame_fence) == .SUCCESS, "Create frame fence failed")
 	create_gpu_shared_resources()
 	create_gpu_draw_state()
+	create_gpu_timer()
 }
 
 /*
@@ -390,6 +392,7 @@ reuse_gpu_frame_slot :: proc() -> ^Gpu_Frame {
 	gpu.core.ResetCommandAllocator(frame.command_allocator)
 	reset_gpu_upload_memory(&frame.upload)
 	release_retired_gpu_objects(gpu.core.GetFenceValue(gpu.frame_fence))
+	read_gpu_frame_time()
 	return frame
 }
 
@@ -409,6 +412,7 @@ begin_gpu_recording :: proc(frame: ^Gpu_Frame, recording: Gpu_Recording) {
 		{texture = target.depth.texture, before = {layout = .UNDEFINED, stages = nri.STAGEBITS_NONE}, after = {access = nri.ACCESSBITS_DEPTH_STENCIL_ATTACHMENT, layout = .DEPTH_STENCIL_ATTACHMENT, stages = {.DEPTH_STENCIL_ATTACHMENT}}},
 	}
 	gpu.core.CmdBarrier(recording.command_buffer, &{textures = &barriers[0], textureNum = len(barriers)})
+	record_gpu_frame_start_time()
 	begin_gpu_draws(frame)
 	begin_gpu_pass(get_gpu_frame_pass(), [4]f32{0, 0, 0, 1})
 }
@@ -438,6 +442,7 @@ end_gpu_windowless_frame :: proc() {
 	if !gpu.recording.active do return
 	end_gpu_pass()
 	command_buffer := gpu.recording.command_buffer
+	record_gpu_frame_end_time(command_buffer)
 	gpu.recording = {}
 	ensure(gpu.core.EndCommandBuffer(command_buffer) == .SUCCESS, "EndCommandBuffer failed")
 	unmap_gpu_upload_memory(&gpu.frames[gpu.frame_index % MAX_GPU_FRAMES].upload)
@@ -494,6 +499,7 @@ end_gpu_frame :: proc() {
 	target := &gpu.frame_target
 	swapchain_texture := gpu.swapchain.textures[recording.swapchain_texture]
 	end_gpu_pass()
+	record_gpu_frame_end_time(command_buffer)
 
 	copy_from := nri.AccessLayoutStage{access = {.COPY_SOURCE}, layout = .COPY_SOURCE, stages = {.COPY}}
 	copy_source := target.color.texture
@@ -542,6 +548,7 @@ destroy_gpu :: proc() {
 	destroy_frame_target()
 	destroy_gpu_swapchain()
 	destroy_gpu_draw_state()
+	destroy_gpu_timer()
 	destroy_gpu_shared_resources()
 	release_retired_gpu_objects(max(u64))
 	delete(gpu.retired)

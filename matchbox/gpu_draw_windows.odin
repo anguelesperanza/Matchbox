@@ -14,7 +14,7 @@ package matchbox
 	  offset, so no per-draw buffer or view is made
 	- textures are descriptor set 0 (register space 1), t0..t7: the draw's texture at the shader's first texture, the
 	  shadow map at t7 once the camera has drawn one, the emissive texture at t6, the ambient occlusion map at t5 once the
-	  camera has drawn one, and the white texture everywhere else, which leaves the colour
+	  camera has drawn one, the normal texture at t4, and the white texture everywhere else, which leaves the colour
 	  as it is when it is multiplied in
 	- samplers are descriptor set 1 (register space 2), s0..s6 all the draw's Filter_Mode and Wrap_Mode, and s7 the shadow map's
 	  comparison sampler always: a shader declaring s7 a SamplerComparisonState is never handed a plain one
@@ -37,6 +37,8 @@ import nri "nri"
 MAX_GPU_TEXTURE_REGISTERS :: 8
 // The emissive texture's register, t6, where mbsc's light_emissive reads it (tools/mbsc/lighting.odin)
 EMISSIVE_TEXTURE_REGISTER :: 6
+// The normal texture's register, t4, where mbsc's light_normal_map reads it
+NORMAL_TEXTURE_REGISTER :: 4
 
 // The compiled stages of one shader for the API in use, and what meshes it draws. Part of Render_Pipeline
 Gpu_Program :: struct {
@@ -94,10 +96,12 @@ Gpu_Draw_State :: struct {
 	texture_set_shadow: ^nri.Descriptor, // the shadow map view at t7 in texture_set, or white
 	texture_set_emissive: ^nri.Descriptor, // the emissive texture's view at t6, or white
 	texture_set_occlusion: ^nri.Descriptor, // the ambient occlusion map's view at t5, or white
+	texture_set_normal: ^nri.Descriptor, // the normal texture's view at t4, or white
 	texture_set_game: [MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor, // set_shader_texture's views in texture_set, by register
 	pool_index: int, // into the frame's pools; -1 before the frame's first set
 	pass: Gpu_Pass, // what is being drawn into (gpu_target_windows.odin)
 	queued_instances: Gpu_Instance_Stream, // where camera_end wrote mbi.instances this pass, which instanced items draw from
+	depth_instances: Gpu_Instance_Stream, // the opaque items' models, one per item, for the depth passes' runs (batch_windows.odin); count 0 before
 }
 
 /*Where an instanced draw's copies are: a vertex buffer in the frame's upload memory, and the copies from `offset` on*/
@@ -535,13 +539,19 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil, inst
 	}
 	emissive := calculate_linear_color({item.material.emissive.r, item.material.emissive.g, item.material.emissive.b, 0})
 	render.emissive = {emissive.r, emissive.g, emissive.b, 0}
+	// No normal texture leans nothing: white is bound at t4 then, and a scale of 0 keeps (1, 1, 1) straight out
+	if item.normal_texture.gpu_view != nil do render.normal_scale = item.normal_scale
 	if pipeline.reflection.blocks[.RENDER].present do constants[.RENDER] = write_gpu_constants(&render, size_of(Render_Constants))
 	if item.mesh.skinned && pipeline.reflection.blocks[.SKIN].present {
 		rows := get_skin_rows(item)
 		constants[.SKIN] = write_gpu_constants(raw_data(rows), len(rows) * size_of([4]f32))
 	}
 	if pipeline.reflection.blocks[.GAME].present {
-		if custom != nil {
+		// The values as the item was queued, when they are its shader's: the game shader drawing it, or the built-in for an item queued
+		// with none. An item whose game shader leaves its mesh to the built-in reads the built-in's as they are now
+		if item.shader_values > 0 && (custom != nil || item.shader.data == nil) {
+			constants[.GAME] = get_gpu_shader_values(item)
+		} else if custom != nil {
 			if custom.game_dirty || custom.gpu_game_constants.frame != gpu.frame_index || custom.gpu_game_constants.view == nil {
 				custom.gpu_game_constants = write_gpu_constants(raw_data(custom.game_shadow), len(custom.game_shadow))
 				custom.game_dirty = false
@@ -569,7 +579,7 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil, inst
 	// A game shader's own textures, as they were when the item was queued; an instanced or shadow draw has no game shader to read them
 	game_views: [MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor
 	if custom != nil && item.shader_textures > 0 do game_views = mbi.shader_texture_sets[item.shader_textures - 1]
-	pool := get_gpu_texture_set(texture_view, slot, get_gpu_shadow_view(), emissive_view, get_gpu_occlusion_view(), game_views)
+	pool := get_gpu_texture_set(texture_view, slot, get_gpu_shadow_view(), emissive_view, get_gpu_occlusion_view(), game_views, item.normal_texture.gpu_view)
 	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 0, descriptorSet = gpu.draw.texture_set, bindPoint = .GRAPHICS})
 	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = pool.sampler_sets[item.texture.filter][item.texture.wrap], bindPoint = .GRAPHICS})
 
@@ -586,14 +596,14 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil, inst
 
 /*
 	Leaves gpu.draw.texture_set holding `view` at `slot`, `shadow` at the shadow map's register, `emissive` (if given) at t6, `occlusion` (if
-	given) at t5, a game shader's own textures (`game`, by register, nil for none) and white elsewhere,
+	given) at t5, `normal` (if given) at t4, a game shader's own textures (`game`, by register, nil for none) and white elsewhere,
 	making one if the last one differs, and returns the pool it came from (whose sampler sets go with it)
 */
 @(private)
-get_gpu_texture_set :: proc(view: ^nri.Descriptor, slot: int, shadow: ^nri.Descriptor, emissive: ^nri.Descriptor = nil, occlusion: ^nri.Descriptor = nil, game: [MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor = {}) -> ^Gpu_Descriptor_Pool {
+get_gpu_texture_set :: proc(view: ^nri.Descriptor, slot: int, shadow: ^nri.Descriptor, emissive: ^nri.Descriptor = nil, occlusion: ^nri.Descriptor = nil, game: [MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor = {}, normal: ^nri.Descriptor = nil) -> ^Gpu_Descriptor_Pool {
 	gpu := &mbi.gpu
 	frame := &gpu.frames[gpu.frame_index % MAX_GPU_FRAMES]
-	if gpu.draw.texture_set != nil && gpu.draw.texture_set_view == view && gpu.draw.texture_set_slot == slot && gpu.draw.texture_set_shadow == shadow && gpu.draw.texture_set_emissive == emissive && gpu.draw.texture_set_occlusion == occlusion && gpu.draw.texture_set_game == game {
+	if gpu.draw.texture_set != nil && gpu.draw.texture_set_view == view && gpu.draw.texture_set_slot == slot && gpu.draw.texture_set_shadow == shadow && gpu.draw.texture_set_emissive == emissive && gpu.draw.texture_set_occlusion == occlusion && gpu.draw.texture_set_normal == normal && gpu.draw.texture_set_game == game {
 		return &frame.descriptor_pools[gpu.draw.pool_index]
 	}
 	capacity := mbi.gpu_settings.texture_sets_per_pool
@@ -612,6 +622,7 @@ get_gpu_texture_set :: proc(view: ^nri.Descriptor, slot: int, shadow: ^nri.Descr
 	views[SHADOW_MAP_REGISTER] = shadow
 	if emissive != nil do views[EMISSIVE_TEXTURE_REGISTER] = emissive
 	if occlusion != nil do views[OCCLUSION_TEXTURE_REGISTER] = occlusion
+	if normal != nil do views[NORMAL_TEXTURE_REGISTER] = normal
 	views[slot] = view // last: a game shader's own texture at t6 wins over the emissive one it then can't be reading
 	// set_shader_texture refuses the draw's own register, so these never cover `view`
 	for each, register in game do if each != nil do views[register] = each
@@ -623,6 +634,7 @@ get_gpu_texture_set :: proc(view: ^nri.Descriptor, slot: int, shadow: ^nri.Descr
 	gpu.draw.texture_set_shadow = shadow
 	gpu.draw.texture_set_emissive = emissive
 	gpu.draw.texture_set_occlusion = occlusion
+	gpu.draw.texture_set_normal = normal
 	gpu.draw.texture_set_game = game
 	return pool
 }

@@ -87,12 +87,9 @@ render_ambient_occlusion :: proc() {
 	record_gpu_texture_barrier(occlusion.gpu_depth, get_gpu_sampled_state(), get_gpu_depth_attachment_state())
 	depth_pass := Gpu_Pass{depth = {texture = occlusion.gpu_depth, view = occlusion.gpu_depth_attachment}, size = size, depth_format = mbi.gpu_settings.depth_format, samples = 1}
 	begin_gpu_pass(depth_pass, [4]f32{})
+	upload_depth_instances()
 	draws := mbi.draw_count
-	for item in mbi.opaque_items {
-		if item.mesh.lines do continue
-		set_render_state(.OPAQUE, .NONE, item.cull)
-		render_gpu_item(item, &mbi.skinned_pipeline if item.mesh.skinned else &mbi.pipeline)
-	}
+	render_depth_items(mbi.opaque_items[:], .OCCLUSION, 0)
 	mbi.draw_count = draws // not the game's draws
 	end_gpu_pass()
 	record_gpu_texture_barrier(occlusion.gpu_depth, get_gpu_depth_attachment_state(), get_gpu_sampled_state())

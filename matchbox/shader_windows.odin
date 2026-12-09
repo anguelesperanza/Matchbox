@@ -1,6 +1,7 @@
 package matchbox
 
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:strings"
 
@@ -23,7 +24,8 @@ Shader_Data :: struct {
 	reflection_texts: [2]string, // the reflections' strings point into these, so they live as long as the shader
 	game_shadow:      []byte, // the game's uniforms, kept on the CPU and written to the frame's upload memory when a draw needs them
 	game_dirty:       bool,
-	gpu_game_constants: Gpu_Constant_Binding, // where game_shadow was last written (gpu_draw_windows.odin)
+	gpu_game_constants: Gpu_Constant_Binding, // where game_shadow was last written, for a draw with no snapshot (gpu_draw_windows.odin)
+	game_snapshot:    int, // 1 + game_shadow's last snapshot in mbi.shader_values, which a draw queued with the same values reuses
 	textures:         [MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor, // set_shader_texture's, by register; nil is white
 	has_textures:     bool, // any of `textures` set, so a draw with none skips recording them
 }
@@ -178,7 +180,8 @@ choose_shader :: proc(item: Render_Item) -> ^Shader_Data {
 }
 
 /*
-	Sets a uniform the shader declares with `@(uniform)`, by its name. The value stays until it is set again.
+	Sets a uniform the shader declares with `@(uniform)`, by its name. The value stays until it is set again, and each draw
+	reads the values as they were when it was queued, so two draws in one camera can have different ones.
 	`shader` is the game shader whose uniform it is; left out, it is mesh.mbs's, the built-in's. `value` has the
 	uniform's type: 0.5 for an f32, a [3]f32 for a [3]f32, a matrix[4, 4]f32 for a matrix, and a slice or array with
 	every element for an array uniform. A struct's field is named as in the shader: "key_light.strength"
@@ -234,4 +237,59 @@ record_shader_textures :: proc(shader: Shader) -> int {
 	sets := &mbi.shader_texture_sets
 	if len(sets) == 0 || sets[len(sets) - 1] != data.textures do append(sets, data.textures)
 	return len(sets)
+}
+
+/*set_shader_value's uniforms as one pass's items were queued: the bytes of each snapshot, one after another, and where each is*/
+@(private)
+Shader_Value_Snapshots :: struct {
+	bytes:[dynamic]u8,
+	snapshots:[dynamic]Shader_Value_Snapshot,
+}
+
+@(private)
+Shader_Value_Snapshot :: struct {
+	offset:int, // into `bytes`
+	size:int,
+	gpu:Gpu_Constant_Binding, // where it was written for the GPU, by the first draw that read it; written again in a later frame
+}
+
+/*
+	queue_render's: the game uniforms of `shader` (the built-in's when it is zero) as the item is queued, as 1 + their snapshot in
+	mbi.shader_values, or 0 for a shader with none. The bytes are compared with the shader's last snapshot rather than kept
+	whenever set_shader_value is called, so a pass that sets the same values before every draw still holds one copy, and one
+	that sets nothing holds one for the whole pass. A snapshot from an earlier pass is gone by then; its index may name another
+	shader's now, which is only reused if its bytes are the same, and the same bytes are the same uniforms
+*/
+@(private)
+record_shader_values :: proc(shader: Shader) -> int {
+	data := (^Shader_Data)(shader.data)
+	shadow, last := mbi.game_shadow, &mbi.game_snapshot
+	if data != nil do shadow, last = data.game_shadow, &data.game_snapshot
+	if len(shadow) == 0 do return 0
+	values := &mbi.shader_values
+	if last^ > 0 && last^ <= len(values.snapshots) {
+		previous := values.snapshots[last^ - 1]
+		if previous.size == len(shadow) && mem.compare(values.bytes[previous.offset:][:previous.size], shadow) == 0 do return last^
+	}
+	append(&values.snapshots, Shader_Value_Snapshot{offset = len(values.bytes), size = len(shadow)})
+	append(&values.bytes, ..shadow)
+	last^ = len(values.snapshots)
+	return last^
+}
+
+/*camera_end's: the pass's snapshots are drawn, so the next pass starts with none*/
+@(private)
+clear_shader_values :: proc() {
+	clear(&mbi.shader_values.bytes)
+	clear(&mbi.shader_values.snapshots)
+}
+
+/*Where `item`'s snapshot is in this frame's upload memory, written there by the first draw that reads it*/
+@(private)
+get_gpu_shader_values :: proc(item: Render_Item) -> Gpu_Constant_Binding {
+	snapshot := &mbi.shader_values.snapshots[item.shader_values - 1]
+	if snapshot.gpu.view == nil || snapshot.gpu.frame != mbi.gpu.frame_index {
+		snapshot.gpu = write_gpu_constants(&mbi.shader_values.bytes[snapshot.offset], snapshot.size)
+	}
+	return snapshot.gpu
 }

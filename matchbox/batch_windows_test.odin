@@ -231,3 +231,60 @@ render_mesh_instanced_queues_one_item_with_its_copies :: proc(t:^testing.T) {
 	testing.expect_value(t, mbi.instances[1].tint, [4]f32{0, 0, 0, 0.5})
 	testing.expect_value(t, mbi.instances[2].tint, [4]f32{1, 1, 1, 0.25})
 }
+
+/*
+	A thousand crates on a floor under two shadow-casting suns, with ambient occlusion: the shadow tiles and the occlusion depth draw the same
+	pixels batched as one at a time. Returns the frame and the depth passes' draws
+*/
+@(private = "file")
+draw_shadowed_crates :: proc(cube, floor:Mesh) -> (pixels:[]u8, depth_draws:int) {
+	target := create_render_target({width = SIZE, height = SIZE})
+	defer destroy_render_target(&target)
+	set_lighting({enabled = true, ambient = {0.2, 0.2, 0.2, 1}, ambient_occlusion = {enabled = true}})
+	set_lights({
+		{kind = .DIRECTIONAL, direction = {-1, -2, -0.5}, diffuse = {0.6, 0.6, 0.6, 1}, casts_shadow = true},
+		{kind = .DIRECTIONAL, direction = {1, -2, 0.7}, diffuse = {0.3, 0.3, 0.5, 1}, casts_shadow = true},
+	})
+	before := mbi.render_statistics.current.depth_draw_calls
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_camera_3d({0, 30, 30}, {0, 0, 0}, 50))
+	set_shadow_casting(true)
+	render_mesh(floor, linalg.matrix4_translate_f32({0, -0.5, 0}))
+	for index in 0 ..< 1000 {
+		x, z := f32(index % 40) - 20, f32(index / 40) - 12
+		render_mesh(cube, linalg.matrix4_translate_f32({x, f32(index % 3) * 0.3, z}) * linalg.matrix4_scale_f32(0.6))
+	}
+	set_shadow_casting(false)
+	camera_end()
+	render_target_end()
+	return read_render_target_pixels(target, context.temp_allocator), mbi.render_statistics.current.depth_draw_calls - before
+}
+
+@(test)
+the_shadow_and_occlusion_passes_batch_their_casters :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if !testing.expect(t, ok, "no D3D12 WARP device") do return
+
+	cube_vertices, cube_indices := create_cube_geometry(1, true, context.temp_allocator)
+	cube := create_lit_mesh(cube_vertices, cube_indices)
+	defer destroy_mesh(cube)
+	floor_vertices, floor_indices := create_plane_geometry(60, context.temp_allocator)
+	floor := create_lit_mesh(floor_vertices, floor_indices)
+	defer destroy_mesh(floor)
+
+	mbi.batch_settings.enabled = false
+	alone, alone_draws := draw_shadowed_crates(cube, floor)
+	mbi.batch_settings.enabled = true
+	batched, batched_draws := draw_shadowed_crates(cube, floor)
+
+	shades := map[[3]u8]bool{}
+	defer delete(shades)
+	for at := 0; at < len(alone); at += 4 do shades[{alone[at], alone[at + 1], alone[at + 2]}] = true
+	testing.expectf(t, len(shades) > 20, "the scene drew only %v colours, too few to compare", len(shades))
+	testing.expectf(t, count_different_bytes(alone, batched) == 0, "batching the depth passes changed %v bytes of the frame", count_different_bytes(alone, batched))
+	// Two tiles and the occlusion depth, each the floor and the crates: 3 * 1001 one at a time, 3 * 2 batched
+	testing.expect_value(t, alone_draws, 3003)
+	testing.expect_value(t, batched_draws, 6)
+}

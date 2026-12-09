@@ -17,8 +17,9 @@ Engine_Field :: struct {
 FRAME_FIELDS := [?]Engine_Field{{"view_projection", "matrix[4,4]f32"}, {"time", "f32"}, {"view", "matrix[4,4]f32"}}
 
 // `shininess` and `specular_strength` are the part's material, which the light built-ins read (G2 L3). They sit in
-// the row `alpha_cutoff` already starts. `emissive` is the light the part gives off, linear, which light_emissive
-// reads; PC only for now, so its row makes the PC's block 128 bytes and leaves the handhelds' at 112.
+// the row `alpha_cutoff` already starts. `normal_scale` (how far the normal texture leans the normal, 0 for a part with
+// none) fills that row's last float, and `emissive` is the light the part gives off, linear, which light_emissive
+// reads; both PC only for now, so the PC's block is 128 bytes and the handhelds' stays 112.
 @(rodata)
 RENDER_FIELDS := [?]Engine_Field {
 	{"model", "matrix[4,4]f32"},
@@ -27,12 +28,13 @@ RENDER_FIELDS := [?]Engine_Field {
 	{"alpha_cutoff", "f32"},
 	{"shininess", "f32"},
 	{"specular_strength", "f32"},
-	{"emissive", "[4]f32"}, // PC only: RENDER_PC_ONLY_FIELDS
+	{"normal_scale", "f32"}, // PC only: RENDER_PC_ONLY_FIELDS
+	{"emissive", "[4]f32"}, // PC only
 }
 
-// How many of RENDER_FIELDS, at its end, only the PC's block has: read only by a PC built-in (light_emissive), so the
-// handhelds' shaders stay as they were
-RENDER_PC_ONLY_FIELDS :: 1
+// How many of RENDER_FIELDS, at its end, only the PC's block has: read only by PC built-ins (light_normal_map and
+// light_emissive), so the handhelds' shaders stay as they were
+RENDER_PC_ONLY_FIELDS :: 2
 
 /*
 	The lights block a shader may declare (G2 L5), the same one the light built-ins read: directions towards each

@@ -338,3 +338,36 @@ light_emissive_is_written_on_pc_and_refused_on_the_handhelds :: proc(t: ^testing
 	build_module(pica_parsed, .PICA200)
 	testing.expect(t, len(pica_parsed.diagnostics) > 0, "the 3DS should refuse light_emissive")
 }
+
+// light_normal_map is the PC's alone for now: PC writes it reading t4 and the render block's normal_scale, and the Vita and the 3DS
+// refuse it (the 3DS's light unit reads the normal varying as it arrives, so a leaned one could never reach it)
+@(test)
+light_normal_map_is_written_on_pc_and_refused_on_the_handhelds :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	source := lit_shader("q := light_normal_map(v.quat, v.view, v.uv)\n\treturn light_diffuse(q, v.view) * sample(a, v.uv)")
+
+	parsed := parse_shader("normal_map.mbs", source)
+	defer destroy_parsed(parsed)
+	check_subset(parsed)
+	pc := build_module(parsed, .PC)
+	text, pc_problems := generate_hlsl(lower_module(pc), context.temp_allocator)
+	testing.expectf(t, len(pc_problems) == 0, "PC refused it: %v", pc_problems)
+	testing.expect(t, strings.contains(text, "Texture2D mbs_normal_map : register(t4 MBS_TEXTURE_SPACE);"), text)
+	testing.expect(t, strings.contains(text, "texel.xy *= render_normal_scale;"), text)
+	testing.expect(t, strings.contains(text, "float render_normal_scale;"), text)
+
+	vita_parsed := parse_shader("normal_map.mbs", source)
+	defer destroy_parsed(vita_parsed)
+	check_subset(vita_parsed)
+	vita := build_module(vita_parsed, .VITA)
+	_, problems := generate_cg(lower_module(vita), context.temp_allocator)
+	refused := false
+	for problem in problems do if strings.contains(problem, "light_normal_map is PC only") do refused = true
+	testing.expect(t, refused, "the Vita should refuse light_normal_map")
+
+	pica_parsed := parse_shader("normal_map.mbs", source)
+	defer destroy_parsed(pica_parsed)
+	check_subset(pica_parsed)
+	build_module(pica_parsed, .PICA200)
+	testing.expect(t, len(pica_parsed.diagnostics) > 0, "the 3DS should refuse light_normal_map")
+}

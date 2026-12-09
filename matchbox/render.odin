@@ -88,6 +88,8 @@ Render_Item :: struct {
 	alpha_cutoff:f32,
 	material:Material, // how a lit mesh takes a highlight and what it gives off; an unlit one ignores it
 	emissive_texture:Texture, // times material.emissive; zero for none, which glows in the colour alone
+	normal_texture:Texture, // leans a per-pixel lit mesh's normal; zero for none (PC)
+	normal_scale:f32, // how far normal_texture leans it
 	shader:Shader, // set_shader's, as it was when this was queued; the zero value is the built-in
 	joint_offset:int, // a skinned mesh's palette: where its joints start in mbi.skin_state.rows (skin.odin), in joints
 	joint_count:int, // 0 for a skinned mesh drawn in its bind pose (the identity), and for everything that is not skinned
@@ -102,12 +104,14 @@ Render_Item :: struct {
 	instance_offset:int, // render_mesh_instanced's copies on PC: where they start in mbi.instances (instancing_windows.odin)
 	instance_count:int, // 0 for an item that is one copy, which is every item on the handhelds
 	shader_textures:int, // set_shader_texture's textures as they were when this was queued (PC): 1 + where they are in mbi.shader_texture_sets, 0 for none
+	shader_values:int, // set_shader_value's uniforms as they were when this was queued (PC): 1 + their snapshot in mbi.shader_values, 0 for none
 }
 
 /*What the last frame drew, from get_render_statistics: for finding out what a scene costs, not for game logic*/
 Render_Statistics :: struct {
 	draw_calls:int, // draws handed to the GPU for the game's own things; a shadow map's and ambient occlusion's are left out
 	items:int, // sprites, shapes, glyphs, tiles, mesh parts and instanced copies queued: what draw_calls would be without batching
+	depth_draw_calls:int, // draws the shadow atlas's tiles and ambient occlusion's depth took (PC; 0 on the handhelds, which draw neither)
 }
 
 /*The numbers being counted for this frame and the last frame's, which get_render_statistics answers. Lives in `mbi.render_statistics`*/
@@ -179,8 +183,10 @@ render_mesh :: proc(
 	uv_rectangle:[4]f32 = {0, 0, 1, 1}, // the part of the texture the mesh's 0..1 uvs cover: left, top, right, bottom
 	material:Material = mbi.model_settings.default_material, // a lit mesh's highlight and glow: pass a model part's to draw it as render_model does
 	emissive_texture:Texture = {}, // where on the mesh `material.emissive` glows, read through the same uvs; zero glows everywhere
+	normal_texture:Texture = {}, // a lit mesh's normal map, made `linear`, read through the same uvs (glTF's convention: green is up the picture); PC only for now, per pixel only
+	normal_scale:f32 = 1, // how far normal_texture leans the normal: 0 not at all, 1 as the texture says
 ) {
-	queue_render(mesh, model, tint, blend, cull, texture, uv_rectangle, 0, material, emissive_texture = emissive_texture)
+	queue_render(mesh, model, tint, blend, cull, texture, uv_rectangle, 0, material, emissive_texture = emissive_texture, normal_texture = normal_texture, normal_scale = normal_scale)
 }
 
 /*
@@ -189,18 +195,19 @@ render_mesh :: proc(
 	rather than not at all. Sprites and shapes aren't lit and leave it
 */
 @(private)
-queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}, emissive_texture:Texture = {}) -> ^Render_Item {
+queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}, emissive_texture:Texture = {}, normal_texture:Texture = {}, normal_scale:f32 = 1) -> ^Render_Item {
 	ensure(mbi.camera_active == true, "Drawing must happen between camera_start and camera_end")
 	blend := blend
 	if forced, is_forced := mbi.draw_state.blend.?; is_forced do blend = forced
 	when ODIN_OS != .Windows {
 		ensure(blend <= .ALPHA, "Blend modes past ALPHA are PC only for now")
+		if normal_texture.texture != nil do warn_target_gap(.NORMAL_MAP, "Normal maps are PC only for now: the mesh is lit by its own normals")
 	}
 
 	// Decoded apart and then multiplied, since decoding a product of two sRGB colours is not the product of their decodes
 	combined_tint := calculate_queued_tint(tint, blend) * calculate_queued_tint(part_color, .NONE)
 
-	item := Render_Item{mesh = mesh, model = model, tint = combined_tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, emissive_texture = emissive_texture, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
+	item := Render_Item{mesh = mesh, model = model, tint = combined_tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, emissive_texture = emissive_texture, normal_texture = normal_texture, normal_scale = normal_scale, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
 	item.blend = blend
 	item.sequence = mbi.queued_items
 	mbi.queued_items += 1
@@ -212,6 +219,7 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 	item.stencil = mbi.draw_state.stencil
 	when ODIN_OS == .Windows {
 		item.shader_textures = record_shader_textures(shader)
+		item.shader_values = record_shader_values(shader)
 	}
 
 	// A screen pass paints see-through and solid items in one order, so both need a depth; a world pass only sorts the see-through

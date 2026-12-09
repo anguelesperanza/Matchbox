@@ -988,7 +988,7 @@ when !VITA {
 
 	/*
 		The last frame's cost as the hardware measured it, in milliseconds: {the CPU's time to build the commands, the
-		GPU's time to draw them}, from citro3d's own counters. PC and Vita answer {0, 0}. It tells a frame bound by
+		GPU's time to draw them}, from citro3d's own counters. The Vita answers {0, 0}; PC times its frames with GPU timestamps (gpu_timer_windows.odin). It tells a frame bound by
 		pixels (the GPU time falls when set_internal_resolution lowers them) from one bound by something else
 	*/
 	get_gpu_times :: proc() -> [2]f32 {

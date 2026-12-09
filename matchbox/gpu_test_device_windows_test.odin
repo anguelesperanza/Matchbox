@@ -42,4 +42,7 @@ stop_test_gpu :: proc() {
 	mbi.instances = {} // a test drawing on several devices in a row (gpu_api_comparison_windows_test.odin) starts the next with none
 	delete(mbi.shader_texture_sets)
 	mbi.shader_texture_sets = {}
+	delete(mbi.shader_values.bytes)
+	delete(mbi.shader_values.snapshots)
+	mbi.shader_values = {}
 }

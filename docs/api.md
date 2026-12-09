@@ -219,10 +219,13 @@ create_character_controls :: proc(facing:f32 = 0, scheme:Control_Scheme = .TANK,
 steer_character :: proc(controls:^Character_Controls, input:[2]f32, camera:Camera, delta_time:f32)
 walk_character :: proc(controls:^Character_Controls, position:^[3]f32, speed:f32, camera:Camera, delta_time:f32)
 
-render_mesh :: proc(mesh:Mesh, model:matrix[4, 4]f32 = linalg.MATRIX4F32_IDENTITY, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1}, material:Material = mbi.model_settings.default_material, emissive_texture:Texture = {})
+// normal_texture: a normal map (made with `linear`; glTF's convention, green up the picture), read through the mesh's uvs, leaning the
+// normal by normal_scale; the tangents are worked out per pixel, so the mesh needs none. PC only, per-pixel lighting only: per-vertex
+// ignores it and the handhelds warn once. A loaded glTF's normalTexture becomes Model_Part.normal_texture and .normal_scale
+render_mesh :: proc(mesh:Mesh, model:matrix[4, 4]f32 = linalg.MATRIX4F32_IDENTITY, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1}, material:Material = mbi.model_settings.default_material, emissive_texture:Texture = {}, normal_texture:Texture = {}, normal_scale:f32 = 1)
 // A copy of `mesh` at each model matrix in one draw on PC, lit and shadowed as render_mesh; `tints` one a copy (times `tint`) or nil.
 // No skinned mesh; a set_shader game shader is not applied to the copies; nothing is culled. The handhelds draw a copy at a time
-render_mesh_instanced :: proc(mesh:Mesh, models:[]matrix[4, 4]f32, tints:[][4]f32 = nil, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1}, material:Material = mbi.model_settings.default_material, emissive_texture:Texture = {})
+render_mesh_instanced :: proc(mesh:Mesh, models:[]matrix[4, 4]f32, tints:[][4]f32 = nil, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1}, material:Material = mbi.model_settings.default_material, emissive_texture:Texture = {}, normal_texture:Texture = {}, normal_scale:f32 = 1)
 
 // Draw state, recorded on everything queued while it holds, as set_shader is (render.odin). Blend_Mode is NONE, ALPHA, ADDITIVE,
 // MULTIPLY, PREMULTIPLIED; set_blend_mode is how sprites, billboards, shapes and text choose one. Stencil_Settings{compare:Stencil_Compare,
@@ -255,6 +258,7 @@ create_lit_mesh :: proc{create_lit_mesh_u16, create_lit_mesh_u32}
 create_skinned_mesh :: proc{create_skinned_mesh_u16, create_skinned_mesh_u32}
 update_mesh :: proc(mesh:^Mesh, vertices:[]$V, indices:[]$I)   // V the mesh's vertex type, I u16 or u32; PC only
 destroy_mesh :: proc(mesh:Mesh)
+// Each draw reads the values as they were when it was queued (PC), so two draws in one camera can differ
 set_shader_value :: proc(name:string, value:any, shader := Shader{})
 // A texture a game shader declares with @(texture = N), past its first (the draw's own), by name: another render target for a
 // post effect, a depth texture, a noise map. Draws keep the one set when they were queued; sampled with the draw's own filter and
@@ -269,9 +273,12 @@ load_shader :: proc(name:string) -> Shader
 load_shader_checked :: proc(name:string) -> (Shader, bool)
 destroy_shader :: proc(shader:Shader)
 set_shader :: proc(shader:Shader)
+// {CPU ms render_start to render_end, GPU ms of the newest finished frame}: the 3DS from citro3d, PC from GPU timestamps a frame or
+// two behind (never waits; GPU 0 on a device with no timestamps), the Vita {0, 0}
 get_gpu_times :: proc() -> [2]f32
-// The last frame's Render_Statistics{draw_calls:int, items:int}: draws handed to the GPU (shadow maps and ambient occlusion left
-// out) and the sprites, shapes, glyphs, tiles, mesh parts and instanced copies queued. On PC camera_end merges each run of alike
+// The last frame's Render_Statistics{draw_calls:int, items:int, depth_draw_calls:int}: draws handed to the GPU (shadow maps and ambient
+// occlusion left out, and counted in depth_draw_calls instead, PC) and the sprites, shapes, glyphs, tiles, mesh parts and instanced
+// copies queued. The shadow tiles and the occlusion depth draw each run of one mesh as one instanced draw. On PC camera_end merges each run of alike
 // neighbours (same mesh, texture, shader, blend, depth, stencil, cull, clip, cutoff and material) into one instanced draw, without
 // changing what is painted over what; the handhelds batch sprite quads
 get_render_statistics :: proc() -> Render_Statistics
@@ -351,8 +358,10 @@ calculate_text_wrapped_size :: proc(font:Font, text:string, max_width:f32, spaci
 calculate_texture_frame_rectangle :: proc(texture:Texture, frame:int) -> [4]f32
 calculate_texture_uv_rectangle :: proc(texture:Texture, pixel_rectangle:[4]f32) -> [4]f32
 
-load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture)
-create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture)
+// `linear`: the pixels are numbers, not colours (a normal map): sampled as stored, mipmaps averaged without the sRGB decode, and
+// Texture.linear set. PC; the handhelds sample every texture as stored and ignore it
+load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false, linear := false) -> (texture:Texture)
+create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR, mipmaps := false, linear := false) -> (texture:Texture)
 update_texture :: proc(texture:Texture, pixels:rawptr, region:[4]i32 = {})   // region {x, y, width, height}, zero = whole; PC only
 destroy_texture :: proc(texture:Texture)
 
@@ -443,7 +452,7 @@ render_tilemap :: proc(tilemap:Tilemap, mode:Sprite_Mode = .CUTOUT)
 
 // Fonts and loading that reports failure instead of stopping (PC)
 create_font_metrics :: proc(bytes:[]byte, pixel_size:f32, pixels_per_unit:f32 = 0) -> Font
-load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture, ok:bool)
+load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false, linear := false) -> (texture:Texture, ok:bool)
 load_skybox_panorama_checked :: proc(filename:string) -> (skybox:Skybox, ok:bool)
 load_skybox_cubemap_checked :: proc(filename:string) -> (skybox:Skybox, ok:bool)
 get_asset_names :: proc(asset_type:Asset_Type, extensions:[]string = {}, allocator := context.temp_allocator) -> []string

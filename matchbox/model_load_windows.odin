@@ -23,8 +23,10 @@ package matchbox
 	  `byteStride`, and Blockbench writes one even on tightly packed data. Reading by stride
 	  also handles interleaved vertices.
 	- Read: positions, normals, the first texture coordinates and vertex colours, indices, and a
-	  material's base colour factor and texture, alpha mode and cutoff, double-sidedness, and its
-	  emissive factor (times KHR_materials_emissive_strength) and texture.
+	  material's base colour factor and texture, alpha mode and cutoff, double-sidedness, its
+	  emissive factor (times KHR_materials_emissive_strength) and texture, and its normal texture and
+	  scale. A primitive's TANGENT is not read: the lit shaders build the tangents per pixel (mbsc's
+	  light_normal_map), so the mesh needs none.
 	  Skipped rather than failed on: cameras, morph targets, line and point primitives, and the other
 	  material channels. A skinned primitive keeps its vertices in the mesh's own space (see
 	  model_skin_load.odin) and is cut into parts of at most the target's joint limit
@@ -95,6 +97,14 @@ load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -
 		return {}, false
 	}
 
+	// A normal map holds directions, not colours, so its texture is made linear; an image that is also some part's colour or
+	// glow stays sRGB, which leaves its normals a little off rather than its colours wrong
+	linear := make([]bool, len(data.images), context.temp_allocator)
+	for part in data.parts do if normal, has_normal := part.normal_image.?; has_normal && normal >= 0 do linear[normal] = true
+	for part in data.parts {
+		if part.image >= 0 do linear[part.image] = false
+		if emissive, has_emissive := part.emissive_image.?; has_emissive && emissive >= 0 do linear[emissive] = false
+	}
 	textures := make([]Texture, len(data.images))
 	for encoded, index in data.images {
 		decoded, err := image.load_from_bytes(encoded, options = {.alpha_add_if_missing})
@@ -104,7 +114,7 @@ load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -
 			narrow := make([]u8, len(pixels))
 			defer delete(narrow)
 			for value, byte_index in pixels do narrow[byte_index] = u8(value >> 8)
-			textures[index] = create_texture_from_pixels(raw_data(narrow), i32(decoded.width), i32(decoded.height), filter, mipmaps = true)
+			textures[index] = create_texture_from_pixels(raw_data(narrow), i32(decoded.width), i32(decoded.height), filter, mipmaps = true, linear = linear[index])
 			image.destroy(decoded)
 			continue
 		}
@@ -115,7 +125,7 @@ load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -
 			continue
 		}
 		// A model's texture is seen at every distance, so it has its smaller sizes
-		textures[index] = create_texture_from_pixels(raw_data(decoded.pixels), i32(decoded.width), i32(decoded.height), filter, mipmaps = true)
+		textures[index] = create_texture_from_pixels(raw_data(decoded.pixels), i32(decoded.width), i32(decoded.height), filter, mipmaps = true, linear = linear[index])
 		image.destroy(decoded)
 	}
 	return create_model_from_data(data, textures), true
@@ -308,6 +318,11 @@ read_gltf_material :: proc(file:^gltf.Data, material:Maybe(gltf.Integer), part:^
 
 	if source.double_sided do part.cull = .NONE
 	read_gltf_emissive(file, source, part, data, images)
+	if normal, has_normal := source.normal_texture.?; has_normal {
+		part.normal_image = find_gltf_image(file, normal.index, data, images)
+		part.normal_wrap = get_gltf_wrap(file, normal.index)
+		part.normal_scale = f32(normal.scale)
+	}
 	switch source.alpha_mode {
 	case .Opaque:
 	case .Mask, .Alpha_Cutoff: // the vendored package's two names for glTF's MASK

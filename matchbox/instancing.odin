@@ -26,10 +26,12 @@ render_mesh_instanced :: proc(
 	uv_rectangle:[4]f32 = {0, 0, 1, 1},
 	material:Material = mbi.model_settings.default_material,
 	emissive_texture:Texture = {},
+	normal_texture:Texture = {},
+	normal_scale:f32 = 1,
 ) {
 	ensure(!mesh.skinned, "render_mesh_instanced draws no skinned mesh: draw each with render_model and an animator")
 	ensure(tints == nil || len(tints) == len(models), "render_mesh_instanced needs one tint a model, or none")
-	queue_render_instances(mesh, models, tints, tint, blend, cull, texture, uv_rectangle, 0, material, {1, 1, 1, 1}, emissive_texture)
+	queue_render_instances(mesh, models, tints, tint, blend, cull, texture, uv_rectangle, 0, material, {1, 1, 1, 1}, emissive_texture, normal_texture, normal_scale)
 }
 
 /*
@@ -49,10 +51,10 @@ render_model_instanced :: proc(model:Model, transforms:[]Transform, tints:[][4]f
 		if part.mesh.skinned {
 			for model_matrix, index in models {
 				copy_tint := tint * tints[index] if tints != nil else tint
-				queue_render(part.mesh, model_matrix, copy_tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture)
+				queue_render(part.mesh, model_matrix, copy_tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale)
 			}
 			continue
 		}
-		queue_render_instances(part.mesh, models, tints, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part.color, part.emissive_texture)
+		queue_render_instances(part.mesh, models, tints, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part.color, part.emissive_texture, part.normal_texture, part.normal_scale)
 	}
 }

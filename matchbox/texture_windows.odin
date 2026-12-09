@@ -16,9 +16,13 @@ import "core:image"
 import _ "core:image/png" // registers the PNG decoder
 
 
-load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture) {
+/*
+	The image `filename` names in the assets folder. `linear` is for a picture that holds numbers rather than colours, such as a
+	normal map: sampled as stored, where a colour is decoded from sRGB to light (PC; the handhelds sample every texture as stored)
+*/
+load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false, linear := false) -> (texture:Texture) {
 	ok:bool
-	texture, ok = load_texture_checked(filename, filter, mipmaps)
+	texture, ok = load_texture_checked(filename, filter, mipmaps, linear)
 	ensure(ok, "Failed to load texture") // Might change to a checkered pattern if no image is loaded
 	return
 }
@@ -28,7 +32,7 @@ load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := f
 	columns and rows is `ok` = false (with the reason printed) and not a stop. For a tool that opens whatever it is pointed at.
 	Nothing is allocated when `ok` is false
 */
-load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture, ok:bool) {
+load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false, linear := false) -> (texture:Texture, ok:bool) {
 	path, found := find_asset(filename, .IMAGE)
 	if found == false {
 		print("No such image file:", filename)
@@ -54,7 +58,7 @@ load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipm
 		return {}, false
 	}
 
-	texture = create_texture_from_pixels(raw_data(loaded_image.pixels), i32(loaded_image.width), i32(loaded_image.height), filter, mipmaps)
+	texture = create_texture_from_pixels(raw_data(loaded_image.pixels), i32(loaded_image.width), i32(loaded_image.height), filter, mipmaps, linear)
 
 	texture.pixels_per_unit = meta.pixels_per_unit
 	texture.source_pixels_per_unit = meta.source_pixels_per_unit
@@ -72,10 +76,11 @@ load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipm
 
 	For pictures made at run time, like a font atlas. There is no file, so no .meta:
 	one frame, one pixel per unit. The caller owns `pixels` and can free them afterwards.
-	`mipmaps` makes its smaller sizes too (texture_mipmap.odin), for a texture seen small or from far off.
+	`mipmaps` makes its smaller sizes too (texture_mipmap.odin), for a texture seen small or from far off. `linear` keeps the
+	pixels as numbers rather than sRGB colours, for a normal map (load_texture says more).
 */
-create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture) {
-	texture = create_gpu_texture(pixels, width, height, filter, mipmaps)
+create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR, mipmaps := false, linear := false) -> (texture:Texture) {
+	texture = create_gpu_texture(pixels, width, height, filter, mipmaps, linear)
 	set_default_texture_meta(&texture)
 	return
 }
@@ -97,7 +102,7 @@ update_texture :: proc(texture:Texture, pixels:rawptr, region:[4]i32 = {}) {
 	levels: [][]u8
 	if texture.mip_count > 1 {
 		ensure(whole, "update_texture can only update a texture with mipmaps whole: its smaller sizes are made from all of it")
-		levels = create_mipmap_levels(([^]u8)(pixels)[:int(texture.width) * int(texture.height) * 4], texture.width, texture.height, context.temp_allocator)
+		levels = create_mipmap_levels(([^]u8)(pixels)[:int(texture.width) * int(texture.height) * 4], texture.width, texture.height, context.temp_allocator, texture.linear)
 	}
 	update_gpu_texture(texture, pixels, area, levels)
 }

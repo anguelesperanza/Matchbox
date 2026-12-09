@@ -56,6 +56,9 @@ Model_Data_Part :: struct {
 	wrap:Wrap_Mode, // the glTF sampler's; a .mbm does not keep it, so its parts clamp (the handhelds clamp anyway)
 	emissive_image:Maybe(int), // index into the model's images of a glTF emissiveTexture; a .mbm keeps none, nor material.emissive (the handhelds do not glow yet)
 	emissive_wrap:Wrap_Mode,
+	normal_image:Maybe(int), // index into the model's images of a glTF normalTexture; a .mbm keeps none (the handhelds have no normal maps yet), so its format is unchanged
+	normal_wrap:Wrap_Mode,
+	normal_scale:f32, // the normalTexture's scale: how far it leans the normal
 	blend:Blend_Mode,
 	alpha_cutoff:f32,
 	cull:Cull_Mode,

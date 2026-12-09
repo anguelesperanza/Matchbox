@@ -71,6 +71,7 @@ is_same_batch_draw :: proc(first, item:Render_Item, pipeline:^Render_Pipeline, d
 	if item.mesh != first.mesh || item.instance_count > 0 || item.joint_count > 0 do return false
 	if item.texture.gpu_view != first.texture.gpu_view || item.texture.filter != first.texture.filter || item.texture.wrap != first.texture.wrap do return false
 	if item.emissive_texture.gpu_view != first.emissive_texture.gpu_view do return false
+	if item.normal_texture.gpu_view != first.normal_texture.gpu_view || (item.normal_texture.gpu_view != nil && item.normal_scale != first.normal_scale) do return false
 	// Only game shaders have textures of their own, and get_batch_pipeline already keeps those apart; this holds if that changes
 	if item.shader_textures != first.shader_textures do return false
 	if item.alpha_cutoff != first.alpha_cutoff || item.blend != first.blend || item.cull != first.cull || item.stencil != first.stencil do return false
@@ -91,4 +92,81 @@ render_batched_items :: proc(run:[]Render_Item) {
 	copies := ([^]Render_Instance)(allocation.memory)[:len(run)]
 	for item, index in run do copies[index] = calculate_render_instance(item.model, item.tint, item.uv_rectangle)
 	render_gpu_item(run[0], instances = {buffer = allocation.buffer, offset = allocation.offset, count = u32(len(run))})
+}
+
+/*Which depth-only pass render_depth_items draws: the shadow atlas's tiles leave out what casts no shadow, ambient occlusion's depth does not*/
+@(private)
+Depth_Pass :: enum {
+	SHADOW,
+	OCCLUSION,
+}
+
+/*
+	The depth-only passes' draws (a shadow tile, ambient occlusion's depth): every item `pass` draws, with the unlit shader's vertex stage
+	(the skinned one's for a skinned mesh), each run of neighbours with the same mesh and cull as one instanced draw. Only the
+	position matters to a depth pass, so neighbours merge whatever their texture or material, and the opaque sort already puts a
+	mesh's items together: a thousand crates under one texture are one draw a tile rather than a thousand. The copies are
+	upload_depth_instances', one per item at the item's own index, so a run is a slice of them. `skip_group` is the tile's light's
+	skip_shadow_group, whose casters it leaves out
+*/
+@(private)
+render_depth_items :: proc(items:[]Render_Item, pass:Depth_Pass, skip_group:int) {
+	copies := mbi.gpu.draw.depth_instances
+	index := 0
+	for index < len(items) {
+		first := items[index]
+		if !is_depth_item_drawn(first, pass, skip_group) {
+			index += 1
+			continue
+		}
+		end := index + 1
+		if copies.count > 0 && is_depth_item_batched(first) {
+			for end < len(items) && is_depth_item_batched(items[end]) && items[end].mesh.gpu == first.mesh.gpu && items[end].cull == first.cull && is_depth_item_drawn(items[end], pass, skip_group) do end += 1
+		}
+		set_render_state(.OPAQUE, .NONE, first.cull)
+		if end - index > 1 {
+			run := copies
+			run.offset += u64(index * size_of(Render_Instance))
+			run.count = u32(end - index)
+			render_gpu_item(first, &mbi.pipeline, run)
+		} else {
+			render_gpu_item(first, &mbi.skinned_pipeline if first.mesh.skinned else &mbi.pipeline)
+		}
+		mbi.render_statistics.current.depth_draw_calls += 1
+		index = end
+	}
+}
+
+@(private = "file")
+is_depth_item_drawn :: proc(item:Render_Item, pass:Depth_Pass, skip_group:int) -> bool {
+	if item.mesh.lines do return false // a line is not a surface
+	switch pass {
+	case .OCCLUSION:
+		return true
+	case .SHADOW:
+		// A skinned mesh's vertex shader is not the one the atlas draws with, and a screen item is not in the world
+		if !item.casts_shadow || item.mesh.skinned do return false
+		return skip_group == 0 || item.shadow_group != skip_group
+	}
+	return false
+}
+
+/*Whether an item can be one copy in a run: render_mesh_instanced's items bring copies of their own, and a skinned mesh is posed per draw*/
+@(private = "file")
+is_depth_item_batched :: proc(item:Render_Item) -> bool {
+	return mbi.batch_settings.enabled && item.instance_count == 0 && !item.mesh.skinned
+}
+
+/*
+	The opaque items' models as copies, one per item, into the frame's upload memory, for render_depth_items: once a camera, by the first
+	depth pass that wants them, as the shadow atlas and ambient occlusion draw the same items. camera_end forgets them as it begins
+*/
+@(private)
+upload_depth_instances :: proc() {
+	gpu := &mbi.gpu
+	if gpu.draw.depth_instances.count > 0 || len(mbi.opaque_items) < 2 || !mbi.batch_settings.enabled || !gpu.recording.active do return
+	allocation := allocate_gpu_instance_upload(&gpu.frames[gpu.frame_index % MAX_GPU_FRAMES].upload, u64(len(mbi.opaque_items) * size_of(Render_Instance)))
+	copies := ([^]Render_Instance)(allocation.memory)[:len(mbi.opaque_items)]
+	for item, index in mbi.opaque_items do copies[index] = calculate_render_instance(item.model, item.tint, item.uv_rectangle)
+	gpu.draw.depth_instances = {buffer = allocation.buffer, offset = allocation.offset, count = u32(len(mbi.opaque_items))}
 }

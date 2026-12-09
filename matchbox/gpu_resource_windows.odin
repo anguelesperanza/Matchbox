@@ -236,16 +236,17 @@ destroy_gpu_mesh :: proc(mesh: ^Gpu_Mesh) {
 
 /*
 	create_texture_from_pixels: RGBA8 sRGB, so sampling decodes to
-	linear light. One mip, uploaded and waited for
+	linear light, or RGBA8 as stored when `linear` (a normal map). Uploaded and waited for
 */
 @(private)
-create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mode, mipmaps := false) -> (texture: Texture) {
+create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mode, mipmaps := false, linear := false) -> (texture: Texture) {
+	format := nri.Format.RGBA8_UNORM if linear else nri.Format.RGBA8_SRGB
 	gpu := &mbi.gpu
 	mip_count := calculate_mip_count(width, height) if mipmaps else 1
 	description := nri.TextureDesc{
 		type = .TEXTURE_2D,
 		usage = {.SHADER_RESOURCE},
-		format = .RGBA8_SRGB,
+		format = format,
 		width = nri.Dim_t(width),
 		height = nri.Dim_t(height),
 		depth = 1,
@@ -256,7 +257,7 @@ create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mo
 	ensure(gpu.core.CreatePlacedTexture(gpu.device, nil, u64(nri.MemoryLocation.DEVICE), &description, &texture.gpu_texture) == .SUCCESS, "Create texture failed")
 	// Every level is uploaded at once: NRI wants them all in one upload
 	levels: [][]u8
-	if mip_count > 1 do levels = create_mipmap_levels(([^]u8)(pixels)[:int(width) * int(height) * 4], width, height, context.temp_allocator)
+	if mip_count > 1 do levels = create_mipmap_levels(([^]u8)(pixels)[:int(width) * int(height) * 4], width, height, context.temp_allocator, linear)
 	subresources := make([]nri.TextureSubresourceUploadDesc, mip_count, context.temp_allocator)
 	for &subresource, level in subresources {
 		size := calculate_mip_size(width, height, i32(level))
@@ -271,12 +272,13 @@ create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mo
 		planes = {.COLOR},
 	}
 	ensure(gpu.helper.UploadData(gpu.queue, &upload, 1, nil, 0) == .SUCCESS, "Upload texture failed")
-	view := nri.TextureViewDesc{texture = texture.gpu_texture, type = .TEXTURE, format = .RGBA8_SRGB}
+	view := nri.TextureViewDesc{texture = texture.gpu_texture, type = .TEXTURE, format = format}
 	ensure(gpu.core.CreateTextureView(&view, &texture.gpu_view) == .SUCCESS, "Create texture view failed")
 	texture.filter = filter
 	texture.width = width
 	texture.height = height
 	texture.mip_count = mip_count
+	texture.linear = linear
 	return
 }
 

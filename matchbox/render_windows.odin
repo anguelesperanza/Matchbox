@@ -33,7 +33,7 @@ Render_Constants :: struct {
 	alpha_cutoff:f32,
 	shininess:f32, // the part's material, read by the light built-ins (G2 L3); zero until lighting fills it (L6)
 	specular_strength:f32,
-	_pad:[1]f32,
+	normal_scale:f32, // how far the normal texture leans the normal, read by light_normal_map; 0 for a draw with none, as white is bound then
 	emissive:[4]f32, // the material's, linear; read by light_emissive (mbsc's lighting.odin), PC only
 }
 
@@ -245,11 +245,6 @@ set_lights_constants :: proc() {
 	mbi.gpu.draw.constants[.LIGHTS] = write_gpu_constants(&block, size_of(Lights_Block))
 }
 
-/*Only the 3DS measures the GPU's time (render_3ds_freestanding_arm32.odin); the PC answers {0, 0}*/
-get_gpu_times :: proc() -> [2]f32 {
-	return {}
-}
-
 /*Starts a frame. Call once per frame before drawing anything*/
 render_start :: proc() {
 	begin_gpu_frame()
@@ -335,6 +330,7 @@ camera_end :: proc() {
 		clear(&mbi.transparent_items)
 		clear(&mbi.instances)
 		clear(&mbi.shader_texture_sets)
+		clear_shader_values()
 		mbi.queued_items = 0
 		clear(&mbi.skin_state.rows)
 		mbi.camera_active = false
@@ -350,6 +346,7 @@ camera_end :: proc() {
 
 	sort_render_queue()
 	upload_queued_instances() // before the shadow map, which draws them too
+	mbi.gpu.draw.depth_instances = {} // the last camera's; the first depth pass that wants this one's writes them
 	set_lights_constants()
 	render_shadow_map()
 	render_ambient_occlusion()
@@ -371,6 +368,7 @@ camera_end :: proc() {
 	clear(&mbi.transparent_items)
 	clear(&mbi.instances)
 	clear(&mbi.shader_texture_sets)
+	clear_shader_values()
 	mbi.queued_items = 0
 	clear(&mbi.skin_state.rows)
 	mbi.camera_active = false

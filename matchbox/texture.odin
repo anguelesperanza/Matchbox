@@ -24,6 +24,7 @@ Texture :: struct {
 	filter:Filter_Mode,
 	wrap:Wrap_Mode, // set it on the texture: `paper.wrap = .REPEAT`. The 3DS and Vita clamp whatever it says, for now
 	mip_count:i32, // how many sizes it has on the GPU: 1 without mipmaps, 0 on the 3DS and Vita, which make none yet
+	linear:bool, // made with `linear`: numbers such as a normal map's, sampled as stored rather than decoded from sRGB (PC)
 	width:i32,
 	height:i32,
 

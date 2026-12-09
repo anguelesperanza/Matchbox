@@ -103,6 +103,8 @@ Model_Part :: struct {
 	alpha_cutoff:f32, // a glTF MASK material's cutoff; 0 keeps every pixel
 	cull:Cull_Mode, // .NONE for a double-sided glTF material
 	emissive_texture:Texture, // where material.emissive glows (a glTF emissiveTexture); zero for the whole part. One of the model's textures
+	normal_texture:Texture, // leans the normal per pixel when lit per pixel (a glTF normalTexture, made linear); zero for none. PC only for now
+	normal_scale:f32, // how far normal_texture leans it: glTF's scale, 1 as loaded
 
 	// A skinned part only (mesh.skinned): the zero values mean nothing, so read these only when it is
 	skin:int, // which of the skeleton's skins deforms it
@@ -168,7 +170,7 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 	for part in model.parts {
 		blend := part.blend
 		if blend == .NONE && part.color.a * tint.a < 1 do blend = .ALPHA // a part set to another mode keeps it
-		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture)
+		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale)
 	}
 }
 
@@ -189,7 +191,7 @@ render_model_animated :: proc(model:Model, animator:Animator, transform:Transfor
 		if part.mesh.skinned && index < len(animator.pose.palettes) {
 			joint_offset, joint_count = push_skin_palette(animator.pose.palettes[index])
 		}
-		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture)
+		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale)
 	}
 }
 
@@ -293,6 +295,11 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 		if emissive, has_emissive := part.emissive_image.?; has_emissive && emissive >= 0 && emissive < len(textures) {
 			model.parts[index].emissive_texture = textures[emissive]
 			model.parts[index].emissive_texture.wrap = part.emissive_wrap
+		}
+		if normal, has_normal := part.normal_image.?; has_normal && normal >= 0 && normal < len(textures) {
+			model.parts[index].normal_texture = textures[normal]
+			model.parts[index].normal_texture.wrap = part.normal_wrap
+			model.parts[index].normal_scale = part.normal_scale
 		}
 	}
 	model.bounds_min = data.bounds_min

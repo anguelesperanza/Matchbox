@@ -208,6 +208,7 @@ check_engine_blocks :: proc(reflection:^Shader_Reflection) -> string {
 			case "alpha_cutoff": expected = int(offset_of(Render_Constants, alpha_cutoff))
 			case "shininess": expected = int(offset_of(Render_Constants, shininess))
 			case "specular_strength": expected = int(offset_of(Render_Constants, specular_strength))
+			case "normal_scale": expected = int(offset_of(Render_Constants, normal_scale))
 			case "emissive": expected = int(offset_of(Render_Constants, emissive))
 			}
 		case .LIGHTS:

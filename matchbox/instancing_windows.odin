@@ -53,9 +53,9 @@ get_instanced_pipeline :: proc(pipeline:^Render_Pipeline) -> ^Render_Pipeline {
 	see-through item is sorted by; the copies keep the order they were given in
 */
 @(private)
-queue_render_instances :: proc(mesh:Mesh, models:[]matrix[4, 4]f32, tints:[][4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material, part_color:[4]f32, emissive_texture:Texture) {
+queue_render_instances :: proc(mesh:Mesh, models:[]matrix[4, 4]f32, tints:[][4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material, part_color:[4]f32, emissive_texture:Texture, normal_texture:Texture, normal_scale:f32) {
 	if len(models) == 0 do return
-	item := queue_render(mesh, models[0], tint, blend, cull, texture, uv_rectangle, alpha_cutoff, material, part_color = part_color, emissive_texture = emissive_texture)
+	item := queue_render(mesh, models[0], tint, blend, cull, texture, uv_rectangle, alpha_cutoff, material, part_color = part_color, emissive_texture = emissive_texture, normal_texture = normal_texture, normal_scale = normal_scale)
 	item.instance_offset = len(mbi.instances)
 	item.instance_count = len(models)
 	mbi.render_statistics.current.items += len(models) - 1

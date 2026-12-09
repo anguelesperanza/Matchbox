@@ -13,7 +13,8 @@ import nri "nri"
 	The lit shaders read it per pixel at t7 (mbsc's mbs_light_shadow) texel by texel, comparing each with where the surface itself is at
 	that texel, which a comparison sampler cannot: it compares four texels with one value. mbi.gpu.shadow_sampler, one, is still bound
 	at s7 in every sampler set, as the sets' layout has it, but nothing reads it now. A depth-only pass at the top of camera_end draws
-	it, with the unlit mesh pipeline's vertex shader and no pixel shader, so the map needed no shader of its own.
+	it, with the unlit mesh pipeline's vertex shader and no pixel shader, so the map needed no shader of its own; runs of one mesh go
+	through the instanced form's (render_depth_items, batch_windows.odin).
 */
 Shadow_Map :: struct {
 	gpu_texture:^nri.Texture, // D32, written as depth and sampled as a float
@@ -95,6 +96,7 @@ render_gpu_shadow_map :: proc(plan:Shadow_Plan) {
 	begin_gpu_pass(map_pass, [4]f32{})
 
 	command_buffer := gpu.recording.command_buffer
+	upload_depth_instances()
 	draws := mbi.draw_count
 	for tile in 0 ..< plan.tile_count {
 		place := calculate_shadow_tile_rectangle(plan, tile, settings.resolution)
@@ -103,13 +105,8 @@ render_gpu_shadow_map :: proc(plan:Shadow_Plan) {
 		scissor := nri.Rect{x = i16(place[0]), y = i16(place[1]), width = nri.Dim_t(place[2]), height = nri.Dim_t(place[3])}
 		gpu.core.CmdSetScissors(command_buffer, &scissor, 1)
 		set_frame_constants(plan.tile_matrix[tile], linalg.MATRIX4F32_IDENTITY)
-		for item in mbi.opaque_items {
-			// A skinned mesh has its own vertex shader, a see-through one does not hide the light, and a screen item is not in the world
-			if item.casts_shadow == false || item.mesh.skinned || item.mesh.lines do continue
-			if plan.tile_skip_group[tile] != 0 && item.shadow_group == plan.tile_skip_group[tile] do continue
-			set_render_state(.OPAQUE, .NONE, item.cull)
-			render_gpu_item(item, &mbi.pipeline)
-		}
+		// See-through items are not in the opaque list, and do not hide the light
+		render_depth_items(mbi.opaque_items[:], .SHADOW, plan.tile_skip_group[tile])
 	}
 	mbi.draw_count = draws // the casters are not the game's draws
 

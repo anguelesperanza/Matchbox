@@ -35,6 +35,7 @@ cbuffer render_block : register(b1) {
     float render_alpha_cutoff;
     float render_shininess;
     float render_specular_strength;
+    float render_normal_scale;
     float4 render_emissive;
 };
 
@@ -379,6 +380,26 @@ float4 mbs_light_emissive(float2 uv) {
     return float4(render_emissive.rgb * mbs_emissive_map.Sample(mbs_emissive_sampler, uv).rgb, 0.0);
 }
 
+Texture2D mbs_normal_map : register(t4 MBS_TEXTURE_SPACE);
+SamplerState mbs_normal_sampler : register(s4 MBS_SAMPLER_SPACE);
+float4 mbs_light_normal_map(float4 q, float3 view, float2 uv) {
+    float3 n = mbs_light_normal(q);
+    float3 dp1 = ddx(-view);
+    float3 dp2 = ddy(-view);
+    float2 duv1 = ddx(uv);
+    float2 duv2 = ddy(uv);
+    float3 across1 = cross(dp2, n);
+    float3 across2 = cross(n, dp1);
+    float3 along_u = across1 * duv1.x + across2 * duv2.x;
+    float3 along_v = across1 * duv1.y + across2 * duv2.y;
+    float turn = dot(n, cross(dp1, dp2)) < 0.0 ? -1.0 : 1.0;
+    float scale = turn * rsqrt(max(max(dot(along_u, along_u), dot(along_v, along_v)), 1e-30));
+    float3 texel = mbs_normal_map.Sample(mbs_normal_sampler, uv).xyz * 2.0 - 1.0;
+    texel.xy *= render_normal_scale;
+    float3 leaned = normalize((along_u * texel.x - along_v * texel.y) * scale + n * texel.z);
+    return normalize(float4(-leaned.y, leaned.x, 0.0, max(1.0 + leaned.z, 0.00001)));
+}
+
 float4 mbs_normal_quaternion(float3 n) {
     return normalize(float4(-n.y, n.x, 0.0, max(1.0 + n.z, 0.00001)));
 }
@@ -400,7 +421,8 @@ float4 fragment_main(Varying v) : SV_TARGET {
     float4 surface = tex.Sample(mbs_sampler, v.uv) * v.color;
     float4 color = (mbs_light_diffuse(v.quat, v.view) * surface) + mbs_light_specular(v.quat, v.view);
     {
-        color = color + mbs_light_emissive(v.uv);
+        float4 quat = mbs_light_normal_map(v.quat, v.view, v.uv);
+        color = ((mbs_light_diffuse(quat, v.view) * surface) + mbs_light_specular(quat, v.view)) + mbs_light_emissive(v.uv);
     }
     {
         color = mbs_light_finish(color, v.view);

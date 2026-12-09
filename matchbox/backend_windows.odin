@@ -90,13 +90,15 @@ Backend_State :: struct {
 	vertex_lit_instanced_pipeline:Render_Pipeline,
 	instances:[dynamic]Render_Instance, // the copies render_mesh_instanced queued this pass, which its items point into
 	shader_texture_sets:[dynamic][MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor, // set_shader_texture's textures as this pass's items were queued (shader_windows.odin)
+	shader_values:Shader_Value_Snapshots, // set_shader_value's uniforms as this pass's items were queued (shader_windows.odin)
 	batch_settings:Batch_Settings,
 
 	// The game's own uniforms for mesh.mbs, set by name with set_shader_value: kept on the CPU so one value can change,
 	// and written to the frame's upload memory when a draw needs them (gpu_draw_windows.odin)
 	game_shadow:[]byte,
 	game_dirty:bool,
-	gpu_game_constants:Gpu_Constant_Binding, // where game_shadow was last written
+	gpu_game_constants:Gpu_Constant_Binding, // where game_shadow was last written, for a draw with no snapshot of its own
+	game_snapshot:int, // 1 + game_shadow's last snapshot in mbi.shader_values, which a draw queued with the same values reuses
 
 	// The sky (skybox_windows.odin): its shader, and the one render_skybox recorded for the camera being drawn
 	skybox:Skybox_State,

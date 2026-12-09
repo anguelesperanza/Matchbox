@@ -117,6 +117,44 @@ a_shader_the_game_loads_draws_and_takes_its_uniforms :: proc(t: ^testing.T) {
 }
 
 @(test)
+each_draw_reads_the_uniforms_it_was_queued_with :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+	shader, loaded := load_shader_checked("solid")
+	if !testing.expect(t, loaded, "testdata/shaders/solid.pc.hlsl should load") do return
+	defer destroy_shader(shader)
+
+	// Three quads in one camera: the left half green, the right half red, then the same red again on the right, which reuses
+	// the red snapshot rather than keeping a third
+	target := create_render_target({width = SIZE, height = SIZE})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_screen_camera(SIZE))
+	set_shader(shader)
+	half := [3]f32{SIZE / 2, SIZE, 1}
+	set_shader_value("paint", [4]f32{0, 1, 0, 1}, shader)
+	queue_render(mbi.sprite_mesh, calculate_model_matrix({-SIZE / 4, 0, 0}, linalg.QUATERNIONF32_IDENTITY, half), {1, 1, 1, 1}, .NONE, .NONE, {}, {0, 0, 1, 1}, 0)
+	set_shader_value("paint", [4]f32{1, 0, 0, 1}, shader)
+	queue_render(mbi.sprite_mesh, calculate_model_matrix({SIZE / 4, 0, 0}, linalg.QUATERNIONF32_IDENTITY, half), {1, 1, 1, 1}, .NONE, .NONE, {}, {0, 0, 1, 1}, 0)
+	set_shader_value("paint", [4]f32{1, 0, 0, 1}, shader)
+	queue_render(mbi.sprite_mesh, calculate_model_matrix({SIZE / 4, 0, 0}, linalg.QUATERNIONF32_IDENTITY, half), {1, 1, 1, 1}, .NONE, .NONE, {}, {0, 0, 1, 1}, 0)
+	testing.expect_value(t, len(mbi.shader_values.snapshots), 2)
+	set_shader({})
+	camera_end()
+	render_target_end()
+
+	pixels := read_render_target_pixels(target, context.temp_allocator)
+	pixel :: proc(pixels: []u8, x: int) -> [4]u8 {
+		at := (SIZE / 2 * SIZE + x) * 4
+		return {pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]}
+	}
+	testing.expect_value(t, pixel(pixels, SIZE / 4), [4]u8{0, 255, 0, 255})
+	testing.expect_value(t, pixel(pixels, SIZE * 3 / 4), [4]u8{255, 0, 0, 255})
+}
+
+@(test)
 a_shader_given_to_one_draw_does_not_change_the_state :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	saved, ok := start_device()

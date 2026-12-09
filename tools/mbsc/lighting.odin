@@ -493,6 +493,38 @@ write_light_emissive :: proc(builder: ^strings.Builder, render_block: string) {
 	fmt.sbprintln(builder, "}")
 }
 
+/*
+	light_normal_map (PC only): the normal leaned by the part's normal texture at t4 (s4 is the draw's own sampler), glTF's
+	convention: red along the way u grows, green along the way v shrinks (up the picture), blue out of the surface, the
+	first two times `normal_scale`. The tangents come from how the eye-space position and the uv change across the pixel
+	(a cotangent frame) rather than from the mesh, so Lit_Vertex, which the handhelds share, has no tangent to carry,
+	and a glTF's own TANGENT is not read. Solving the two derivatives for the surface's gradients of u and v divides by
+	their determinant; only its sign is kept, as both are scaled to the longer anyway, and it is what keeps the frame the
+	right way round whichever way the API's ddy points. The engine binds white there and a scale of 0 for a part with no
+	normal texture, which leans nothing: (1, 1, 1) with x and y times 0 is straight out
+*/
+write_light_normal_map :: proc(builder: ^strings.Builder, render_block: string) {
+	fmt.sbprintln(builder, "\nTexture2D mbs_normal_map : register(t4 MBS_TEXTURE_SPACE);")
+	fmt.sbprintln(builder, "SamplerState mbs_normal_sampler : register(s4 MBS_SAMPLER_SPACE);")
+	fmt.sbprintln(builder, "float4 mbs_light_normal_map(float4 q, float3 view, float2 uv) {")
+	fmt.sbprintln(builder, "    float3 n = mbs_light_normal(q);")
+	fmt.sbprintln(builder, "    float3 dp1 = ddx(-view);")
+	fmt.sbprintln(builder, "    float3 dp2 = ddy(-view);")
+	fmt.sbprintln(builder, "    float2 duv1 = ddx(uv);")
+	fmt.sbprintln(builder, "    float2 duv2 = ddy(uv);")
+	fmt.sbprintln(builder, "    float3 across1 = cross(dp2, n);")
+	fmt.sbprintln(builder, "    float3 across2 = cross(n, dp1);")
+	fmt.sbprintln(builder, "    float3 along_u = across1 * duv1.x + across2 * duv2.x;")
+	fmt.sbprintln(builder, "    float3 along_v = across1 * duv1.y + across2 * duv2.y;")
+	fmt.sbprintln(builder, "    float turn = dot(n, cross(dp1, dp2)) < 0.0 ? -1.0 : 1.0;")
+	fmt.sbprintln(builder, "    float scale = turn * rsqrt(max(max(dot(along_u, along_u), dot(along_v, along_v)), 1e-30));")
+	fmt.sbprintln(builder, "    float3 texel = mbs_normal_map.Sample(mbs_normal_sampler, uv).xyz * 2.0 - 1.0;")
+	fmt.sbprintfln(builder, "    texel.xy *= %s_normal_scale;", render_block)
+	fmt.sbprintln(builder, "    float3 leaned = normalize((along_u * texel.x - along_v * texel.y) * scale + n * texel.z);")
+	fmt.sbprintln(builder, "    return normalize(float4(-leaned.y, leaned.x, 0.0, max(1.0 + leaned.z, 0.00001)));")
+	fmt.sbprintln(builder, "}")
+}
+
 // PC's finish, whose colours are linear light already
 @(private = "file")
 write_light_finish :: proc(builder: ^strings.Builder) {
@@ -687,7 +719,7 @@ expression_calls_light :: proc(expression: ^IR_Expr) -> bool {
 	case IR_Construct:
 		return any_calls_light(e.args)
 	case IR_Builtin_Call:
-		return e.name == "light_diffuse" || e.name == "light_specular" || e.name == "light_finish" || e.name == "light_emissive" || any_calls_light(e.args)
+		return e.name == "light_diffuse" || e.name == "light_specular" || e.name == "light_finish" || e.name == "light_emissive" || e.name == "light_normal_map" || any_calls_light(e.args)
 	case IR_Proc_Call:
 		// the callee is in ir.procs too, so its body is walked there
 		return any_calls_light(e.args)

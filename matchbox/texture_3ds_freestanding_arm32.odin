@@ -30,8 +30,8 @@ when !VITA {
 		hero.png is romfs:/gfx/hero.t3x, and its .meta, if it has one, is romfs:/gfx/hero.meta.
 		Subfolders are kept, as on PC: assets/images/enemies/bat.png is gfx/enemies/bat.t3x
 	*/
-	// `mipmaps` is the PC's: the handhelds make none yet
-	load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture) {
+	// `mipmaps` and `linear` are the PC's: the handhelds make no mipmaps yet, and sample every texture as it is stored
+	load_texture :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false, linear := false) -> (texture:Texture) {
 		ok:bool
 		texture, ok = load_texture_checked(filename, filter)
 		if ok == false do panic("Failed to load image")
@@ -39,7 +39,7 @@ when !VITA {
 	}
 
 	/*The same as load_texture, but a missing file, one that is not a one-image .t3x or one that does not divide into its columns and rows is `ok` = false (with the reason printed) and not a stop*/
-	load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture, ok:bool) {
+	load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipmaps := false, linear := false) -> (texture:Texture, ok:bool) {
 		path_buffer:[256]u8
 		path, path_ok := get_asset(path_buffer[:], filename, .IMAGE)
 		if path_ok == false {
@@ -103,7 +103,7 @@ when !VITA {
 		tiled the way tritex does it, so the result reads exactly like a loaded texture.
 		The caller owns `pixels` and can free them afterwards
 	*/
-	create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR, mipmaps := false) -> (texture:Texture) {
+	create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filter_Mode = .LINEAR, mipmaps := false, linear := false) -> (texture:Texture) {
 		ensure(width > 0 && height > 0, "A texture needs a size")
 		canvas := calculate_texture_canvas_size(width, height)
 		ensure(canvas.x <= 1024 && canvas.y <= 1024, "The 3DS takes textures up to 1024 pixels a side")

@@ -142,6 +142,8 @@ cleanup :: proc() {
 	delete(mbi.skin_state.rows)
 	delete(mbi.instances)
 	delete(mbi.shader_texture_sets)
+	delete(mbi.shader_values.bytes)
+	delete(mbi.shader_values.snapshots)
 
 	if mbi.logger_made {
 		log.destroy_console_logger(mbi.logger, runtime.heap_allocator())

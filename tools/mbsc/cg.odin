@@ -975,6 +975,9 @@ builtin_call :: proc(h: ^Cg, e: ^IR_Expr, node: IR_Builtin_Call) -> string {
 	case "light_emissive":
 		problem(h, "light_emissive is PC only for now: call it under `when TARGET == .PC`")
 		return "float4(0.0, 0.0, 0.0, 0.0)"
+	case "is_faded":
+		problem(h, "is_faded is PC only for now: call it under `when TARGET == .PC`")
+		return "false"
 	case "light_normal_map":
 		problem(h, "light_normal_map is PC only for now: call it under `when TARGET == .PC`")
 		return "float4(0.0, 0.0, 0.0, 1.0)"

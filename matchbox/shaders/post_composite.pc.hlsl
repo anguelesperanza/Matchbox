@@ -34,6 +34,7 @@ cbuffer render_block : register(b1) {
     float render_specular_strength;
     float render_normal_scale;
     float4 render_emissive;
+    float render_fade;
 };
 
 // The game's own uniforms, in the order they are declared.

@@ -35,6 +35,8 @@ Render_Constants :: struct {
 	specular_strength:f32,
 	normal_scale:f32, // how far the normal texture leans the normal, read by light_normal_map; 0 for a draw with none, as white is bound then
 	emissive:[4]f32, // the material's, linear; read by light_emissive (mbsc's lighting.odin), PC only
+	fade:f32, // the item's fade, read by is_faded
+	fade_padding:[3]f32, // HLSL rounds the block up to whole rows
 }
 
 // HLSL constant buffers are a multiple of 16 bytes

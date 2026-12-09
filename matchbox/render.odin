@@ -90,6 +90,7 @@ Render_Item :: struct {
 	emissive_texture:Texture, // times material.emissive; zero for none, which glows in the colour alone
 	normal_texture:Texture, // leans a per-pixel lit mesh's normal; zero for none (PC)
 	normal_scale:f32, // how far normal_texture leans it
+	fade:f32, // how much of it a screen-door stipple leaves out, 0 none and 1 all (render_model's `fade`); PC only. The shadow map keeps it whole, and ambient occlusion leaves a faded item out
 	shader:Shader, // set_shader's, as it was when this was queued; the zero value is the built-in
 	joint_offset:int, // a skinned mesh's palette: where its joints start in mbi.skin_state.rows (skin.odin), in joints
 	joint_count:int, // 0 for a skinned mesh drawn in its bind pose (the identity), and for everything that is not skinned
@@ -195,19 +196,20 @@ render_mesh :: proc(
 	rather than not at all. Sprites and shapes aren't lit and leave it
 */
 @(private)
-queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}, emissive_texture:Texture = {}, normal_texture:Texture = {}, normal_scale:f32 = 1) -> ^Render_Item {
+queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}, emissive_texture:Texture = {}, normal_texture:Texture = {}, normal_scale:f32 = 1, fade:f32 = 0) -> ^Render_Item {
 	ensure(mbi.camera_active == true, "Drawing must happen between camera_start and camera_end")
 	blend := blend
 	if forced, is_forced := mbi.draw_state.blend.?; is_forced do blend = forced
 	when ODIN_OS != .Windows {
 		ensure(blend <= .ALPHA, "Blend modes past ALPHA are PC only for now")
 		if normal_texture.texture != nil do warn_target_gap(.NORMAL_MAP, "Normal maps are PC only for now: the mesh is lit by its own normals")
+		if fade > 0 do warn_target_gap(.FADE, "Fading a model is PC only for now: it is drawn whole")
 	}
 
 	// Decoded apart and then multiplied, since decoding a product of two sRGB colours is not the product of their decodes
 	combined_tint := calculate_queued_tint(tint, blend) * calculate_queued_tint(part_color, .NONE)
 
-	item := Render_Item{mesh = mesh, model = model, tint = combined_tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, emissive_texture = emissive_texture, normal_texture = normal_texture, normal_scale = normal_scale, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
+	item := Render_Item{mesh = mesh, model = model, tint = combined_tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, emissive_texture = emissive_texture, normal_texture = normal_texture, normal_scale = normal_scale, fade = fade, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
 	item.blend = blend
 	item.sequence = mbi.queued_items
 	mbi.queued_items += 1

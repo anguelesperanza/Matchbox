@@ -202,10 +202,10 @@ calculate_transform_pivoted :: proc(transform:Transform, pivot:[3]f32) -> Transf
 calculate_model_center :: proc(model:Model) -> [3]f32
 calculate_model_size :: proc(model:Model) -> [3]f32
 render_model :: proc{ render_model_transform, render_model_at, render_model_pivoted, render_model_animated }
-render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {1, 1, 1, 1})
-render_model_animated :: proc(model:Model, animator:Animator, transform:Transform, tint:[4]f32 = {1, 1, 1, 1})
-render_model_at :: proc(model:Model, position:[3]f32, tint:[4]f32 = {1, 1, 1, 1})
-render_model_pivoted :: proc(model:Model, pivot:[3]f32, transform:Transform, tint:[4]f32 = {1, 1, 1, 1})
+render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}, fade:f32 = 0)
+render_model_animated :: proc(model:Model, animator:Animator, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}, fade:f32 = 0)
+render_model_at :: proc(model:Model, position:[3]f32, tint:[4]f32 = {1, 1, 1, 1}, fade:f32 = 0)
+render_model_pivoted :: proc(model:Model, pivot:[3]f32, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}, fade:f32 = 0)
 // A copy at each transform, each part's copies one draw on PC (instancing.odin); `tints` one a transform, or nil. A skinned part is
 // drawn a copy at a time in its bind pose. The handhelds queue the copies one at a time
 render_model_instanced :: proc(model:Model, transforms:[]Transform, tints:[][4]f32 = nil, tint:[4]f32 = {1, 1, 1, 1})

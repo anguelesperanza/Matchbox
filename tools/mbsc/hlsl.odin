@@ -64,6 +64,7 @@ Hlsl :: struct {
 	lights:      bool, // a light built-in is called: the lights block and its functions are written
 	emissive:    bool, // light_emissive is called: its texture and function are written too
 	normal_map:  bool, // light_normal_map is called: its texture and function are written too
+	fade:        bool, // is_faded is called: its pattern and function are written
 	lights_declared: bool, // the shader declares the lights block itself: the block alone is written
 }
 
@@ -593,6 +594,7 @@ write_helpers :: proc(h: ^Hlsl, builder: ^strings.Builder) {
 	if h.lights {
 		write_light_functions_for(h, builder)
 	}
+	if h.fade do write_fade(h, builder)
 	write_math_helpers(h, builder)
 	for struct_name in h.helpers {
 		for info in h.ir.structs {
@@ -927,6 +929,9 @@ builtin_call :: proc(h: ^Hlsl, e: ^IR_Expr, node: IR_Builtin_Call) -> string {
 		h.lights = true
 		h.emissive = true
 		return fmt.aprintf("mbs_%s(%s)", node.name, list(h, node.args))
+	case "is_faded":
+		h.fade = true
+		return fmt.aprintf("mbs_is_faded(%s)", list(h, node.args))
 	case "light_normal_map":
 		h.lights = true
 		h.normal_map = true
@@ -961,4 +966,33 @@ engine_array_suffix :: proc(key: string, target: Target) -> string {
 		return fmt.aprintf("[%d]", get_max_joints(target))
 	}
 	return ""
+}
+
+/*
+	is_faded's function: the draw's `fade` against a 4 x 4 Bayer matrix at the pixel, so a fade of n / 16 leaves out n pixels of
+	every 4 x 4 and a half-faded surface is an even stipple. Ordered rather than noise, because noise clumps and a fading wall
+	would crawl. Read from the render block: the shader's, or the whole engine block written here for one that declares none,
+	unless the lights' functions already wrote that block (write_light_functions_for), which a second would collide with
+*/
+@(private = "file")
+write_fade :: proc(h: ^Hlsl, builder: ^strings.Builder) {
+	render_block := ""
+	for uniform in h.ir.uniforms {
+		if uniform.kind == .RENDER do render_block = safe_name(uniform.name)
+	}
+	if render_block == "" {
+		render_block = "render"
+		if !h.lights {
+			fmt.sbprintfln(builder, "\ncbuffer render_block : register(b%d) {{", RENDER_REGISTER)
+			for field in RENDER_FIELDS {
+				fmt.sbprintfln(builder, "    %s %s;", engine_type(field.type), block_field_name(render_block, field.name))
+			}
+			fmt.sbprintln(builder, "};")
+		}
+	}
+	fmt.sbprintln(builder, "\nstatic const float mbs_fade_pattern[16] = {0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0};")
+	fmt.sbprintln(builder, "bool mbs_is_faded(float4 position) {")
+	fmt.sbprintln(builder, "    uint2 cell = uint2(position.xy) & 3u;")
+	fmt.sbprintfln(builder, "    return %s > (mbs_fade_pattern[cell.y * 4u + cell.x] + 0.5) / 16.0;", block_field_name(render_block, "fade"))
+	fmt.sbprintln(builder, "}")
 }

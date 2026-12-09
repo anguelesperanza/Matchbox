@@ -36,6 +36,7 @@ cbuffer render_block : register(b1) {
     float render_specular_strength;
     float render_normal_scale;
     float4 render_emissive;
+    float render_fade;
 };
 
 Texture2D tex : register(t0 MBS_TEXTURE_SPACE);
@@ -451,6 +452,12 @@ float4 mbs_light_emissive(float2 uv) {
     return float4(render_emissive.rgb * mbs_emissive_map.Sample(mbs_emissive_sampler, uv).rgb, 0.0);
 }
 
+static const float mbs_fade_pattern[16] = {0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0};
+bool mbs_is_faded(float4 position) {
+    uint2 cell = uint2(position.xy) & 3u;
+    return render_fade > (mbs_fade_pattern[cell.y * 4u + cell.x] + 0.5) / 16.0;
+}
+
 Varying vertex_main(Vertex_In input) {
     Varying output = (Varying)0;
     output.uv = lerp(render_uv_rectangle.xy, render_uv_rectangle.zw, input.uv);
@@ -512,6 +519,11 @@ Varying vertex_main(Vertex_In input) {
 }
 
 float4 fragment_main(Varying v) : SV_TARGET {
+    {
+        if (mbs_is_faded(v.position)) {
+            discard;
+        }
+    }
     float4 color = tex.Sample(mbs_sampler, v.uv) * v.color;
     {
         color = color + mbs_light_emissive(v.uv);

@@ -58,7 +58,8 @@ render_queued_items :: proc(items:[]Render_Item, default_depth:Depth_Mode, scree
 /*The instanced shader a run starting at `item` would be drawn with; nil when the item is drawn on its own whatever follows it*/
 @(private = "file")
 get_batch_pipeline :: proc(item:Render_Item) -> ^Render_Pipeline {
-	if !mbi.batch_settings.enabled || item.instance_count > 0 || item.joint_count > 0 || item.mesh.skinned do return nil
+	// A faded item is drawn alone: the instanced shaders have no fade, and one fade a run would be the first's
+	if !mbi.batch_settings.enabled || item.instance_count > 0 || item.joint_count > 0 || item.mesh.skinned || item.fade > 0 do return nil
 	pipeline, custom := choose_render_pipeline(item)
 	// A game shader may read the render block's model or tint in ways no copy stream can stand in for
 	if custom != nil do return nil
@@ -142,7 +143,9 @@ is_depth_item_drawn :: proc(item:Render_Item, pass:Depth_Pass, skip_group:int) -
 	if item.mesh.lines do return false // a line is not a surface
 	switch pass {
 	case .OCCLUSION:
-		return true
+		// These passes run the vertex stage alone, so a fade's stipple cannot reach them. A faded model is left out of this one,
+		// so what shows through it is not darkened by it; the shadow map keeps it whole, so the light does not change as it fades
+		return item.fade <= 0
 	case .SHADOW:
 		// A skinned mesh is drawn with the skinned shader's vertex stage and its own palette, so its shadow is the pose, not the bind pose
 		if !item.casts_shadow do return false

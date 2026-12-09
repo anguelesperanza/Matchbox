@@ -99,6 +99,10 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 // The texture and the vertex colour first, then the light: diffuse scales the surface's colour, and the highlight
 // is added on top with alpha 0 so it leaves the surface's alpha, and with it the cut-out, alone (L4-0)
 fragment_main :: proc(v:Varying) -> [4]f32 {
+	// The draw's fade (render_model's `fade`): a stipple of pixels left out, before any of the work for them. PC only for now
+	when TARGET == .PC {
+		if is_faded(v.position) do discard()
+	}
 	surface := sample(tex, v.uv) * v.color
 	color := light_diffuse(v.quat, v.view) * surface + light_specular(v.quat, v.view)
 	// PC only for now: the lights again with the normal leaned by the part's normal texture (white and a scale of 0 for a

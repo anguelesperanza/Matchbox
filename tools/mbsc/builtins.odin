@@ -26,6 +26,7 @@ Builtin_Rule :: enum {
 	NORMAL_QUATERNION, // ([3]f32) -> [4]f32
 	LIGHTING, // (quat: [4]f32, view: [3]f32) -> [4]f32
 	EMISSIVE, // (uv: [2]f32) -> [4]f32
+	FADE, // (position: [4]f32) -> bool
 	NORMAL_MAP, // (quat: [4]f32, view: [3]f32, uv: [2]f32) -> [4]f32
 	TRANSPOSE, // (matrix[R, C]f32) -> matrix[C, R]f32
 	DETERMINANT, // (matrix[N, N]f32) -> f32
@@ -121,6 +122,10 @@ BUILTINS := [?]Builtin {
 	// PC only for now (call it under `when TARGET == .PC`): the light the part gives off by itself, its material's
 	// emissive colour times its emissive texture at `uv`, with alpha 0. Added to the lit colour before light_finish
 	{"light_emissive", .EMISSIVE, "light_emissive(uv: [2]f32) -> [4]f32", true},
+	// PC only for now (call it under `when TARGET == .PC`): whether this pixel is one the draw's fade (render_model's `fade`) leaves
+	// out, in a 4 x 4 ordered screen-door pattern. `position` is the varying tagged `out:"position"`, which the fragment stage reads
+	// as the pixel's own position. Written `if is_faded(v.position) do discard()`
+	{"is_faded", .FADE, "is_faded(position: [4]f32) -> bool", true},
 	// PC only for now (call it under `when TARGET == .PC`): `quat` (an `out:"normalquat"`) leaned by the part's normal texture at
 	// `uv`, as a quaternion again for light_diffuse and light_specular. `view` is the `out:"view"` varying, whose change across the
 	// pixel and the uv's give the surface's tangents, so a mesh needs none of its own
@@ -247,6 +252,10 @@ builtin_result :: proc(rule: Builtin_Rule, args: []^Type) -> (result: ^Type, ok:
 	case .LIGHTING:
 		if count == 2 && is_float_vector(args[0]) && args[0].count == 4 && is_float_vector(args[1]) && args[1].count == 3 {
 			return make_vector(&TYPE_F32, 4), true
+		}
+	case .FADE:
+		if count == 1 && is_float_vector(args[0]) && args[0].count == 4 {
+			return &TYPE_BOOL, true
 		}
 	case .EMISSIVE:
 		if count == 1 && is_float_vector(args[0]) && args[0].count == 2 {

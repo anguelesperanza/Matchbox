@@ -542,6 +542,7 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil, inst
 		alpha_cutoff = item.alpha_cutoff,
 		shininess = item.material.shininess,
 		specular_strength = item.material.specular_strength,
+		fade = item.fade,
 	}
 	emissive := calculate_linear_color({item.material.emissive.r, item.material.emissive.g, item.material.emissive.b, 0})
 	render.emissive = {emissive.r, emissive.g, emissive.b, 0}

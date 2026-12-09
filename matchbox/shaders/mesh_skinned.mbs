@@ -72,6 +72,10 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 }
 
 fragment_main :: proc(v:Varying) -> [4]f32 {
+	// The draw's fade (render_model's `fade`): a stipple of pixels left out, before any of the work for them. PC only for now
+	when TARGET == .PC {
+		if is_faded(v.position) do discard()
+	}
 	color := sample(tex, v.uv) * v.color
 	if color.a < render.alpha_cutoff do discard()
 	return color

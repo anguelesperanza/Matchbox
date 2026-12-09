@@ -181,6 +181,13 @@ Entity :: struct {
 	// editor's shape tools size it; an ambient volume on an entity with no box is skipped
 	ambient_volume: Maybe(Ambient_Volume_Component),
 
+	// Whether the entity fades out of the way when it hides the player, and with which group (fade.odin). None is NEVER
+	fade: Maybe(Fade_Component),
+
+	// How faded the entity's model is drawn now, 0 whole and 1 gone (set_entity_fade). A game's state from frame to frame,
+	// never saved: a level opened again starts whole
+	fade_amount: f32 `json:"-"`,
+
 	// Resolved once a frame and never saved -- nor could it be, since
 	// json.marshal rejects every matrix type outright.
 	world: matrix[4, 4]f32 `json:"-"`,

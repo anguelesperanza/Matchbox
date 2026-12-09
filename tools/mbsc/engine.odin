@@ -30,11 +30,12 @@ RENDER_FIELDS := [?]Engine_Field {
 	{"specular_strength", "f32"},
 	{"normal_scale", "f32"}, // PC only: RENDER_PC_ONLY_FIELDS
 	{"emissive", "[4]f32"}, // PC only
+	{"fade", "f32"}, // PC only: how much of the draw the screen-door pattern leaves out, 0 none and 1 all (is_faded)
 }
 
-// How many of RENDER_FIELDS, at its end, only the PC's block has: read only by PC built-ins (light_normal_map and
-// light_emissive), so the handhelds' shaders stay as they were
-RENDER_PC_ONLY_FIELDS :: 2
+// How many of RENDER_FIELDS, at its end, only the PC's block has: read only by PC built-ins (light_normal_map,
+// light_emissive and is_faded), so the handhelds' shaders stay as they were
+RENDER_PC_ONLY_FIELDS :: 3
 
 /*
 	The lights block a shader may declare (G2 L5), the same one the light built-ins read: directions towards each

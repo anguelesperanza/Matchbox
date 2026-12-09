@@ -210,6 +210,7 @@ check_engine_blocks :: proc(reflection:^Shader_Reflection) -> string {
 			case "specular_strength": expected = int(offset_of(Render_Constants, specular_strength))
 			case "normal_scale": expected = int(offset_of(Render_Constants, normal_scale))
 			case "emissive": expected = int(offset_of(Render_Constants, emissive))
+			case "fade": expected = int(offset_of(Render_Constants, fade))
 			}
 		case .LIGHTS:
 			switch value.name {

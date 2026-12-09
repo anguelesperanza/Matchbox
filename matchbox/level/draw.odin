@@ -189,7 +189,7 @@ render_level :: proc(level: ^Level) {
 
 		mb.set_shadow_casting(component.casts_shadow && level.settings.lighting.shadows.enabled)
 		mb.set_shadow_group(component.shadow_group)
-		mb.render_model(component.model^, transform, component.tint)
+		mb.render_model(component.model^, transform, component.tint, entity.fade_amount)
 	}
 	// What a game draws after the level is not the level's to decide
 	mb.set_shadow_casting(false)

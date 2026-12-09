@@ -83,6 +83,7 @@ CASES := [?]Builtin_Case {
 	{"light_finish", "r = light_finish(v4, v3).y"},
 	{"light_emissive", "r = light_emissive(v2).z"},
 	{"light_normal_map", "r = light_normal_map(v4, v3, v2).y"},
+	{"is_faded", "if is_faded(v4) do r = 1.0"},
 	{"transpose", "r = (transpose(m4) * v4).y + (v4 * transpose(m4)).x"},
 	{"determinant", "r = determinant(m4) + determinant(m3)"},
 	{"sample", "r = sample(tex, v2).x"},
@@ -203,7 +204,7 @@ every_builtin_is_written_as_cg_that_compiles :: proc(t: ^testing.T) {
 
 	for case_ in CASES {
 		// PC only for now: the Vita refuses it (cg_test.odin checks that)
-		if case_.name == "light_emissive" || case_.name == "light_normal_map" do continue
+		if case_.name == "light_emissive" || case_.name == "light_normal_map" || case_.name == "is_faded" do continue
 		fragment_only := false
 		for builtin in BUILTINS {
 			if builtin.name == case_.name {

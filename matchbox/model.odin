@@ -163,14 +163,21 @@ render_model :: proc {
 /*
 	Queues every part of `model` to be drawn at camera_end. `tint` multiplies each part's own
 	colour; a tint or a part colour with alpha below 1 draws that part blended. Part of the
-	`render_model` group
+	`render_model` group.
+
+	`fade` takes the model out of the picture without blending it: 0 draws it whole, 1 leaves
+	every pixel out, and between them a 4 x 4 ordered stipple in screen space, so a half-faded
+	wall is an even screen door and what is behind shows through lit as it is. Dithered rather
+	than blended so nothing needs sorting and the model stays in the opaque pass. A faded model
+	still casts its whole shadow, so the light does not change while it fades. PC only for now;
+	the handhelds draw it whole and warn once. A game shader fades only if it calls `is_faded`
 */
-render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}) {
+render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}, fade:f32 = 0) {
 	model_matrix := calculate_transform_matrix(transform)
 	for part in model.parts {
 		blend := part.blend
 		if blend == .NONE && part.color.a * tint.a < 1 do blend = .ALPHA // a part set to another mode keeps it
-		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale)
+		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
 	}
 }
 
@@ -181,7 +188,7 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 	skinned part drawn with render_model(model, transform) instead shows its bind pose (a T-pose). Part of the
 	`render_model` group
 */
-render_model_animated :: proc(model:Model, animator:Animator, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}) {
+render_model_animated :: proc(model:Model, animator:Animator, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}, fade:f32 = 0) {
 	model_matrix := calculate_transform_matrix(transform)
 	for part, index in model.parts {
 		blend := part.blend
@@ -191,13 +198,13 @@ render_model_animated :: proc(model:Model, animator:Animator, transform:Transfor
 		if part.mesh.skinned && index < len(animator.pose.palettes) {
 			joint_offset, joint_count = push_skin_palette(animator.pose.palettes[index])
 		}
-		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale)
+		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
 	}
 }
 
 /*A model at a position, at its own size and unturned. What most draws want. Part of the `render_model` group*/
-render_model_at :: proc(model:Model, position:[3]f32, tint:[4]f32 = {1, 1, 1, 1}) {
-	render_model_transform(model, create_transform(position), tint)
+render_model_at :: proc(model:Model, position:[3]f32, tint:[4]f32 = {1, 1, 1, 1}, fade:f32 = 0) {
+	render_model_transform(model, create_transform(position), tint, fade)
 }
 
 /*
@@ -211,8 +218,8 @@ render_model_at :: proc(model:Model, position:[3]f32, tint:[4]f32 = {1, 1, 1, 1}
 	nearly every construction site, and calculate_transform_matrix would quietly mean something
 	new. Part of the `render_model` group
 */
-render_model_pivoted :: proc(model:Model, pivot:[3]f32, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}) {
-	render_model_transform(model, calculate_transform_pivoted(transform, pivot), tint)
+render_model_pivoted :: proc(model:Model, pivot:[3]f32, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}, fade:f32 = 0) {
+	render_model_transform(model, calculate_transform_pivoted(transform, pivot), tint, fade)
 }
 
 /*

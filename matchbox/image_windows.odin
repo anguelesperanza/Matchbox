@@ -5,11 +5,18 @@ package matchbox
 /*
 	Images drawn on the CPU: text and PNG files (PC)
 	================================================
-	stb_truetype draws each glyph's coverage and stb's PNG writer saves the file. The handhelds link no stb yet
+	stb_truetype draws each glyph's coverage and stb's PNG writer saves the file; core:image reads one in, as for
+	load_texture. The handhelds link no stb yet
 	(image_handheld_freestanding_arm32.odin)
 */
 
 import "core:c"
+import core_image "core:image"
+import _ "core:image/bmp"
+import _ "core:image/jpeg"
+import _ "core:image/png"
+import _ "core:image/qoi"
+import _ "core:image/tga"
 import "core:math"
 import "core:strings"
 
@@ -91,6 +98,55 @@ render_image_text :: proc(image:^Image, font:Image_Font, text:string, position:[
 		x += f32(advance) * scale
 		previous = character
 	}
+}
+
+/*
+	An image file from the images folder, found the way load_texture finds one (`assets/pc/images/` first, then
+	`assets/images/`), kept on the CPU to be read or changed. PNG, JPEG, BMP, TGA and QOI, through core:image as
+	load_texture decodes. Grey and RGB files come out RGBA, opaque. Stops when the file is missing or will not decode;
+	load_image_checked says so instead
+*/
+load_image :: proc(filename:string, allocator := context.allocator) -> (image:Image) {
+	ok:bool
+	image, ok = load_image_checked(filename, allocator)
+	ensure(ok, "Failed to load image")
+	return
+}
+
+/*load_image, but a file that is missing, will not decode or is not 8 bits a channel is `ok` = false (with the reason printed), not a stop. Nothing is allocated then*/
+load_image_checked :: proc(filename:string, allocator := context.allocator) -> (image:Image, ok:bool) {
+	path, found := find_asset(filename, .IMAGE)
+	if found == false {
+		print("No such image file:", filename)
+		return {}, false
+	}
+	defer delete(path)
+
+	loaded, err := core_image.load_from_file(path)
+	if err != nil {
+		print("Could not read image", path)
+		return {}, false
+	}
+	defer core_image.destroy(loaded)
+	// 16-bit files would need a choice about rounding that nothing here has asked for yet
+	if loaded.depth != 8 || loaded.channels < 1 || loaded.channels > 4 || loaded.width <= 0 || loaded.height <= 0 {
+		print("Images must be 8 bits per channel:", path)
+		return {}, false
+	}
+
+	image = {width = i32(loaded.width), height = i32(loaded.height), pixels = make([][4]u8, loaded.width * loaded.height, allocator), allocator = allocator}
+	bytes := loaded.pixels[:]
+	channels := loaded.channels
+	for &pixel, index in image.pixels {
+		at := bytes[index * channels:]
+		switch channels {
+		case 1: pixel = {at[0], at[0], at[0], 255}
+		case 2: pixel = {at[0], at[0], at[0], at[1]}
+		case 3: pixel = {at[0], at[1], at[2], 255}
+		case 4: pixel = {at[0], at[1], at[2], at[3]}
+		}
+	}
+	return image, true
 }
 
 /*Saves the image as a PNG at `path`, with its alpha. False when the file could not be written*/

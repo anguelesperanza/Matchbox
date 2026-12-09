@@ -31,3 +31,11 @@ render_image_text :: proc(image:^Image, font:Image_Font, text:string, position:[
 write_image_png :: proc(image:Image, path:string) -> bool {
 	panic("Writing a PNG is PC only for now")
 }
+
+load_image :: proc(filename:string, allocator := context.allocator) -> (image:Image) {
+	panic("load_image is PC only for now")
+}
+
+load_image_checked :: proc(filename:string, allocator := context.allocator) -> (image:Image, ok:bool) {
+	panic("load_image_checked is PC only for now")
+}

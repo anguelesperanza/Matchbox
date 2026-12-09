@@ -27,4 +27,5 @@ destroy :: proc {
 	destroy_data_text,
 	destroy_image,
 	destroy_image_font,
+	destroy_tilemap,
 }

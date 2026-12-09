@@ -344,7 +344,6 @@ set_gpu_window_samples :: proc(samples: i32) -> i32 {
 	if i32(count) == mbi.window_samples do return i32(count)
 	gpu := &mbi.gpu
 	gpu.core.QueueWaitIdle(gpu.queue)
-	destroy_gpu_program(&gpu.mipmap_program)
 	destroy_frame_target()
 	create_frame_target(gpu.swapchain.size, count)
 	mbi.window_samples = i32(count)

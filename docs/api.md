@@ -232,6 +232,10 @@ set_blend_mode :: proc(mode:Maybe(Blend_Mode))
 set_depth_mode :: proc(mode:Maybe(Depth_Mode))
 set_stencil :: proc(settings:Stencil_Settings)
 
+// Render_Target_Settings also has format:Render_Target_Format (RGBA8, the zero value, sRGB; RGBA16F, linear floats that keep
+// values above 1 for bloom and HDR) and depth_texture:bool, which makes the depth readable after render_target_end as
+// Render_Target.depth (red, 0 near to 1 far, not linear; not with no_depth or samples above 1). Both PC only: the handhelds draw
+// RGBA8 with no depth texture and warn once. read_render_target_pixels clamps and sRGB-encodes an RGBA16F target's values
 calculate_upscaled_rectangle :: proc(target:Render_Target, fit := Fit_Mode.FIT) -> (min, max:[2]f32)
 calculate_target_position :: proc(target:Render_Target, window_position:[2]f32, fit := Fit_Mode.FIT) -> [2]f32
 create_render_target :: proc(settings := Render_Target_Settings{}) -> (target:Render_Target)
@@ -252,6 +256,10 @@ create_skinned_mesh :: proc{create_skinned_mesh_u16, create_skinned_mesh_u32}
 update_mesh :: proc(mesh:^Mesh, vertices:[]$V, indices:[]$I)   // V the mesh's vertex type, I u16 or u32; PC only
 destroy_mesh :: proc(mesh:Mesh)
 set_shader_value :: proc(name:string, value:any, shader := Shader{})
+// A texture a game shader declares with @(texture = N), past its first (the draw's own), by name: another render target for a
+// post effect, a depth texture, a noise map. Draws keep the one set when they were queued; sampled with the draw's own filter and
+// wrap; the zero Texture is white. PC only: the handhelds panic
+set_shader_texture :: proc(name:string, texture:Texture, shader := Shader{})
 
 // Game shaders (shader.odin, docs/game_shaders_plan.md). A shader exists only after the game loads it; the PSX ones are in
 // matchbox/optional/shaders/ and a game copies the ones it uses into assets/pc/shaders/. On the 3DS

@@ -4,6 +4,8 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 
+import nri "nri"
+
 /*
 	What a loaded game shader holds (PC). `Shader.data` points at one. The shader is up to two pipelines, as the built-ins
 	are several: `plain` draws Vertex and Lit_Vertex meshes (`name`), `skinned` draws Skinned_Vertex ones
@@ -22,6 +24,8 @@ Shader_Data :: struct {
 	game_shadow:      []byte, // the game's uniforms, kept on the CPU and written to the frame's upload memory when a draw needs them
 	game_dirty:       bool,
 	gpu_game_constants: Gpu_Constant_Binding, // where game_shadow was last written (gpu_draw_windows.odin)
+	textures:         [MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor, // set_shader_texture's, by register; nil is white
+	has_textures:     bool, // any of `textures` set, so a draw with none skips recording them
 }
 
 /*
@@ -61,6 +65,12 @@ load_shader_checked :: proc(name: string) -> (shader: Shader, ok: bool) {
 
 	if data.has_plain && data.has_skinned && data.plain.reflection.blocks[.GAME].size != data.skinned.reflection.blocks[.GAME].size {
 		print("Shader", name, "and its _skinned variant declare different game uniforms; they have to match")
+		free_shader_data(data)
+		return {}, false
+	}
+	// set_shader_texture keeps one texture a register for both, so each name has to be at the same register in both
+	if data.has_plain && data.has_skinned && !is_same_texture_list(data.plain.reflection.textures[:], data.skinned.reflection.textures[:]) {
+		print("Shader", name, "and its _skinned variant declare different textures; they have to match")
 		free_shader_data(data)
 		return {}, false
 	}
@@ -121,6 +131,15 @@ load_shader_variant :: proc(data: ^Shader_Data, name: string, skinned: bool) -> 
 	return true
 }
 
+@(private = "file")
+is_same_texture_list :: proc(first, second: []Reflected_Texture) -> bool {
+	if len(first) != len(second) do return false
+	for texture, index in first {
+		if texture.name != second[index].name || texture.slot != second[index].slot do return false
+	}
+	return true
+}
+
 /*Finds `<name><extension>` in assets/pc/shaders and then assets/shaders. The caller deletes the path*/
 @(private = "file")
 find_shader_file :: proc(name, extension: string) -> (path: string, found: bool) {
@@ -177,4 +196,42 @@ set_shader_value :: proc(name: string, value: any, shader := Shader{}) {
 	ok, message := write_shader_value(reflection, data.game_shadow, name, value)
 	ensure(ok, fmt.tprintf("shader `%s`: %s", data.name, message))
 	data.game_dirty = true
+}
+
+/*
+	Gives a texture the shader declares with `@(texture = N)` to `shader`, by its name: a second picture for a game shader to
+	read, such as another render target for a post effect or a noise texture. The shader's first texture is the draw's
+	own (the sprite's, the model's, render_upscaled_target's target) and cannot be named. Every draw queued from now on
+	reads this texture until it is set again; draws already queued keep the one they were queued with. It is sampled with
+	the draw's own texture's filter and wrap, since a shader has one sampler. The zero Texture puts white back.
+	The texture must outlive the draws that read it, as with any texture. `shader` is left out only to keep
+	set_shader_value's shape: the built-in's one texture is the draw's own, so that stops with a message. PC only for now
+*/
+set_shader_texture :: proc(name: string, texture: Texture, shader := Shader{}) {
+	data := (^Shader_Data)(shader.data)
+	ensure(data != nil, fmt.tprintf("`%s`: the built-in shader's only texture is the draw's own; give set_shader_texture the game shader whose texture it is", name))
+	reflection := &data.plain.reflection if data.has_plain else &data.skinned.reflection
+	for declared, index in reflection.textures {
+		if declared.name != name do continue
+		ensure(index != 0, fmt.tprintf("shader `%s`: `%s` is its first texture, which is the draw's own; pass that texture to the draw", data.name, name))
+		// Recorded by register: the slot is the register the shader reads it from (mbsc writes `tN`)
+		data.textures[declared.slot] = texture.gpu_view
+		data.has_textures = false
+		for each in data.textures do if each != nil do data.has_textures = true
+		return
+	}
+	panic(fmt.tprintf("shader `%s` has no texture called `%s`", data.name, name))
+}
+
+/*
+	queue_render's: the textures `shader` has from set_shader_texture as the item is queued, as 1 + where they are in
+	mbi.shader_texture_sets, or 0 for none. A pass's items mostly share one set, so one is added only when it differs from the last
+*/
+@(private)
+record_shader_textures :: proc(shader: Shader) -> int {
+	data := (^Shader_Data)(shader.data)
+	if data == nil || !data.has_textures do return 0
+	sets := &mbi.shader_texture_sets
+	if len(sets) == 0 || sets[len(sets) - 1] != data.textures do append(sets, data.textures)
+	return len(sets)
 }

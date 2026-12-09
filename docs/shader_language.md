@@ -227,6 +227,10 @@ custom shaders.
 
 - `N` is a slot. PC and Vita have many; the 3DS has **three** (slots 0 to 2).
 - Sampling filter and wrap mode are set on the texture by the game (`load_texture`), not in the shader.
+- The first texture declared is the draw's own (the sprite's, the model's, the target `render_upscaled_target` draws). On PC
+  the game gives any later one with `set_shader_texture("name", texture, shader)`; it is sampled with the draw's own texture's
+  filter and wrap, as a shader has one sampler. Slots 5 to 7 are where the engine binds ambient occlusion, the emissive
+  texture and the shadow map: a shader using those engine features should keep its own textures below 5.
 - `sample(albedo, uv)` reads it. The 3DS fragment stage can use a texture only as a combiner input (part 3), and
   its vertex stage can't sample at all (`MBS-E8`).
 

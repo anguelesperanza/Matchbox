@@ -19,6 +19,8 @@ Target_Gap :: enum {
 	TONEMAP,     // the 3DS: clamped, as NONE; its TexEnv stages have no curve, only sums and products of bytes
 	FOG,         // the 3DS: its fog unit reads depth along the view, not distance from the eye, and blends colours as written rather than decoded
 	HEMISPHERE,  // the 3DS per pixel: the hemisphere's middle, as its lighting unit has one ambient; per vertex has the hemisphere
+	RENDER_TARGET_FORMAT, // PC only for now: an RGBA16F target is drawn RGBA8, so values above 1 clamp
+	DEPTH_TEXTURE, // PC only for now: a target's depth stays the GPU's own, with no texture to sample it through
 }
 
 /*Once a run rather than once a call, so a game that asks every frame leaves one line rather than a log full of them*/

@@ -11,7 +11,8 @@ package matchbox
 	**The colour is RGBA8 sRGB, not plain UNORM**, to match the frame. A draw writes linear colour and the hardware
 	encodes it on the way in; sampling decodes it again, so a picture that goes through a target and then to the window
 	comes out exactly as if it had been drawn there. With a plain UNORM target the picture would be encoded once on the
-	way in, never decoded, and encoded again at the screen: lighter.
+	way in, never decoded, and encoded again at the screen: lighter. An RGBA16F target holds the linear values
+	themselves, so it samples the same way with no encoding at all, and keeps what is above 1.
 */
 
 @(private)
@@ -56,7 +57,8 @@ unbind_render_target :: proc(target:^Render_Target) {
 
 /*
 	The target's picture as RGBA bytes, `width * 4` a row, top row first. Copied through a read-back buffer, so it waits
-	for the GPU: not for every frame. The sRGB colour is as stored (what the screen would show), not decoded
+	for the GPU: not for every frame. The sRGB colour is as stored (what the screen would show), not decoded. An RGBA16F
+	target's values are clamped to 0..1 and encoded the same way, so both formats answer alike
 */
 read_render_target_pixels :: proc(target:Render_Target, allocator := context.allocator) -> []u8 {
 	return read_gpu_render_target_pixels(target, allocator)

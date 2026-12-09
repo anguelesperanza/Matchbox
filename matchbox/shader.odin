@@ -19,6 +19,8 @@ package matchbox
 
 	**Uniforms** are the ones the shader declares with `@(uniform)`, set by name with `set_shader_value(name, value, shader)`.
 	A post-processing shader is a plain shader given to `render_upscaled_target`, which draws the target's picture with it.
+	**Textures** past the first, which is the draw's own, are given by name with `set_shader_texture(name, texture, shader)`
+	(PC only for now): a second render target, a target's depth, a noise map.
 
 	On the handhelds the shader is built ahead of time by the project's build_shaders.bat (mbsc, then picasso for the 3DS or
 	psp2cgc for the Vita) and read at run time: from romfs/shaders on the 3DS (shader_3ds_freestanding_arm32.odin) and from

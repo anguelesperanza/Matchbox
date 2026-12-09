@@ -101,6 +101,7 @@ Render_Item :: struct {
 	stencil:Stencil_Settings, // set_stencil's, as it was when this was queued
 	instance_offset:int, // render_mesh_instanced's copies on PC: where they start in mbi.instances (instancing_windows.odin)
 	instance_count:int, // 0 for an item that is one copy, which is every item on the handhelds
+	shader_textures:int, // set_shader_texture's textures as they were when this was queued (PC): 1 + where they are in mbi.shader_texture_sets, 0 for none
 }
 
 /*What the last frame drew, from get_render_statistics: for finding out what a scene costs, not for game logic*/
@@ -209,6 +210,9 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 	item.shadow_group = mbi.lighting.shadow_group
 	item.depth_mode = mbi.draw_state.depth
 	item.stencil = mbi.draw_state.stencil
+	when ODIN_OS == .Windows {
+		item.shader_textures = record_shader_textures(shader)
+	}
 
 	// A screen pass paints see-through and solid items in one order, so both need a depth; a world pass only sorts the see-through
 	if blend != .NONE || mbi.screen_pass {

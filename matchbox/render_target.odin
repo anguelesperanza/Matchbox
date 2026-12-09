@@ -56,6 +56,12 @@ Fit_Mode :: enum {
 	STRETCH, // the whole screen, aspect ignored
 }
 
+/*What a target's colour holds*/
+Render_Target_Format :: enum {
+	RGBA8, // 8 bits a channel, sRGB, 0 to 1: what the screen shows, and the zero value
+	RGBA16F, // PC: a 16-bit float a channel, linear, keeping values above 1 (up to 65504) for bloom and HDR, at twice the memory. The handhelds draw RGBA8
+}
+
 /*What a target is made like. A bare `{width = 480, height = 272}` has a depth buffer, so it works for 3D*/
 Render_Target_Settings :: struct {
 	width:i32, // pixels. 0 with height 0 = the size of the screen it is made for, times `scale`
@@ -65,6 +71,8 @@ Render_Target_Settings :: struct {
 	samples:i32, // PC: 2, 4 or 8 for multisampling, which smooths edges and thin lines; 0 or 1 is off. The picture is resolved into `texture` at render_target_end. A count the GPU lacks drops to the next lower one. The handhelds ignore it
 	mipmaps:bool, // PC: the GPU makes its smaller sizes again at each render_target_end, so it does not shimmer drawn small. The handhelds ignore it
 	no_depth:bool, // a 2D-only target has no depth buffer, which saves memory (the 3DS has 6 MB of VRAM). A world camera cannot draw into it
+	format:Render_Target_Format,
+	depth_texture:bool, // PC: the depth buffer can be read after render_target_end, as `Render_Target.depth`, by a game shader (set_shader_texture). Not with no_depth, nor with samples above 1. The handhelds ignore it
 }
 
 /*A texture the GPU draws into*/
@@ -76,6 +84,9 @@ Render_Target :: struct {
 	has_depth:bool,
 	samples:i32, // what the target was made with after the GPU's say, 1 when off
 	mipmaps:bool, // as it was asked for; texture.mip_count says how many sizes it got
+	format:Render_Target_Format, // what the colour is; RGBA8 on the handhelds, whatever was asked
+	depth_texture:bool, // as it was asked for, on PC; false on the handhelds
+	depth:Texture, // depth_texture's: the depth buffer as a shader samples it, in red, 0 at the near plane to 1 at the far and not linear in distance. The target owns it. Zero without depth_texture
 }
 
 /*How the whole game is drawn smaller (or bigger) than the screen, then scaled to it. The zero value is off*/
@@ -216,6 +227,15 @@ create_render_target :: proc(settings := Render_Target_Settings{}) -> (target:Re
 	target.has_depth = settings.no_depth == false
 	target.samples = settings.samples
 	target.mipmaps = settings.mipmaps
+	target.format = settings.format
+	target.depth_texture = settings.depth_texture
+	ensure(!settings.depth_texture || target.has_depth, "A render target with depth_texture needs its depth buffer: leave no_depth off")
+	when ODIN_OS != .Windows {
+		if settings.format != .RGBA8 do warn_target_gap(.RENDER_TARGET_FORMAT, "Render target formats past RGBA8 are PC only: this target draws RGBA8")
+		if settings.depth_texture do warn_target_gap(.DEPTH_TEXTURE, "A render target's depth texture is PC only: Render_Target.depth stays empty on this target")
+		target.format = .RGBA8
+		target.depth_texture = false
+	}
 
 	allocate_render_target(&target, settings.filter)
 
@@ -253,8 +273,10 @@ resize_render_target :: proc(target:^Render_Target, width, height:i32) -> (resiz
 	no_depth := target.has_depth == false
 	samples := target.samples
 	mipmaps := target.mipmaps
+	format := target.format
+	depth_texture := target.depth_texture
 	destroy_render_target(target)
-	target^ = create_render_target({width = width, height = height, filter = filter, no_depth = no_depth, samples = samples, mipmaps = mipmaps})
+	target^ = create_render_target({width = width, height = height, filter = filter, no_depth = no_depth, samples = samples, mipmaps = mipmaps, format = format, depth_texture = depth_texture})
 	return true
 }
 

@@ -71,6 +71,8 @@ is_same_batch_draw :: proc(first, item:Render_Item, pipeline:^Render_Pipeline, d
 	if item.mesh != first.mesh || item.instance_count > 0 || item.joint_count > 0 do return false
 	if item.texture.gpu_view != first.texture.gpu_view || item.texture.filter != first.texture.filter || item.texture.wrap != first.texture.wrap do return false
 	if item.emissive_texture.gpu_view != first.emissive_texture.gpu_view do return false
+	// Only game shaders have textures of their own, and get_batch_pipeline already keeps those apart; this holds if that changes
+	if item.shader_textures != first.shader_textures do return false
 	if item.alpha_cutoff != first.alpha_cutoff || item.blend != first.blend || item.cull != first.cull || item.stencil != first.stencil do return false
 	if (item.depth_mode.? or_else default_depth) != (first.depth_mode.? or_else default_depth) do return false
 	// The render block is written once a run, so the material it carries has to be the run's

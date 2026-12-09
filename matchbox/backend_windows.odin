@@ -89,6 +89,7 @@ Backend_State :: struct {
 	lit_instanced_pipeline:Render_Pipeline,
 	vertex_lit_instanced_pipeline:Render_Pipeline,
 	instances:[dynamic]Render_Instance, // the copies render_mesh_instanced queued this pass, which its items point into
+	shader_texture_sets:[dynamic][MAX_GPU_TEXTURE_REGISTERS]^nri.Descriptor, // set_shader_texture's textures as this pass's items were queued (shader_windows.odin)
 	batch_settings:Batch_Settings,
 
 	// The game's own uniforms for mesh.mbs, set by name with set_shader_value: kept on the CPU so one value can change,
@@ -160,6 +161,7 @@ Backend_Render_Target :: struct {
 	gpu_depth_view:^nri.Descriptor,
 	gpu_resolved:^nri.Texture, // multisampled with mipmaps: resolved here, then copied into the first level (gpu_target_windows.odin)
 	gpu_levels:[]Gpu_Target_Level, // a target with mipmaps: the levels after the first, each drawn from the one before at render_target_end
+	gpu_format:nri.Format, // the colour's: RGBA8 sRGB or RGBA16 float, as Render_Target.format says
 }
 
 /*What only a PC texture has: the GPU texture and the view a draw samples it through. Embedded in Texture with `using`*/

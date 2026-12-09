@@ -334,6 +334,7 @@ camera_end :: proc() {
 		clear(&mbi.opaque_items)
 		clear(&mbi.transparent_items)
 		clear(&mbi.instances)
+		clear(&mbi.shader_texture_sets)
 		mbi.queued_items = 0
 		clear(&mbi.skin_state.rows)
 		mbi.camera_active = false
@@ -369,6 +370,7 @@ camera_end :: proc() {
 	clear(&mbi.opaque_items)
 	clear(&mbi.transparent_items)
 	clear(&mbi.instances)
+	clear(&mbi.shader_texture_sets)
 	mbi.queued_items = 0
 	clear(&mbi.skin_state.rows)
 	mbi.camera_active = false

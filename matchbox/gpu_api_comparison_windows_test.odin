@@ -118,6 +118,8 @@ draw_comparison_frame :: proc(size:i32) -> []u8 {
 	render_mesh(floor)
 	set_shadow_casting(true)
 	render_mesh(cube, linalg.matrix4_translate_f32({0, 0.6, 0}))
+	// Instanced copies, read from a second vertex stream that each API binds its own way (instancing_windows.odin)
+	render_mesh_instanced(cube, {linalg.matrix4_translate_f32({-1.5, 0.3, 1}) * linalg.matrix4_scale_f32(0.5), linalg.matrix4_translate_f32({1.5, 0.3, -1}) * linalg.matrix4_scale_f32(0.5)}, tints = {{1, 0.3, 0.3, 1}, {0.3, 0.3, 1, 1}})
 	set_shadow_casting(false)
 	camera_end()
 	render_target_end()
@@ -128,6 +130,7 @@ draw_comparison_frame :: proc(size:i32) -> []u8 {
 	render_texture_rectangle(target.texture, {-16, -16}, {8, 16})
 	render_rectangle({10, -8, 0}, {8, 8}, {0.2, 0.8, 0.3, 1})
 	render_rectangle({10, 8, 0}, {6, 10}, {0.8, 0.2, 0.6, 0.5}, rotation = 0.4)
+	for index in 0 ..< 4 do render_rectangle({f32(index) * 3 + 6, 13, 0}, {2, 2}, {0.2, 0.3 + f32(index) * 0.2, 0.9, 1}) // one batched draw
 	camera_end()
 
 	pixels, _ := read_window_pixels()

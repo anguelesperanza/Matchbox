@@ -103,6 +103,11 @@ get_engine_block_name :: proc(kind: Uniform_Kind) -> string {
 @(rodata)
 VERTEX_ATTRIBUTES := [?]string{"position", "texcoord", "color", "normal", "joints", "weights"}
 
+// What an instanced draw hands each copy rather than each vertex: the model matrix's four columns, a tint and a uv rectangle,
+// read from a second vertex stream the engine steps once an instance. PC only: the handhelds draw each copy on its own
+@(rodata)
+INSTANCE_ATTRIBUTES := [?]string{"instance_model_x", "instance_model_y", "instance_model_z", "instance_model_w", "instance_tint", "instance_uv_rectangle"}
+
 // The names a vertex stage can write for the fragment stage (part 1, section 4, "Varyings").
 @(rodata)
 VARYING_OUTPUTS := [?]string{"position", "color", "texcoord0", "texcoord1", "texcoord2", "normalquat", "view"}

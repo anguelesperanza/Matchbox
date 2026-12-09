@@ -112,3 +112,12 @@ build_sprite_batch :: proc(run:[]Render_Item, count:int) -> (batched:Render_Item
 	batched.uv_rectangle = {0, 0, 1, 1}
 	return batched, true
 }
+
+/*render_mesh_instanced's work on the handhelds: a queued item a copy, which batch_sprite_items leaves alone, so a draw a copy for now*/
+@(private)
+queue_render_instances :: proc(mesh:Mesh, models:[]matrix[4, 4]f32, tints:[][4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material, part_color:[4]f32, emissive_texture:Texture) {
+	for model, index in models {
+		copy_tint := tint * tints[index] if tints != nil else tint
+		queue_render(mesh, model, copy_tint, blend, cull, texture, uv_rectangle, alpha_cutoff, material, part_color = part_color, emissive_texture = emissive_texture)
+	}
+}

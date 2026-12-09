@@ -47,6 +47,7 @@ Gpu_Program :: struct {
 	file: []u8, // a game shader's bytecode file, which `vertex` and `fragment` point into; nil for the embedded built-ins
 	lit: bool,
 	skinned: bool,
+	instanced: bool, // reads each copy's model, tint and uv rectangle from a second stream (instancing_windows.odin)
 }
 
 // Everything that makes one NRI pipeline differ from another
@@ -95,6 +96,14 @@ Gpu_Draw_State :: struct {
 	texture_set_occlusion: ^nri.Descriptor, // the ambient occlusion map's view at t5, or white
 	pool_index: int, // into the frame's pools; -1 before the frame's first set
 	pass: Gpu_Pass, // what is being drawn into (gpu_target_windows.odin)
+	queued_instances: Gpu_Instance_Stream, // where camera_end wrote mbi.instances this pass, which instanced items draw from
+}
+
+/*Where an instanced draw's copies are: a vertex buffer in the frame's upload memory, and the copies from `offset` on*/
+Gpu_Instance_Stream :: struct {
+	buffer: ^nri.Buffer,
+	offset: u64,
+	count: u32,
 }
 
 /*The layout, the built-in shaders and the descriptor pools' first set; made with the device*/
@@ -150,17 +159,21 @@ create_gpu_built_in_programs :: proc() {
 		bytecode: [3][]u8, // DXIL, DXBC, SPIR-V
 		lit: bool,
 		skinned: bool,
+		instanced: bool,
 	}
 	built_ins := [?]Built_In{
-		{&mbi.pipeline, #load("shaders/mesh.pc.refl", string), {#load("shaders/mesh.pc.dxil"), #load("shaders/mesh.pc.dxbc"), #load("shaders/mesh.pc.spv")}, false, false},
-		{&mbi.lit_pipeline, #load("shaders/mesh_lit.pc.refl", string), {#load("shaders/mesh_lit.pc.dxil"), #load("shaders/mesh_lit.pc.dxbc"), #load("shaders/mesh_lit.pc.spv")}, true, false},
-		{&mbi.vertex_lit_pipeline, #load("shaders/mesh_vertex_lit.pc.refl", string), {#load("shaders/mesh_vertex_lit.pc.dxil"), #load("shaders/mesh_vertex_lit.pc.dxbc"), #load("shaders/mesh_vertex_lit.pc.spv")}, true, false},
-		{&mbi.skinned_pipeline, #load("shaders/mesh_skinned.pc.refl", string), {#load("shaders/mesh_skinned.pc.dxil"), #load("shaders/mesh_skinned.pc.dxbc"), #load("shaders/mesh_skinned.pc.spv")}, true, true},
-		{&mbi.skinned_lit_pipeline, #load("shaders/mesh_skinned_lit.pc.refl", string), {#load("shaders/mesh_skinned_lit.pc.dxil"), #load("shaders/mesh_skinned_lit.pc.dxbc"), #load("shaders/mesh_skinned_lit.pc.spv")}, true, true},
+		{&mbi.pipeline, #load("shaders/mesh.pc.refl", string), {#load("shaders/mesh.pc.dxil"), #load("shaders/mesh.pc.dxbc"), #load("shaders/mesh.pc.spv")}, false, false, false},
+		{&mbi.lit_pipeline, #load("shaders/mesh_lit.pc.refl", string), {#load("shaders/mesh_lit.pc.dxil"), #load("shaders/mesh_lit.pc.dxbc"), #load("shaders/mesh_lit.pc.spv")}, true, false, false},
+		{&mbi.vertex_lit_pipeline, #load("shaders/mesh_vertex_lit.pc.refl", string), {#load("shaders/mesh_vertex_lit.pc.dxil"), #load("shaders/mesh_vertex_lit.pc.dxbc"), #load("shaders/mesh_vertex_lit.pc.spv")}, true, false, false},
+		{&mbi.skinned_pipeline, #load("shaders/mesh_skinned.pc.refl", string), {#load("shaders/mesh_skinned.pc.dxil"), #load("shaders/mesh_skinned.pc.dxbc"), #load("shaders/mesh_skinned.pc.spv")}, true, true, false},
+		{&mbi.skinned_lit_pipeline, #load("shaders/mesh_skinned_lit.pc.refl", string), {#load("shaders/mesh_skinned_lit.pc.dxil"), #load("shaders/mesh_skinned_lit.pc.dxbc"), #load("shaders/mesh_skinned_lit.pc.spv")}, true, true, false},
+		{&mbi.instanced_pipeline, #load("shaders/mesh_instanced.pc.refl", string), {#load("shaders/mesh_instanced.pc.dxil"), #load("shaders/mesh_instanced.pc.dxbc"), #load("shaders/mesh_instanced.pc.spv")}, false, false, true},
+		{&mbi.lit_instanced_pipeline, #load("shaders/mesh_lit_instanced.pc.refl", string), {#load("shaders/mesh_lit_instanced.pc.dxil"), #load("shaders/mesh_lit_instanced.pc.dxbc"), #load("shaders/mesh_lit_instanced.pc.spv")}, true, false, true},
+		{&mbi.vertex_lit_instanced_pipeline, #load("shaders/mesh_vertex_lit_instanced.pc.refl", string), {#load("shaders/mesh_vertex_lit_instanced.pc.dxil"), #load("shaders/mesh_vertex_lit_instanced.pc.dxbc"), #load("shaders/mesh_vertex_lit_instanced.pc.spv")}, true, false, true},
 	}
 	format := get_gpu_bytecode_format()
 	for built_in in built_ins {
-		message := create_gpu_program(built_in.pipeline, built_in.reflection, built_in.bytecode[format - 1], built_in.lit, built_in.skinned)
+		message := create_gpu_program(built_in.pipeline, built_in.reflection, built_in.bytecode[format - 1], built_in.lit, built_in.skinned, built_in.instanced)
 		ensure(message == "", message)
 	}
 	// As create_pipeline: the game block is mesh.mbs's alone, set by set_shader_value
@@ -174,7 +187,7 @@ create_gpu_built_in_programs :: proc() {
 
 @(private = "file")
 destroy_gpu_built_in_programs :: proc() {
-	for pipeline in ([?]^Render_Pipeline{&mbi.pipeline, &mbi.lit_pipeline, &mbi.vertex_lit_pipeline, &mbi.skinned_pipeline, &mbi.skinned_lit_pipeline}) {
+	for pipeline in ([?]^Render_Pipeline{&mbi.pipeline, &mbi.lit_pipeline, &mbi.vertex_lit_pipeline, &mbi.skinned_pipeline, &mbi.skinned_lit_pipeline, &mbi.instanced_pipeline, &mbi.lit_instanced_pipeline, &mbi.vertex_lit_instanced_pipeline}) {
 		destroy_gpu_program(pipeline)
 	}
 	delete(mbi.game_shadow)
@@ -204,7 +217,7 @@ get_gpu_bytecode_extension :: proc() -> string {
 	`fragment` point into `bytecode`, which must outlive it. `message` is empty, or what is wrong
 */
 @(private)
-create_gpu_program :: proc(pipeline: ^Render_Pipeline, reflection_text: string, bytecode: []u8, lit, skinned: bool) -> (message: string) {
+create_gpu_program :: proc(pipeline: ^Render_Pipeline, reflection_text: string, bytecode: []u8, lit, skinned: bool, instanced := false) -> (message: string) {
 	ok: bool
 	pipeline.reflection, ok, message = parse_reflection(reflection_text)
 	if !ok do return
@@ -235,6 +248,7 @@ create_gpu_program :: proc(pipeline: ^Render_Pipeline, reflection_text: string, 
 	pipeline.gpu.fragment_entry = strings.clone_to_cstring(fragment_name)
 	pipeline.gpu.lit = lit
 	pipeline.gpu.skinned = skinned
+	pipeline.gpu.instanced = instanced
 	return ""
 }
 
@@ -315,7 +329,7 @@ get_gpu_pipeline :: proc(key: Gpu_Pipeline_Key) -> ^nri.Pipeline {
 
 	attributes := make([]nri.VertexAttributeDesc, len(reflection.attributes), context.temp_allocator)
 	for attribute, index in reflection.attributes {
-		found, message := find_vertex_attribute(attribute, program.lit, program.skinned)
+		found, message := find_vertex_attribute(attribute, program.lit, program.skinned, program.instanced)
 		ensure(message == "", message)
 		attributes[index] = {
 			// The semantic is the attribute's name, as mbsc writes it; Vulkan's location is its place in the input struct,
@@ -324,10 +338,15 @@ get_gpu_pipeline :: proc(key: Gpu_Pipeline_Key) -> ^nri.Pipeline {
 			vk = {location = u32(index)},
 			offset = found.offset,
 			format = found.format,
+			streamIndex = 1 if found.instance else 0,
 		}
 	}
-	stream := nri.VertexStreamDesc{bindingSlot = 0, stepRate = .PER_VERTEX, stride = u16(key.vertex_stride)}
-	vertex_input := nri.VertexInputDesc{attributes = raw_data(attributes), attributeNum = u8(len(attributes)), streams = &stream, streamNum = 1}
+	// An instanced program's copies are the second stream, stepped once a copy rather than once a vertex
+	streams := [2]nri.VertexStreamDesc{
+		{bindingSlot = 0, stepRate = .PER_VERTEX, stride = u16(key.vertex_stride)},
+		{bindingSlot = 1, stepRate = .PER_INSTANCE, stride = size_of(Render_Instance)},
+	}
+	vertex_input := nri.VertexInputDesc{attributes = raw_data(attributes), attributeNum = u8(len(attributes)), streams = &streams[0], streamNum = 2 if program.instanced else 1}
 	// The skybox makes its triangle from the vertex index and reads no buffer
 	vertex_input_pointer: ^nri.VertexInputDesc = &vertex_input if key.vertex_stride > 0 else nil
 
@@ -453,15 +472,28 @@ set_gpu_scissor :: proc(rectangle: [4]i32) {
 
 /*
 	render_item's draw: the shader choose_render_pipeline picks, then one pipeline, the blocks, the texture and the draw.
-	`program` overrides the choice: the shadow pass draws every caster with the unlit shader's vertex stage
+	`program` overrides the choice: the shadow pass draws every caster with the unlit shader's vertex stage. Given
+	`instances`, it draws that many copies of the item's mesh, each placed, tinted and mapped as the stream says, through
+	the instanced shader that stands for the one chosen; render_mesh_instanced's items find their copies themselves
 */
 @(private)
-render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil) {
+render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil, instances: Gpu_Instance_Stream = {}) {
 	gpu := &mbi.gpu
 	if !gpu.recording.active do return
 	command_buffer := gpu.recording.command_buffer
 	pipeline, custom := choose_render_pipeline(item)
 	if program != nil do pipeline, custom = program, nil
+	instances := instances
+	if item.instance_count > 0 {
+		instances = gpu.draw.queued_instances
+		instances.offset += u64(item.instance_offset * size_of(Render_Instance))
+		instances.count = u32(item.instance_count)
+	}
+	if instances.count > 0 {
+		// A game shader has no instanced form, so its copies are drawn by the built-in it stands in for (render_mesh_instanced says so)
+		pipeline, custom = get_instanced_pipeline(pipeline), nil
+		ensure(pipeline != nil, "an instanced draw with no instanced shader to draw it")
+	}
 
 	stride: u32 = size_of(Lit_Vertex) if item.mesh.lit else size_of(Vertex)
 	if item.mesh.skinned do stride = size_of(Skinned_Vertex)
@@ -535,10 +567,13 @@ render_gpu_item :: proc(item: Render_Item, program: ^Render_Pipeline = nil) {
 	gpu.core.CmdSetDescriptorSet(command_buffer, &{setIndex = 1, descriptorSet = pool.sampler_sets[item.texture.filter][item.texture.wrap], bindPoint = .GRAPHICS})
 
 	buffers := item.mesh.gpu
-	vertex_buffer := nri.VertexBufferDesc{buffer = buffers.vertex_buffer, stride = stride}
-	gpu.core.CmdSetVertexBuffers(command_buffer, 0, &vertex_buffer, 1)
+	vertex_buffers := [2]nri.VertexBufferDesc{
+		{buffer = buffers.vertex_buffer, stride = stride},
+		{buffer = instances.buffer, offset = instances.offset, stride = size_of(Render_Instance)},
+	}
+	gpu.core.CmdSetVertexBuffers(command_buffer, 0, &vertex_buffers[0], 2 if instances.count > 0 else 1)
 	gpu.core.CmdSetIndexBuffer(command_buffer, buffers.index_buffer, 0, .UINT32 if buffers.wide_indices else .UINT16)
-	gpu.core.CmdDrawIndexed(command_buffer, &{indexNum = buffers.index_count, instanceNum = 1})
+	gpu.core.CmdDrawIndexed(command_buffer, &{indexNum = buffers.index_count, instanceNum = max(instances.count, 1)})
 	mbi.draw_count += 1
 }
 

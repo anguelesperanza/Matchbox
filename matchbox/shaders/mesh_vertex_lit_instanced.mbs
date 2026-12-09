@@ -1,0 +1,170 @@
+// mesh_vertex_lit.mbs drawing many copies in one draw (PC only): each copy's model, tint and uv rectangle arrive as
+// instance attributes instead of from the render block, as mesh_instanced.mbs has them. Drawn by render_mesh_instanced,
+// and by a run of alike lit meshes, while lighting is on and the material asks for per-vertex. The rest is
+// mesh_vertex_lit.mbs's, handheld branches included so the two read alike; change them together
+
+@(texture = 0) tex:Texture2D
+
+// The attributes are in Lit_Vertex's order, as mesh_lit.mbs's, so the 3DS loads the normal as attribute 3
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv: [2]f32 `attr:"texcoord"`,
+	color: [4]f32 `attr:"color"`,
+	normal: [3]f32 `attr:"normal"`,
+	model_x: [4]f32 `attr:"instance_model_x"`,
+	model_y: [4]f32 `attr:"instance_model_y"`,
+	model_z: [4]f32 `attr:"instance_model_z"`,
+	model_w: [4]f32 `attr:"instance_model_w"`,
+	tint: [4]f32 `attr:"instance_tint"`,
+	uv_rectangle: [4]f32 `attr:"instance_uv_rectangle"`,
+}
+
+// PC and the Vita also hand on the way to the eye, for the finish's fog, and carry the colour as a texcoord, which is not clamped to 1 while a tonemap wants it brighter
+when TARGET == .PICA200 {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		uv: [2]f32 `out:"texcoord0"`,
+		color: [4]f32 `out:"color"`,
+	}
+} else {
+	Varying :: struct {
+		position: [4]f32 `out:"position"`,
+		uv: [2]f32 `out:"texcoord0"`,
+		color: [4]f32 `out:"texcoord1"`,
+		view: [3]f32 `out:"view"`,
+	}
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection:matrix[4,4]f32,
+	view:matrix[4,4]f32,
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4,4]f32,
+	tint: [4]f32,
+	uv_rectangle: [4]f32,
+	alpha_cutoff: f32,
+	shininess: f32,
+	specular_strength: f32,
+}
+
+@(uniform = .LIGHTS) lights: struct {
+	ambient: [4]f32,
+	direction: [LIGHT_SLOT_COUNT][4]f32,
+	diffuse: [LIGHT_SLOT_COUNT][4]f32,
+	specular: [LIGHT_SLOT_COUNT][4]f32,
+	position: [LIGHT_SLOT_COUNT][4]f32,
+	cone: [LIGHT_SLOT_COUNT][4]f32,
+	ground: [4]f32,
+	up: [4]f32,
+	fog_range: [4]f32,
+}
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+	// The attributes are the matrix's columns; a matrix literal is written a row at a time
+	model := matrix[4,4]f32{
+		input.model_x.x, input.model_y.x, input.model_z.x, input.model_w.x,
+		input.model_x.y, input.model_y.y, input.model_z.y, input.model_w.y,
+		input.model_x.z, input.model_y.z, input.model_z.z, input.model_w.z,
+		input.model_x.w, input.model_y.w, input.model_z.w, input.model_w.w,
+	}
+	output.uv = lerp(input.uv_rectangle.xy, input.uv_rectangle.zw, input.uv)
+
+	// Eye space, as the lights' directions are. The eye is at its origin, so the way to it is the position negated.
+	// The normal is turned by the model matrix itself, as in mesh_lit.mbs: exact for an even scale, which normalize
+	// undoes
+	world := model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	eye := frame.view * world
+	towards_eye := normalize([3]f32{-eye.x, -eye.y, -eye.z})
+	turned := frame.view * (model * [4]f32{input.normal.x, input.normal.y, input.normal.z, 0.0})
+	normal := normalize(turned.xyz)
+
+	diffuse := lights.ambient.xyz
+	// A hemisphere, as light_diffuse has it per pixel: PC blends in linear, the Vita decoded by a 2.2 power with the ground sent decoded (lighting.odin, CG_LIGHT_FINISH)
+	when TARGET == .PC {
+		diffuse = lerp(diffuse, lerp(lights.ground.xyz, diffuse, dot(normal, lights.up.xyz) * 0.5 + 0.5), lights.up.w)
+	}
+	when TARGET == .VITA {
+		if lights.up.w > 0.5 {
+			sky := pow(diffuse, [3]f32{2.2, 2.2, 2.2})
+			diffuse = pow(lerp(lights.ground.xyz, sky, dot(normal, lights.up.xyz) * 0.5 + 0.5), [3]f32{1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2})
+		}
+	}
+	// The 3DS blends decoded as the Vita does, with no branch or decode, which its 512 instructions have no room for: the engine sends the sky and ground's middle and half their difference, decoded (zero, and up zero, for a flat ambient; set_vertex_lit_hemisphere)
+	when TARGET == .PICA200 {
+		diffuse = pow(max(lights.ambient.xyz + lights.ground.xyz * dot(normal, lights.up.xyz), [3]f32{1e-12, 1e-12, 1e-12}), [3]f32{0.45454545, 0.45454545, 0.45454545})
+	}
+	specular := [3]f32{0.0, 0.0, 0.0}
+	for i in 0 ..< LIGHT_SLOT_COUNT {
+		// The engine hands over unit directions (zero for an empty slot, which adds nothing): this program has no
+		// instructions to spare to normalize eight of them
+		axis := lights.direction[i].xyz
+		to_light := axis
+		fade := 1.0
+		if lights.position[i].w > 0.5 {
+			// A point or spot light: the way to it from this vertex, and the fade main's lighting uses, 1 / (1 + 0.09 d
+			// + 0.032 d^2) with d in world units (eye space has the world's scale)
+			to := lights.position[i].xyz - eye.xyz
+			squared := max(dot(to, to), 1e-12)
+			inverse := inverse_sqrt(squared)
+			distance := squared * inverse
+			to_light = to * inverse
+			fade = 1.0 / (1.0 + distance * (0.09 + 0.032 * distance))
+			if lights.position[i].w > 1.5 {
+				// A spot: a smoothstep from full brightness at the inner cone to nothing at the outer, on the cosine of
+				// the angle from the axis. The engine gives k = 1 / (inner - outer) in cone.z and -outer * k in cone.w, so the
+				// ramp is two instructions here
+				when TARGET == .PICA200 {
+					t := saturate(dot(to_light, axis) * lights.cone[i].z + lights.cone[i].w)
+					fade = fade * t * t * (3.0 - 2.0 * t)
+				} else {
+					// PC's area lights (kinds 3 and 4) are their centre's point light here: their rows hold a facing and a size, not a cone
+					if lights.position[i].w < 2.5 {
+						t := saturate(dot(to_light, axis) * lights.cone[i].z + lights.cone[i].w)
+						fade = fade * t * t * (3.0 - 2.0 * t)
+					}
+				}
+			}
+		}
+		facing := dot(to_light, normal)
+		diffuse = diffuse + lights.diffuse[i].xyz * (max(facing, 0.0) * fade)
+
+		// Blinn-Phong, and only on the side the light reaches: the 3DS unit's "clamp highlights", which the
+		// per-pixel path follows. 1 - step(facing, 0) is 1 where facing > 0. The base stays just above 0, as pow
+		// of 0 to a power of 0 is a NaN
+		shine := pow(max(dot(normal, normalize(to_light + towards_eye)), 1e-8), render.shininess)
+		specular = specular + lights.specular[i].xyz * (step(0.0, facing) * shine * fade)
+	}
+
+	surface := input.color * input.tint
+	lit := saturate(diffuse) * surface.xyz + saturate(specular * render.specular_strength)
+	clamped := saturate(lit) // as a vector: two instructions on the 3DS, where one a channel is six
+	output.color = [4]f32{clamped.x, clamped.y, clamped.z, surface.w}
+	when TARGET != .PICA200 {
+		// While a tonemap is on the sums are left bright for it, as light_diffuse leaves them
+		if lights.fog_range.w > 0.5 {
+			bright := max(diffuse, [3]f32{0.0, 0.0, 0.0}) * surface.xyz + max(specular * render.specular_strength, [3]f32{0.0, 0.0, 0.0})
+			output.color = [4]f32{bright.x, bright.y, bright.z, surface.w}
+		}
+		output.view = [3]f32{-eye.x, -eye.y, -eye.z}
+	}
+	return output
+}
+
+// The finish works on the textured colour, which only this stage has: a fog or a curve applied at the corners would be applied before the texture
+fragment_main :: proc(v:Varying) -> [4]f32 {
+	color := sample(tex, v.uv) * v.color
+	// The light the part gives off itself (Material.emissive), after the lights so none of them dims it, and before the
+	// finish so a bright glow rolls off with the scene and fog still covers a far one. PC only for now
+	when TARGET == .PC {
+		color = color + light_emissive(v.uv)
+	}
+	when TARGET != .PICA200 {
+		color = light_finish(color, v.view)
+	}
+	if color.a < render.alpha_cutoff do discard()
+	return color
+}

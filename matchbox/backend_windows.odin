@@ -83,6 +83,14 @@ Backend_State :: struct {
 	skinned_pipeline:Render_Pipeline,
 	skinned_lit_pipeline:Render_Pipeline,
 
+	// The three above drawing many copies at once (instancing_windows.odin): render_mesh_instanced, and the runs of alike items
+	// camera_end merges into one draw (batch_windows.odin). Each reads a copy's model, tint and uv rectangle from a second stream
+	instanced_pipeline:Render_Pipeline,
+	lit_instanced_pipeline:Render_Pipeline,
+	vertex_lit_instanced_pipeline:Render_Pipeline,
+	instances:[dynamic]Render_Instance, // the copies render_mesh_instanced queued this pass, which its items point into
+	batch_settings:Batch_Settings,
+
 	// The game's own uniforms for mesh.mbs, set by name with set_shader_value: kept on the CPU so one value can change,
 	// and written to the frame's upload memory when a draw needs them (gpu_draw_windows.odin)
 	game_shadow:[]byte,
@@ -113,6 +121,7 @@ BACKEND_DEFAULTS :: Backend_State {
 	skin_settings = {joint_limit = 256, layer_limit = 4},
 	// The high-resolution timer wakes within about half a millisecond; the rest is spun, which costs a core for that long
 	frame_pacing_settings = {spin_seconds = 0.001},
+	batch_settings = {enabled = true},
 	gpu_settings = {
 		frame_format = .RGBA8_SRGB,
 		depth_format = .D32_SFLOAT,
@@ -125,13 +134,20 @@ BACKEND_DEFAULTS :: Backend_State {
 	shader_format = {
 		reflection_version = 1,
 		vertex_attributes = {
-			{"position", "[3]f32", .RGB32_SFLOAT, u32(offset_of(Vertex, position)), false, false},
-			{"texcoord", "[2]f32", .RG32_SFLOAT, u32(offset_of(Vertex, uv)), false, false},
-			{"color", "[4]f32", .RGBA32_SFLOAT, u32(offset_of(Vertex, color)), false, false},
-			{"normal", "[3]f32", .RGB32_SFLOAT, u32(offset_of(Lit_Vertex, normal)), true, false},
+			{"position", "[3]f32", .RGB32_SFLOAT, u32(offset_of(Vertex, position)), false, false, false},
+			{"texcoord", "[2]f32", .RG32_SFLOAT, u32(offset_of(Vertex, uv)), false, false, false},
+			{"color", "[4]f32", .RGBA32_SFLOAT, u32(offset_of(Vertex, color)), false, false, false},
+			{"normal", "[3]f32", .RGB32_SFLOAT, u32(offset_of(Lit_Vertex, normal)), true, false, false},
 			// Both are bytes read as 0..1 (a joint is scaled back to 0..255 in the shader: a UINT format would hand a float input the integer's bits)
-			{"joints", "[4]f32", .RGBA8_UNORM, u32(offset_of(Skinned_Vertex, joints)), true, true},
-			{"weights", "[4]f32", .RGBA8_UNORM, u32(offset_of(Skinned_Vertex, weights)), true, true},
+			{"joints", "[4]f32", .RGBA8_UNORM, u32(offset_of(Skinned_Vertex, joints)), true, true, false},
+			{"weights", "[4]f32", .RGBA8_UNORM, u32(offset_of(Skinned_Vertex, weights)), true, true, false},
+			// An instanced draw's copies (instancing_windows.odin); a lit instanced shader reads them beside a normal, so they are not `lit`
+			{"instance_model_x", "[4]f32", .RGBA32_SFLOAT, u32(offset_of(Render_Instance, model_x)), false, false, true},
+			{"instance_model_y", "[4]f32", .RGBA32_SFLOAT, u32(offset_of(Render_Instance, model_y)), false, false, true},
+			{"instance_model_z", "[4]f32", .RGBA32_SFLOAT, u32(offset_of(Render_Instance, model_z)), false, false, true},
+			{"instance_model_w", "[4]f32", .RGBA32_SFLOAT, u32(offset_of(Render_Instance, model_w)), false, false, true},
+			{"instance_tint", "[4]f32", .RGBA32_SFLOAT, u32(offset_of(Render_Instance, tint)), false, false, true},
+			{"instance_uv_rectangle", "[4]f32", .RGBA32_SFLOAT, u32(offset_of(Render_Instance, uv_rectangle)), false, false, true},
 		},
 	},
 }

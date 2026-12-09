@@ -130,6 +130,19 @@ declarations_report_what_is_wrong :: proc(t: ^testing.T) {
 	}
 }
 
+// An instance attribute is a second vertex stream PC draws with; the handhelds have none, so it is refused there rather than read as nothing
+@(test)
+instance_attributes_are_pc_only :: proc(t: ^testing.T) {
+	source := "Vertex_In :: struct {\n\tposition: [3]f32 `attr:\"position\"`,\n\tmodel_x: [4]f32 `attr:\"instance_model_x\"`,\n}\n" + VARYING + ENTRIES
+	for target in Target {
+		parsed, _ := build(source, target)
+		defer destroy_parsed(parsed)
+		refused := false
+		for diagnostic in parsed.diagnostics do refused ||= diagnostic.code == "MBS-E24" && strings.contains(diagnostic.title, "instance attribute")
+		testing.expectf(t, refused == (target != .PC), "%v: refused %v (%d messages)", target, refused, len(parsed.diagnostics))
+	}
+}
+
 @(test)
 a_correct_shader_has_no_messages_for_every_target :: proc(t: ^testing.T) {
 	for target in Target {

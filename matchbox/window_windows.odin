@@ -140,6 +140,7 @@ cleanup :: proc() {
 	delete(mbi.opaque_items)
 	delete(mbi.transparent_items)
 	delete(mbi.skin_state.rows)
+	delete(mbi.instances)
 
 	if mbi.logger_made {
 		log.destroy_console_logger(mbi.logger, runtime.heap_allocator())

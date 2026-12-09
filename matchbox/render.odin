@@ -99,6 +99,40 @@ Render_Item :: struct {
 	shadow_group:int, // set_shadow_group's, as it was when this was queued: a light whose skip_shadow_group it is leaves it out of its tiles
 	depth_mode:Maybe(Depth_Mode), // set_depth_mode's, as it was when this was queued; nil leaves it to camera_end
 	stencil:Stencil_Settings, // set_stencil's, as it was when this was queued
+	instance_offset:int, // render_mesh_instanced's copies on PC: where they start in mbi.instances (instancing_windows.odin)
+	instance_count:int, // 0 for an item that is one copy, which is every item on the handhelds
+}
+
+/*What the last frame drew, from get_render_statistics: for finding out what a scene costs, not for game logic*/
+Render_Statistics :: struct {
+	draw_calls:int, // draws handed to the GPU for the game's own things; a shadow map's and ambient occlusion's are left out
+	items:int, // sprites, shapes, glyphs, tiles, mesh parts and instanced copies queued: what draw_calls would be without batching
+}
+
+/*The numbers being counted for this frame and the last frame's, which get_render_statistics answers. Lives in `mbi.render_statistics`*/
+@(private)
+Render_Statistics_State :: struct {
+	last:Render_Statistics,
+	current:Render_Statistics,
+	draw_count_at_start:int, // mbi.draw_count when this frame began: every target counts its draws there already
+}
+
+/*
+	What the last frame drew: its draw calls, and the items they drew. Each item would be a draw of its own without batching, so the
+	two side by side say how well a scene batches. Zero until the first render_end
+*/
+get_render_statistics :: proc() -> Render_Statistics {
+	return mbi.render_statistics.last
+}
+
+/*Each target's render_end: the frame's numbers become the last frame's*/
+@(private)
+finish_render_statistics :: proc() {
+	state := &mbi.render_statistics
+	state.current.draw_calls = mbi.draw_count - state.draw_count_at_start
+	state.last = state.current
+	state.current = {}
+	state.draw_count_at_start = mbi.draw_count
 }
 
 /*
@@ -154,7 +188,7 @@ render_mesh :: proc(
 	rather than not at all. Sprites and shapes aren't lit and leave it
 */
 @(private)
-queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}, emissive_texture:Texture = {}) {
+queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_Mode, cull:Cull_Mode, texture:Texture, uv_rectangle:[4]f32, alpha_cutoff:f32, material:Material = mbi.model_settings.default_material, joint_offset:int = 0, joint_count:int = 0, shader:Shader = mbi.shader_state.current, part_color:[4]f32 = {1, 1, 1, 1}, emissive_texture:Texture = {}) -> ^Render_Item {
 	ensure(mbi.camera_active == true, "Drawing must happen between camera_start and camera_end")
 	blend := blend
 	if forced, is_forced := mbi.draw_state.blend.?; is_forced do blend = forced
@@ -163,18 +197,7 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 	}
 
 	// Decoded apart and then multiplied, since decoding a product of two sRGB colours is not the product of their decodes
-	combined_tint:[4]f32
-	when ODIN_OS == .Windows {
-		combined_tint = calculate_linear_color(tint) * calculate_linear_color(part_color)
-		// A premultiplied colour's red, green and blue are already times its alpha: decoded as they stand, {a, a, a, a} would
-		// darken twice. Divided out, decoded, and multiplied back, so the fade stays linear in alpha
-		if blend == .PREMULTIPLIED && tint.a > 0 {
-			unmultiplied := calculate_linear_color({tint.r / tint.a, tint.g / tint.a, tint.b / tint.a, tint.a})
-			combined_tint = {unmultiplied.r * tint.a, unmultiplied.g * tint.a, unmultiplied.b * tint.a, tint.a} * calculate_linear_color(part_color)
-		}
-	} else {
-		combined_tint = tint * part_color
-	}
+	combined_tint := calculate_queued_tint(tint, blend) * calculate_queued_tint(part_color, .NONE)
 
 	item := Render_Item{mesh = mesh, model = model, tint = combined_tint, cull = cull, texture = texture, uv_rectangle = uv_rectangle, alpha_cutoff = alpha_cutoff, material = material, emissive_texture = emissive_texture, joint_offset = joint_offset, joint_count = joint_count, shader = shader}
 	item.blend = blend
@@ -196,10 +219,25 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 		item.depth = -(mbi.view[2, 0] * model[0, 3] + mbi.view[2, 1] * model[1, 3] + mbi.view[2, 2] * model[2, 3] + mbi.view[2, 3] * model[3, 3])
 	}
 
-	if blend == .NONE {
-		append(&mbi.opaque_items, item)
+	mbi.render_statistics.current.items += 1
+	list := &mbi.opaque_items if blend == .NONE else &mbi.transparent_items
+	append(list, item)
+	return &list[len(list) - 1]
+}
+
+/*A colour as the GPU multiplies it in: decoded to linear light on PC, which blends in linear, and as it is on the handhelds*/
+@(private)
+calculate_queued_tint :: proc(tint:[4]f32, blend:Blend_Mode) -> [4]f32 {
+	when ODIN_OS == .Windows {
+		// A premultiplied colour's red, green and blue are already times its alpha: decoded as they stand, {a, a, a, a} would
+		// darken twice. Divided out, decoded, and multiplied back, so the fade stays linear in alpha
+		if blend == .PREMULTIPLIED && tint.a > 0 {
+			unmultiplied := calculate_linear_color({tint.r / tint.a, tint.g / tint.a, tint.b / tint.a, tint.a})
+			return {unmultiplied.r * tint.a, unmultiplied.g * tint.a, unmultiplied.b * tint.a, tint.a}
+		}
+		return calculate_linear_color(tint)
 	} else {
-		append(&mbi.transparent_items, item)
+		return tint
 	}
 }
 

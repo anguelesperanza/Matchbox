@@ -60,7 +60,7 @@ Shader_Reflection :: struct {
 */
 Shader_Format :: struct {
 	reflection_version:int, // the .refl file version this engine reads; mbsc writes the same number
-	vertex_attributes:[6]Vertex_Attribute, // what a Vertex, a Lit_Vertex and a Skinned_Vertex have. A shader may read any of these, in any order, and leave some out
+	vertex_attributes:[12]Vertex_Attribute, // what a Vertex, a Lit_Vertex and a Skinned_Vertex have, and a Render_Instance. A shader may read any of these, in any order, and leave some out
 }
 
 @(private)
@@ -274,6 +274,7 @@ Vertex_Attribute :: struct {
 	offset:u32,
 	lit:bool, // only a Lit_Vertex has it: a shader drawing plain Vertex meshes that read it would read the next vertex
 	skinned:bool, // only a Skinned_Vertex has it
+	instance:bool, // a Render_Instance's, read from the second stream once a copy, by the built-in instanced shaders alone
 }
 
 /*
@@ -281,7 +282,7 @@ Vertex_Attribute :: struct {
 	is whether the shader draws Lit_Vertex meshes; one that draws plain Vertex meshes can't read a normal
 */
 @(private)
-find_vertex_attribute :: proc(attribute:Reflected_Attribute, lit:bool, skinned := false) -> (found:Vertex_Attribute, message:string) {
+find_vertex_attribute :: proc(attribute:Reflected_Attribute, lit:bool, skinned := false, instanced := false) -> (found:Vertex_Attribute, message:string) {
 	for candidate in mbi.shader_format.vertex_attributes {
 		if candidate.name == attribute.name {
 			if candidate.lit && lit == false {
@@ -289,6 +290,9 @@ find_vertex_attribute :: proc(attribute:Reflected_Attribute, lit:bool, skinned :
 			}
 			if candidate.skinned && skinned == false {
 				return {}, fmt.tprintf("the shader reads `%s`, which only a skinned mesh's vertices (Skinned_Vertex) have", attribute.name)
+			}
+			if candidate.instance && instanced == false {
+				return {}, fmt.tprintf("the shader reads `%s`, which only the engine's own instanced shaders have", attribute.name)
 			}
 			if candidate.type != attribute.type {
 				return {}, fmt.tprintf("the shader reads `%s` as %s and the engine's vertices have it as %s", attribute.name, attribute.type, candidate.type)

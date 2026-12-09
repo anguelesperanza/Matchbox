@@ -798,6 +798,7 @@ when VITA {
 		end_internal_frame()
 		ensure_screen_scene() // a frame that drew nothing to the screen still has to be presented
 		gfx.end_frame()
+		finish_render_statistics()
 		gfx.swap()
 	}
 

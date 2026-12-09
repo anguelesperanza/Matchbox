@@ -1018,6 +1018,7 @@ when !VITA {
 		end_internal_frame()
 		render_print_log()
 		c3d.C3D_FrameEnd(0)
+		finish_render_statistics()
 	}
 
 	/*

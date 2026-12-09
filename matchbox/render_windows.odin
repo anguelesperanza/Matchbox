@@ -262,6 +262,7 @@ render_end :: proc() {
 	ensure(mbi.render_target_state.is_active == false || mbi.render_target_state.internal_frame, "render_target_end was not called before render_end")
 	end_internal_frame()
 	end_gpu_frame()
+	finish_render_statistics()
 }
 
 /*
@@ -332,6 +333,7 @@ camera_end :: proc() {
 		mbi.skybox.has_pending = false
 		clear(&mbi.opaque_items)
 		clear(&mbi.transparent_items)
+		clear(&mbi.instances)
 		mbi.queued_items = 0
 		clear(&mbi.skin_state.rows)
 		mbi.camera_active = false
@@ -346,43 +348,27 @@ camera_end :: proc() {
 	depth_transparent := Depth_Mode.TRANSPARENT
 
 	sort_render_queue()
+	upload_queued_instances() // before the shadow map, which draws them too
 	set_lights_constants()
 	render_shadow_map()
 	render_ambient_occlusion()
 	draw_pending_skybox() // first, so everything else covers it
 
-	target_pixels := get_draw_size()
-	set_scissor({}, false, target_pixels) // the whole target, until an item says otherwise
+	set_scissor({}, false, get_draw_size()) // the whole target, until an item says otherwise
 
+	// Each run of alike neighbours is one draw (batch_windows.odin); the opaque list holds only items that blend as NONE
 	if mbi.screen_pass {
 		// One order for solid and see-through alike, each with its own blend (order_screen_pass_items says why)
 		ensure(mbi.clip.depth == 0, "clip_start without a clip_end before screen_end")
-		was_clipped := false
-		previous: Clip_Rectangle
-		for item in order_screen_pass_items(mbi.opaque_items[:], mbi.transparent_items[:]) {
-			// The scissor only changes when the clip does, so a list of rows under one clip sets it once
-			if item.clipped != was_clipped || (item.clipped && item.clip != previous) {
-				set_scissor(item.clip, item.clipped, target_pixels)
-				was_clipped = item.clipped
-				previous = item.clip
-			}
-			set_render_state(item.depth_mode.? or_else .DISABLED, item.blend, item.cull, item.stencil)
-			render_item(item)
-		}
+		render_queued_items(order_screen_pass_items(mbi.opaque_items[:], mbi.transparent_items[:]), .DISABLED, true)
 	} else {
-		for item in mbi.opaque_items {
-			set_render_state(item.depth_mode.? or_else depth_opaque, .NONE, item.cull, item.stencil)
-			render_item(item)
-		}
-
-		for item in mbi.transparent_items {
-			set_render_state(item.depth_mode.? or_else depth_transparent, item.blend, item.cull, item.stencil)
-			render_item(item)
-		}
+		render_queued_items(mbi.opaque_items[:], depth_opaque, false)
+		render_queued_items(mbi.transparent_items[:], depth_transparent, false)
 	}
 
 	clear(&mbi.opaque_items)
 	clear(&mbi.transparent_items)
+	clear(&mbi.instances)
 	mbi.queued_items = 0
 	clear(&mbi.skin_state.rows)
 	mbi.camera_active = false

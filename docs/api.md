@@ -199,6 +199,9 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 render_model_animated :: proc(model:Model, animator:Animator, transform:Transform, tint:[4]f32 = {1, 1, 1, 1})
 render_model_at :: proc(model:Model, position:[3]f32, tint:[4]f32 = {1, 1, 1, 1})
 render_model_pivoted :: proc(model:Model, pivot:[3]f32, transform:Transform, tint:[4]f32 = {1, 1, 1, 1})
+// A copy at each transform, each part's copies one draw on PC (instancing.odin); `tints` one a transform, or nil. A skinned part is
+// drawn a copy at a time in its bind pose. The handhelds queue the copies one at a time
+render_model_instanced :: proc(model:Model, transforms:[]Transform, tints:[][4]f32 = nil, tint:[4]f32 = {1, 1, 1, 1})
 create_model_from_mesh :: proc{create_model_from_mesh_u16, create_model_from_mesh_u32}   // indices []u16 or []u32
 create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Model)
 destroy_model :: proc(model:Model)
@@ -217,6 +220,9 @@ steer_character :: proc(controls:^Character_Controls, input:[2]f32, camera:Camer
 walk_character :: proc(controls:^Character_Controls, position:^[3]f32, speed:f32, camera:Camera, delta_time:f32)
 
 render_mesh :: proc(mesh:Mesh, model:matrix[4, 4]f32 = linalg.MATRIX4F32_IDENTITY, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1}, material:Material = mbi.model_settings.default_material, emissive_texture:Texture = {})
+// A copy of `mesh` at each model matrix in one draw on PC, lit and shadowed as render_mesh; `tints` one a copy (times `tint`) or nil.
+// No skinned mesh; a set_shader game shader is not applied to the copies; nothing is culled. The handhelds draw a copy at a time
+render_mesh_instanced :: proc(mesh:Mesh, models:[]matrix[4, 4]f32, tints:[][4]f32 = nil, tint:[4]f32 = {1, 1, 1, 1}, blend:Blend_Mode = .NONE, cull:Cull_Mode = .BACK, texture:Texture = {}, uv_rectangle:[4]f32 = {0, 0, 1, 1}, material:Material = mbi.model_settings.default_material, emissive_texture:Texture = {})
 
 // Draw state, recorded on everything queued while it holds, as set_shader is (render.odin). Blend_Mode is NONE, ALPHA, ADDITIVE,
 // MULTIPLY, PREMULTIPLIED; set_blend_mode is how sprites, billboards, shapes and text choose one. Stencil_Settings{compare:Stencil_Compare,
@@ -256,6 +262,11 @@ load_shader_checked :: proc(name:string) -> (Shader, bool)
 destroy_shader :: proc(shader:Shader)
 set_shader :: proc(shader:Shader)
 get_gpu_times :: proc() -> [2]f32
+// The last frame's Render_Statistics{draw_calls:int, items:int}: draws handed to the GPU (shadow maps and ambient occlusion left
+// out) and the sprites, shapes, glyphs, tiles, mesh parts and instanced copies queued. On PC camera_end merges each run of alike
+// neighbours (same mesh, texture, shader, blend, depth, stencil, cull, clip, cutoff and material) into one instanced draw, without
+// changing what is painted over what; the handhelds batch sprite quads
+get_render_statistics :: proc() -> Render_Statistics
 render_start :: proc()
 render_end :: proc()
 clear_background :: proc(color:[4]f32)

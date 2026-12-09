@@ -1,0 +1,62 @@
+mbs-reflection 1
+target pc
+
+attribute position [3]f32
+attribute texcoord [2]f32
+attribute color [4]f32
+attribute normal [3]f32
+attribute instance_model_x [4]f32
+attribute instance_model_y [4]f32
+attribute instance_model_z [4]f32
+attribute instance_model_w [4]f32
+attribute instance_tint [4]f32
+attribute instance_uv_rectangle [4]f32
+
+block frame 0 144
+block render 1 128
+block lights 3 13312
+
+value frame view_projection matrix[4,4]f32 0 64 0 0
+value frame time f32 64 4 0 0
+value frame view matrix[4,4]f32 80 64 0 0
+value render model matrix[4,4]f32 0 64 0 0
+value render tint [4]f32 64 16 0 0
+value render uv_rectangle [4]f32 80 16 0 0
+value render alpha_cutoff f32 96 4 0 0
+value render shininess f32 100 4 0 0
+value render specular_strength f32 104 4 0 0
+value render emissive [4]f32 112 16 0 0
+value lights ambient [4]f32 0 16 0 0
+value lights direction [4]f32 16 1024 64 16
+value lights diffuse [4]f32 1040 1024 64 16
+value lights specular [4]f32 2064 1024 64 16
+value lights position [4]f32 3088 1024 64 16
+value lights cone [4]f32 4112 1024 64 16
+value lights count i32 5136 4 0 0
+value lights ground [4]f32 5152 16 0 0
+value lights up [4]f32 5168 16 0 0
+value lights fog_color [4]f32 5184 16 0 0
+value lights fog_range [4]f32 5200 16 0 0
+value lights shadow_params [4]f32 5216 16 0 0
+value lights eye_to_world_x [4]f32 5232 16 0 0
+value lights eye_to_world_y [4]f32 5248 16 0 0
+value lights eye_to_world_z [4]f32 5264 16 0 0
+value lights volume_params [4]f32 5280 16 0 0
+value lights eye_to_clip_x [4]f32 5296 16 0 0
+value lights eye_to_clip_y [4]f32 5312 16 0 0
+value lights eye_to_clip_w [4]f32 5328 16 0 0
+value lights occlusion_params [4]f32 5344 16 0 0
+value lights dither_params [4]f32 5360 16 0 0
+value lights volume_min [4]f32 5376 256 16 16
+value lights volume_max [4]f32 5632 256 16 16
+value lights volume_color [4]f32 5888 256 16 16
+value lights shadow_light [4]f32 6144 1024 64 16
+value lights tile_x [4]f32 7168 1024 64 16
+value lights tile_y [4]f32 8192 1024 64 16
+value lights tile_z [4]f32 9216 1024 64 16
+value lights tile_w [4]f32 10240 1024 64 16
+value lights tile_rect [4]f32 11264 1024 64 16
+value lights tile_depth [4]f32 12288 1024 64 16
+
+texture tex 0
+sampler 0

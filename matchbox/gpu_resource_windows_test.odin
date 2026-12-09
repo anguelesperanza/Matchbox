@@ -179,14 +179,14 @@ upload_memory_grows_then_settles_into_one_chunk :: proc(t: ^testing.T) {
 		allocation.memory[0] = u8(written)
 		written += 1
 	}
-	testing.expect_value(t, len(upload.chunks), 2)
+	testing.expect_value(t, len(upload.constants.chunks), 2)
 
 	reset_gpu_upload_memory(upload)
-	testing.expect_value(t, len(upload.chunks), 1)
-	testing.expect_value(t, upload.chunks[0].size, chunk_size * 2)
-	testing.expect_value(t, upload.used, 0)
+	testing.expect_value(t, len(upload.constants.chunks), 1)
+	testing.expect_value(t, upload.constants.chunks[0].size, chunk_size * 2)
+	testing.expect_value(t, upload.constants.used, 0)
 	for _ in 0 ..< written do allocate_gpu_upload(upload, piece)
-	testing.expect_value(t, len(upload.chunks), 1)
+	testing.expect_value(t, len(upload.constants.chunks), 1)
 	unmap_gpu_upload_memory(upload)
 }
 

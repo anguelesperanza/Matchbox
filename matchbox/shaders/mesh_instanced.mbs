@@ -1,0 +1,59 @@
+// mesh.mbs drawing many copies in one draw (PC only): each copy's model, tint and uv rectangle arrive as instance
+// attributes instead of from the render block. The engine draws a run of alike sprites, shapes and glyphs with it, and
+// render_mesh_instanced's copies while lighting is off. The matrix is rebuilt and multiplied as mesh.mbs multiplies its
+// own, so a batched sprite lands on exactly the pixels it would have drawn alone
+
+@(texture = 0) tex:Texture2D
+
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv: [2]f32 `attr:"texcoord"`,
+	color: [4]f32 `attr:"color"`,
+	model_x: [4]f32 `attr:"instance_model_x"`,
+	model_y: [4]f32 `attr:"instance_model_y"`,
+	model_z: [4]f32 `attr:"instance_model_z"`,
+	model_w: [4]f32 `attr:"instance_model_w"`,
+	tint: [4]f32 `attr:"instance_tint"`,
+	uv_rectangle: [4]f32 `attr:"instance_uv_rectangle"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	uv: [2]f32 `out:"texcoord0"`,
+	color: [4]f32 `out:"color"`,
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection:matrix[4,4]f32
+}
+
+// Only alpha_cutoff is read: it is the same for every copy of a draw
+@(uniform = .RENDER) render: struct {
+	model: matrix[4,4]f32,
+	tint: [4]f32,
+	uv_rectangle: [4]f32,
+	alpha_cutoff: f32,
+}
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+
+	// The attributes are the matrix's columns; a matrix literal is written a row at a time
+	model := matrix[4,4]f32{
+		input.model_x.x, input.model_y.x, input.model_z.x, input.model_w.x,
+		input.model_x.y, input.model_y.y, input.model_z.y, input.model_w.y,
+		input.model_x.z, input.model_y.z, input.model_z.z, input.model_w.z,
+		input.model_x.w, input.model_y.w, input.model_z.w, input.model_w.w,
+	}
+	world := model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * input.tint
+	output.uv = lerp(input.uv_rectangle.xy, input.uv_rectangle.zw, input.uv)
+	return output
+}
+
+fragment_main :: proc(v:Varying) -> [4]f32 {
+	color := sample(tex, v.uv) * v.color
+	if color.a < render.alpha_cutoff do discard()
+	return color
+}

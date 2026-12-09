@@ -39,6 +39,7 @@ Matchbox_Info :: struct {
 	transparent_items:[dynamic]Render_Item,
 	queued_items:int, // how many draws this pass has queued: the order a screen pass paints equal depths in (render.odin)
 	draw_count:int, // draws handed to the GPU since init, counted in render_item: what a check measures batching by, not for games
+	render_statistics:Render_Statistics_State, // this frame's draws and items, and the last frame's for get_render_statistics (render.odin)
 	clip:Clip_State, // clip_start's rectangles and what the screen pass is drawn through (clip.odin)
 	pixel_scale:f32,
 	screen_height:f32,

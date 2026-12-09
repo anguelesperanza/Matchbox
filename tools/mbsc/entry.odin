@@ -3,6 +3,7 @@ package mbsc
 import "core:fmt"
 import "core:odin/ast"
 import "core:odin/tokenizer"
+import "core:slice"
 import "core:strings"
 
 // The entry points and the two structs that connect them (part 1, section 4):
@@ -263,6 +264,20 @@ check_vertex_input :: proc(module: ^Module, info: ^Struct_Info) {
 				"each field of the vertex input is one attribute of the mesh, named by its tag",
 				fmt.aprintf("write `%s: %s `attr:\"%s\"``", field.name, field.type_text, guess_attribute(field.name)),
 			)
+			continue
+		}
+		if slice.contains(INSTANCE_ATTRIBUTES[:], field.attr) {
+			if module.target != .PC {
+				error(
+					module,
+					"MBS-E24",
+					fmt.aprintf("`%s` is an instance attribute, which only PC draws with", field.attr),
+					field.node,
+					"PC only",
+					"the 3DS and the Vita draw each copy of an instanced mesh on its own, so no attribute steps once an instance",
+					"build this shader for `-target:pc` only",
+				)
+			}
 			continue
 		}
 		check_tag_value(module, field, "attr", field.attr, VERTEX_ATTRIBUTES[:], "attribute")

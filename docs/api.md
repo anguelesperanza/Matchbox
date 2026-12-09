@@ -256,6 +256,28 @@ render_circle :: proc(position:[3]f32, radius:f32, color:[4]f32)
 render_triangle :: proc(a, b, c:[3]f32, color:[4]f32)
 render_line :: proc(start, end:[3]f32, thickness:f32, color:[4]f32)
 render_rectangle_outline :: proc(min, max:[2]f32, z:f32, thickness:f32, color:[4]f32)
+render_rounded_rectangle :: proc(position:[3]f32, size:[2]f32, radius:f32, color:[4]f32, pivot:[2]f32 = {0.5, 0.5})
+render_rounded_rectangle_outline :: proc(min, max:[2]f32, z:f32, radius, thickness:f32, color:[4]f32)
+render_arc :: proc(position:[3]f32, radius, thickness, start_angle, end_angle:f32, color:[4]f32)
+render_sector :: proc(position:[3]f32, radius, start_angle, end_angle:f32, color:[4]f32)
+render_polygon :: proc(position:[3]f32, radius:f32, sides:int, color:[4]f32, rotation:f32 = 0)
+render_gradient_rectangle :: proc(position:[3]f32, size:[2]f32, from, to:[4]f32, vertical := false, pivot:[2]f32 = {0.5, 0.5})
+
+create_image :: proc(width, height:i32, color := [4]f32{0, 0, 0, 0}, allocator := context.allocator) -> (image:Image)
+destroy_image :: proc(image:^Image)
+render_image_pixel :: proc(image:^Image, position:[2]i32, color:[4]f32)
+render_image_rectangle :: proc(image:^Image, position, size:[2]f32, color:[4]f32)
+render_image_rectangle_outline :: proc(image:^Image, position, size:[2]f32, thickness:f32, color:[4]f32)
+render_image_circle :: proc(image:^Image, centre:[2]f32, radius:f32, color:[4]f32)
+render_image_circle_outline :: proc(image:^Image, centre:[2]f32, radius, thickness:f32, color:[4]f32)
+render_image_triangle :: proc(image:^Image, a, b, c:[2]f32, color:[4]f32)
+render_image_line :: proc(image:^Image, start, end:[2]f32, thickness:f32, color:[4]f32)
+render_image_onto :: proc(destination:^Image, source:Image, position:[2]i32)
+create_image_font :: proc(bytes:[]u8) -> (font:Image_Font, ok:bool)   // PC
+destroy_image_font :: proc(font:^Image_Font)
+calculate_image_text_size :: proc(font:Image_Font, text:string, size:f32) -> [2]f32   // PC
+render_image_text :: proc(image:^Image, font:Image_Font, text:string, position:[2]f32, size:f32, color:[4]f32)   // PC
+write_image_png :: proc(image:Image, path:string) -> bool   // PC
 
 is_model_skinned :: proc(model:Model) -> bool
 

@@ -64,6 +64,11 @@ when VITA {
 		delete(circle_vertices)
 		delete(circle_indices)
 
+		fade_vertices, fade_indices := create_fade_geometry()
+		mbi.fade_mesh = create_mesh(fade_vertices, fade_indices)
+		delete(fade_vertices)
+		delete(fade_indices)
+
 		start_clock(&mbi.clock, vito.time_us(), 1_000_000) // microseconds
 
 		// Odin's random generator seeds itself from the system's entropy the first time it is
@@ -94,6 +99,7 @@ when VITA {
 		sce.sceGxmDisplayQueueFinish()
 		destroy_mesh(mbi.triangle_mesh)
 		destroy_mesh(mbi.circle_mesh)
+		destroy_mesh(mbi.fade_mesh)
 		destroy_mesh(mbi.sprite_mesh)
 		for uid, index in mbi.quad_batch.memory.uids do if mbi.quad_batch.memory.blocks[index] != nil do gfx.free(uid)
 		delete(mbi.line_batch.segments)

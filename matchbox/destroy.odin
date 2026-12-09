@@ -25,4 +25,6 @@ destroy :: proc {
 	destroy_shader,
 	destroy_data_bytes,
 	destroy_data_text,
+	destroy_image,
+	destroy_image_font,
 }

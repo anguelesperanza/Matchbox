@@ -100,6 +100,11 @@ when !VITA {
 		delete(circle_vertices)
 		delete(circle_indices)
 
+		fade_vertices, fade_indices := create_fade_geometry()
+		mbi.fade_mesh = create_mesh(fade_vertices, fade_indices)
+		delete(fade_vertices)
+		delete(fade_indices)
+
 		// The print log's text: the system font, 1 unit a screen pixel (render_print_log)
 		mbi.print_log.font = create_font(DEFAULT_FONT_BYTES, mbi.print_log_settings.pixel_size, 1)
 
@@ -138,6 +143,7 @@ when !VITA {
 		mbi.print_log.font = {}
 		destroy_mesh(mbi.triangle_mesh)
 		destroy_mesh(mbi.circle_mesh)
+		destroy_mesh(mbi.fade_mesh)
 		destroy_mesh(mbi.sprite_mesh)
 		if mbi.quad_batch.memory.block != nil do ctru.linearFree(mbi.quad_batch.memory.block)
 		delete(mbi.line_batch.segments)

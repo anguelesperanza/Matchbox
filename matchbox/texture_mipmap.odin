@@ -84,7 +84,7 @@ calculate_half_size_pixels :: proc(source:[]u8, source_size, size:[2]i32, alloca
 }
 
 /*One sRGB byte as linear light, 0..1*/
-@(private = "file")
+@(private)
 calculate_srgb_to_linear :: proc(value:u8) -> f32 {
 	v := f32(value) / 255
 	if v <= 0.04045 do return v / 12.92
@@ -92,7 +92,7 @@ calculate_srgb_to_linear :: proc(value:u8) -> f32 {
 }
 
 /*Linear light, 0..1, as an sRGB byte*/
-@(private = "file")
+@(private)
 calculate_linear_to_srgb :: proc(value:f32) -> u8 {
 	v := clamp(value, 0, 1)
 	encoded := v * 12.92 if v <= 0.0031308 else 1.055 * math.pow(v, 1 / 2.4) - 0.055

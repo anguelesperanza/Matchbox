@@ -32,7 +32,7 @@ stop_test_gpu :: proc() {
 	destroy_ambient_occlusion_map(programs = true)
 	destroy_skybox_state()
 	destroy_built_in_meshes()
-	mbi.sprite_mesh, mbi.triangle_mesh, mbi.line_mesh, mbi.circle_mesh = {}, {}, {}, {}
+	mbi.sprite_mesh, mbi.triangle_mesh, mbi.line_mesh, mbi.circle_mesh, mbi.fade_mesh = {}, {}, {}, {}, {}
 	destroy_gpu()
 	// What cleanup frees besides the GPU's objects
 	delete(mbi.opaque_items)

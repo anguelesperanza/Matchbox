@@ -135,3 +135,158 @@ render_rectangle_outline :: proc(min, max:[2]f32, z:f32, thickness:f32, color:[4
 	render_rectangle({min.x, min.y + thickness, z}, {thickness, side_height}, color, pivot = {0, 0}) // left
 	render_rectangle({max.x - thickness, min.y + thickness, z}, {thickness, side_height}, color, pivot = {0, 0}) // right
 }
+
+/*
+	How many straight pieces an arc of `radius` through `angle` radians is drawn with: the count render_circle_outline
+	gives a whole circle, shared out by the angle, so a corner of a rounded rectangle is as smooth as a circle of its size.
+	There is no `segments` argument on purpose: a count chosen for one size of UI is wrong once the UI scales
+*/
+@(private)
+calculate_arc_segments :: proc(radius, angle:f32) -> int {
+	whole := f32(clamp(int(radius * 8), 16, 96))
+	return max(1, int(math.ceil(whole * abs(angle) / math.TAU)))
+}
+
+/*A point `radius` from `centre` at `angle` radians, counter-clockwise from +x*/
+@(private)
+calculate_arc_point :: proc(centre:[3]f32, radius, angle:f32) -> [3]f32 {
+	return centre + {math.cos(angle), math.sin(angle), 0} * radius
+}
+
+/*
+	A filled slice of a circle from `start_angle` to `end_angle` (radians, counter-clockwise from +x; either way round).
+	A fan of triangles from the centre, none overlapping, so a see-through colour stays even
+*/
+render_sector :: proc(position:[3]f32, radius, start_angle, end_angle:f32, color:[4]f32) {
+	if radius <= 0 || start_angle == end_angle do return
+	segments := calculate_arc_segments(radius, end_angle - start_angle)
+	for index in 0 ..< segments {
+		a := start_angle + (end_angle - start_angle) * f32(index) / f32(segments)
+		b := start_angle + (end_angle - start_angle) * f32(index + 1) / f32(segments)
+		render_triangle(position, calculate_arc_point(position, radius, a), calculate_arc_point(position, radius, b), color)
+	}
+}
+
+/*
+	Part of a ring: render_circle_outline from `start_angle` to `end_angle` (radians, counter-clockwise from +x),
+	`thickness` wide inside `radius`. A thickness of the radius or more is a sector
+*/
+render_arc :: proc(position:[3]f32, radius, thickness, start_angle, end_angle:f32, color:[4]f32) {
+	if radius <= 0 || thickness <= 0 || start_angle == end_angle do return
+	if thickness >= radius {
+		render_sector(position, radius, start_angle, end_angle, color)
+		return
+	}
+	inner := radius - thickness
+	segments := calculate_arc_segments(radius, end_angle - start_angle)
+	for index in 0 ..< segments {
+		a := start_angle + (end_angle - start_angle) * f32(index) / f32(segments)
+		b := start_angle + (end_angle - start_angle) * f32(index + 1) / f32(segments)
+		outer_a, outer_b := calculate_arc_point(position, radius, a), calculate_arc_point(position, radius, b)
+		inner_a, inner_b := calculate_arc_point(position, inner, a), calculate_arc_point(position, inner, b)
+		render_triangle(outer_a, outer_b, inner_a, color)
+		render_triangle(inner_a, outer_b, inner_b, color)
+	}
+}
+
+/*A regular polygon of `sides` corners `radius` from `position`, the first at `rotation` radians counter-clockwise from +x*/
+render_polygon :: proc(position:[3]f32, radius:f32, sides:int, color:[4]f32, rotation:f32 = 0) {
+	if radius <= 0 do return
+	count := max(sides, 3)
+	for index in 0 ..< count {
+		a := rotation + math.TAU * f32(index) / f32(count)
+		b := rotation + math.TAU * f32(index + 1) / f32(count)
+		render_triangle(position, calculate_arc_point(position, radius, a), calculate_arc_point(position, radius, b), color)
+	}
+}
+
+/*
+	A filled rectangle with its corners rounded to `radius` world units, at most half its shorter side. `pivot` as in
+	render_rectangle (no rotation: a rounded panel is a UI thing). A cross of three rectangles and a sector in each corner,
+	none overlapping, so a see-through colour has no darker seams
+*/
+render_rounded_rectangle :: proc(position:[3]f32, size:[2]f32, radius:f32, color:[4]f32, pivot:[2]f32 = {0.5, 0.5}) {
+	if size.x <= 0 || size.y <= 0 do return
+	r := clamp(radius, 0, min(size.x, size.y) / 2)
+	low := [2]f32{position.x, position.y} - pivot * size
+	z := position.z
+	if r <= 0 {
+		render_rectangle({low.x, low.y, z}, size, color, pivot = {0, 0})
+		return
+	}
+	high := low + size
+	render_rounded_strip({low.x + r, low.y, z}, {size.x - r * 2, size.y}, color)
+	render_rounded_strip({low.x, low.y + r, z}, {r, size.y - r * 2}, color)
+	render_rounded_strip({high.x - r, low.y + r, z}, {r, size.y - r * 2}, color)
+	quarter :: math.PI / 2
+	render_sector({low.x + r, low.y + r, z}, r, quarter * 2, quarter * 3, color)
+	render_sector({high.x - r, low.y + r, z}, r, quarter * 3, quarter * 4, color)
+	render_sector({high.x - r, high.y - r, z}, r, 0, quarter, color)
+	render_sector({low.x + r, high.y - r, z}, r, quarter, quarter * 2, color)
+}
+
+/*A rectangle from its bottom left that may have nothing to draw: a rounded rectangle whose radius is half its side has an empty middle*/
+@(private)
+render_rounded_strip :: proc(bottom_left:[3]f32, size:[2]f32, color:[4]f32) {
+	if size.x <= 0 || size.y <= 0 do return
+	render_rectangle(bottom_left, size, color, pivot = {0, 0})
+}
+
+/*
+	The outline of a rounded rectangle from `min` (bottom left) to `max` (top right), `thickness` wide inside its edge, as
+	render_rectangle_outline. A thickness of half the shorter side or more fills it. A thickness past the radius keeps the
+	outside round and leaves the inside square: the corner is a full sector with a filler beside it, still nothing drawn twice
+*/
+render_rounded_rectangle_outline :: proc(min, max:[2]f32, z:f32, radius, thickness:f32, color:[4]f32) {
+	size := max - min
+	if size.x <= 0 || size.y <= 0 || thickness <= 0 do return
+	shorter := size.x if size.x < size.y else size.y // `min` and `max` are the corners here, as in render_rectangle_outline
+	r := clamp(radius, 0, shorter / 2)
+	if r <= 0 {
+		render_rectangle_outline(min, max, z, thickness, color)
+		return
+	}
+	if thickness * 2 >= shorter {
+		render_rounded_rectangle({min.x, min.y, z}, size, r, color, pivot = {0, 0})
+		return
+	}
+	t := thickness
+	side := r if r > t else t // where the side strips start, above the corner and the bottom strip
+	render_rounded_strip({min.x + r, min.y, z}, {size.x - r * 2, t}, color) // bottom
+	render_rounded_strip({min.x + r, max.y - t, z}, {size.x - r * 2, t}, color) // top
+	render_rounded_strip({min.x, min.y + side, z}, {t, size.y - side * 2}, color) // left
+	render_rounded_strip({max.x - t, min.y + side, z}, {t, size.y - side * 2}, color) // right
+	if t > r {
+		// Between the corner's sector and the side strip, the part of the thick edge the corner does not reach
+		render_rounded_strip({min.x, min.y + r, z}, {r, t - r}, color)
+		render_rounded_strip({max.x - r, min.y + r, z}, {r, t - r}, color)
+		render_rounded_strip({min.x, max.y - t, z}, {r, t - r}, color)
+		render_rounded_strip({max.x - r, max.y - t, z}, {r, t - r}, color)
+	}
+	quarter :: math.PI / 2
+	band := t if t < r else r
+	render_arc({min.x + r, min.y + r, z}, r, band, quarter * 2, quarter * 3, color)
+	render_arc({max.x - r, min.y + r, z}, r, band, quarter * 3, quarter * 4, color)
+	render_arc({max.x - r, max.y - r, z}, r, band, 0, quarter, color)
+	render_arc({min.x + r, max.y - r, z}, r, band, quarter, quarter * 2, color)
+}
+
+/*
+	A rectangle shading from `from` to `to`: left to right, or top to bottom when `vertical`. `from` is filled, then `to`
+	laid over it through mbi.fade_mesh, a quad clear at one end and solid at the other. The blend happens where the
+	picture is stored (linear on PC), so with an opaque `from` the middle is exactly halfway in linear light; a see-through
+	`from` comes close but not exactly, as the overlay is blended over whatever `from` let through. A mesh with a colour
+	per corner would be exact, but a mesh is a GPU object, and making one per call is the cost this avoids
+*/
+render_gradient_rectangle :: proc(position:[3]f32, size:[2]f32, from, to:[4]f32, vertical := false, pivot:[2]f32 = {0.5, 0.5}) {
+	if size.x <= 0 || size.y <= 0 do return
+	render_rectangle(position, size, from, pivot = pivot)
+	centre := [2]f32{position.x, position.y} + ({0.5, 0.5} - pivot) * size
+	// The fade runs clear at -x to solid at +x; a quarter turn clockwise puts solid at the bottom, for top to bottom
+	turn := calculate_rotation_axis_angle({0, 0, 1}, -math.PI / 2 if vertical else 0)
+	scale := [3]f32{size.y, size.x, 1} if vertical else [3]f32{size.x, size.y, 1}
+	model := calculate_model_matrix({centre.x, centre.y, position.z}, turn, scale)
+	if is_quad_outside_view(model) do return
+	// Blended whatever `to`'s alpha is: the fade itself is see-through
+	queue_render(mbi.fade_mesh, model, to, .ALPHA, .NONE, {}, {0, 0, 1, 1}, 0)
+}

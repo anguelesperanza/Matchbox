@@ -183,12 +183,18 @@ create_built_in_meshes :: proc() {
 	mbi.circle_mesh = create_mesh(circle_vertices, circle_indices)
 	delete(circle_vertices)
 	delete(circle_indices)
+
+	fade_vertices, fade_indices := create_fade_geometry()
+	mbi.fade_mesh = create_mesh(fade_vertices, fade_indices)
+	delete(fade_vertices)
+	delete(fade_indices)
 }
 
 @(private)
 destroy_built_in_meshes :: proc() {
 	destroy_mesh(mbi.triangle_mesh)
 	destroy_mesh(mbi.circle_mesh)
+	destroy_mesh(mbi.fade_mesh)
 	destroy_mesh(mbi.line_mesh)
 	destroy_mesh(mbi.sprite_mesh)
 }

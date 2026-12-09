@@ -62,6 +62,42 @@ render_triangle :: proc(a, b, c: [2]f32, fill: [4]f32) {
 	mb.render_triangle({a.x, a.y, 0}, {b.x, b.y, 0}, {c.x, c.y, 0}, fill)
 }
 
+/*A rectangle with its corners rounded to `radius` units (at most half its shorter side)*/
+render_rounded_rectangle :: proc(rectangle: Rectangle, radius: f32, fill: [4]f32) {
+	if !is_drawing() || fill.a <= 0 do return
+	mb.render_rounded_rectangle({rectangle.min.x, rectangle.min.y, 0}, calculate_rectangle_size(rectangle), radius, fill, pivot = {0, 0})
+}
+
+/*A rounded rectangle's border, `thickness` wide inside its edge*/
+render_rounded_rectangle_border :: proc(rectangle: Rectangle, radius: f32, color: [4]f32, thickness: f32) {
+	if !is_drawing() || color.a <= 0 do return
+	mb.render_rounded_rectangle_outline(rectangle.min, rectangle.max, 0, radius, thickness, color)
+}
+
+/*Part of a circle's outline, `thickness` wide inside `radius`; angles in radians, counter-clockwise from +x as the screen pass is y up*/
+render_arc :: proc(centre: [2]f32, radius, start_angle, end_angle: f32, color: [4]f32, thickness: f32 = 1) {
+	if !is_drawing() do return
+	mb.render_arc({centre.x, centre.y, 0}, radius, thickness, start_angle, end_angle, color)
+}
+
+/*A filled slice of a circle; angles as render_arc*/
+render_sector :: proc(centre: [2]f32, radius, start_angle, end_angle: f32, fill: [4]f32) {
+	if !is_drawing() do return
+	mb.render_sector({centre.x, centre.y, 0}, radius, start_angle, end_angle, fill)
+}
+
+/*A regular polygon, its first corner at `rotation` radians*/
+render_polygon :: proc(centre: [2]f32, radius: f32, sides: int, fill: [4]f32, rotation: f32 = 0) {
+	if !is_drawing() do return
+	mb.render_polygon({centre.x, centre.y, 0}, radius, sides, fill, rotation)
+}
+
+/*A rectangle shading from `from` to `to`, left to right, or top to bottom when `vertical` (see mb.render_gradient_rectangle)*/
+render_gradient :: proc(rectangle: Rectangle, from, to: [4]f32, vertical := false) {
+	if !is_drawing() do return
+	mb.render_gradient_rectangle({rectangle.min.x, rectangle.min.y, 0}, calculate_rectangle_size(rectangle), from, to, vertical, pivot = {0, 0})
+}
+
 /*A texture, such as a render target's, filling a rectangle the right way up*/
 render_texture :: proc(texture: mb.Texture, rectangle: Rectangle, tint: [4]f32 = WHITE) {
 	if !is_drawing() || texture.width <= 0 do return

@@ -98,6 +98,14 @@ create_quad_geometry :: proc(size:f32 = 1, color:[4]f32 = {1, 1, 1, 1}, allocato
 	return
 }
 
+/*The unit quad, clear on the left and solid on the right, which render_gradient_rectangle lays the second colour through*/
+create_fade_geometry :: proc(allocator := context.allocator) -> (vertices:[]Vertex, indices:[]u16) {
+	vertices, indices = create_quad_geometry(allocator = allocator)
+	vertices[0].color.a = 0 // bottom left
+	vertices[3].color.a = 0 // top left
+	return
+}
+
 /*A right triangle with corners (0,0), (1,0) and (0,1). render_triangle maps it onto any three points*/
 create_triangle_geometry :: proc(allocator := context.allocator) -> (vertices:[]Vertex, indices:[]u16) {
 	vertices = make([]Vertex, 3, allocator)

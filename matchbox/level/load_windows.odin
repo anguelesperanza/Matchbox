@@ -8,7 +8,6 @@ package level
 	here and nowhere the handheld build reaches.
 */
 
-import "core:log"
 import "core:os"
 import "core:strings"
 
@@ -31,11 +30,11 @@ save_level :: proc(level: Level, path: string, instancing := true, allocator := 
 
 	// The os error is logged rather than returned: Level_Error is the same on every target, and the handhelds have no core:os
 	if err := os.write_entire_file(temporary, data); err != nil {
-		log.errorf("could not write %q: %v", temporary, err)
+		log_message(.Error, "could not write %q: %v", temporary, err)
 		return .NOT_WRITTEN
 	}
 	if err := os.rename(temporary, path); err != nil {
-		log.errorf("could not rename %q to %q: %v", temporary, path, err)
+		log_message(.Error, "could not rename %q to %q: %v", temporary, path, err)
 		return .NOT_WRITTEN
 	}
 	return nil

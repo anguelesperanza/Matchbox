@@ -21,7 +21,6 @@ package matchbox
 	plays clips baked into its model file. The maths is in docs/the_game_port_plan.md and vrm.md on `main`.
 */
 
-import "core:log"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
@@ -213,7 +212,7 @@ build_gltf_node_skeleton :: proc(file:^gltf.Data) -> Skeleton {
 @(private)
 adopt_rest_pose :: proc(skeleton:^Skeleton, reference:Skeleton) {
 	if len(reference.rest) == 0 {
-		log.error("the rest pose file has no skeleton; keeping the clip file's own rest")
+		log_message(.Error, "the rest pose file has no skeleton; keeping the clip file's own rest")
 		return
 	}
 
@@ -233,7 +232,7 @@ adopt_rest_pose :: proc(skeleton:^Skeleton, reference:Skeleton) {
 			replaced += 1
 		}
 	}
-	log.infof("adopted a rest pose for %v of %v nodes", replaced, len(skeleton.names))
+	log_message(.Info, "adopted a rest pose for %v of %v nodes", replaced, len(skeleton.names))
 }
 
 /*
@@ -416,10 +415,10 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 	}
 
 	if dropped_translation > 0 {
-		log.warnf("retarget_animations: dropped %v translation track(s) on a node other than the mapped hips; only hips translation is retargeted", dropped_translation)
+		log_message(.Warning, "retarget_animations: dropped %v translation track(s) on a node other than the mapped hips; only hips translation is retargeted", dropped_translation)
 	}
 	if dropped_scale > 0 {
-		log.warnf("retarget_animations: dropped %v scale track(s); scale retargeting is not supported", dropped_scale)
+		log_message(.Warning, "retarget_animations: dropped %v scale track(s); scale retargeting is not supported", dropped_scale)
 	}
 
 	// The old slice only; its clips were copied into `result` by value and are the model's still

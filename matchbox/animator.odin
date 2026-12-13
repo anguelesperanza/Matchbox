@@ -25,7 +25,6 @@ package matchbox
 	(docs/g6_skinned_animation_plan.md, the layer addendum)
 */
 
-import "core:log"
 import "core:math/linalg"
 
 /*One clip being played and how far into it. `clip` indexes `model.animations`, -1 for nothing to play*/
@@ -263,7 +262,7 @@ calculate_node_world_matrix :: proc(model:Model, animator:Animator, node:u32, tr
 play_animation :: proc(animator:^Animator, model:Model, name:string, looping := true) -> bool {
 	index, found := get_animation_index(model, name)
 	if found == false {
-		log.errorf("model has no animation named %q", name)
+		log_message(.Error, "model has no animation named %q", name)
 		return false
 	}
 	play_animation_index(animator, model, index, looping)
@@ -424,7 +423,7 @@ update_animation_layer :: proc(animator:^Animator, model:Model, index:int, delta
 play_animation_layer :: proc(animator:^Animator, model:Model, layer:int, name:string, mask:[]f32 = nil, mode := Animation_Layer_Mode.REPLACE, looping := true) -> bool {
 	index, found := get_animation_index(model, name)
 	if found == false {
-		log.errorf("model has no animation named %q", name)
+		log_message(.Error, "model has no animation named %q", name)
 		return false
 	}
 	return play_animation_layer_index(animator, model, layer, index, mask, mode, looping)
@@ -433,14 +432,14 @@ play_animation_layer :: proc(animator:^Animator, model:Model, layer:int, name:st
 /*The same by clip index*/
 play_animation_layer_index :: proc(animator:^Animator, model:Model, layer:int, index:int, mask:[]f32 = nil, mode := Animation_Layer_Mode.REPLACE, looping := true) -> bool {
 	if layer < 0 || layer >= len(animator.layers) || len(animator.layers[layer].mask) == 0 {
-		log.errorf("no animation layer %d on this animator (limit %d, and a model with no skeleton has none)", layer, mbi.skin_settings.layer_limit)
+		log_message(.Error, "no animation layer %d on this animator (limit %d, and a model with no skeleton has none)", layer, mbi.skin_settings.layer_limit)
 		return false
 	}
 	if index < 0 || index >= len(model.animations) do return false
 
 	slot := &animator.layers[layer]
 	if mask != nil && len(mask) != len(slot.mask) {
-		log.errorf("an animation mask has %d weights, the skeleton has %d nodes", len(mask), len(slot.mask))
+		log_message(.Error, "an animation mask has %d weights, the skeleton has %d nodes", len(mask), len(slot.mask))
 		return false
 	}
 
@@ -549,7 +548,7 @@ calculate_animation_mask_named :: proc(model:Model, names:[]string, allocator :=
 	for name in names {
 		node, found := get_node_index(model, name)
 		if found == false {
-			log.errorf("model has no node named %q", name)
+			log_message(.Error, "model has no node named %q", name)
 			continue
 		}
 		mask[node] = 1

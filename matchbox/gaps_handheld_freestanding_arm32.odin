@@ -2,7 +2,6 @@
 
 package matchbox
 
-import "core:log"
 import "core:strings"
 
 /*What the handhelds cannot do yet: each is declared, does the nearest thing and logs one warning on its first use (parity_plan.md P-D2)*/
@@ -33,7 +32,7 @@ Target_Gap :: enum {
 warn_target_gap :: proc(gap:Target_Gap, message:string) {
 	if gap in mbi.warned_gaps do return
 	mbi.warned_gaps += {gap}
-	log.warn(message)
+	log_message(.Warning, "%s", message)
 }
 
 /*Empty, and warns once: P7 lists romfs on the 3DS and app0: on the Vita. The same signature as PC's*/

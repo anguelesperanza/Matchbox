@@ -1,6 +1,5 @@
 package matchbox
 
-import "core:log"
 
 /*
 	Font
@@ -128,7 +127,7 @@ bake_font :: proc(bytes:[]byte, pixel_size:f32, pixels_per_unit:f32) -> (font:Fo
 		if rows_used > 0 do break
 
 		if atlas >= mbi.font_settings.atlas_max_size {
-			log.errorf("font at %v pixels does not fit in a %vx%v atlas, so the last glyphs are missing", pixel_size, atlas, atlas)
+			log_message(.Error, "font at %v pixels does not fit in a %vx%v atlas, so the last glyphs are missing", pixel_size, atlas, atlas)
 			break
 		}
 

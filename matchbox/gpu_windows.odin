@@ -27,7 +27,6 @@ package matchbox
 */
 
 import "base:runtime"
-import "core:log"
 import win "core:sys/windows"
 
 import nri "nri"
@@ -192,7 +191,7 @@ create_gpu_device :: proc(api: nri.GraphicsAPIEnum, software := false, validatio
 		}
 	}
 	if chosen < 0 {
-		log.warnf("matchbox: %v has no hardware adapter", api)
+		log_message(.Warning, "matchbox: %v has no hardware adapter", api)
 		return false
 	}
 
@@ -207,12 +206,12 @@ create_gpu_device :: proc(api: nri.GraphicsAPIEnum, software := false, validatio
 		enableNRIValidation = validation, // the tests turn it on in every build
 	}
 	if nri.CreateDevice(&description, &gpu.device) != .SUCCESS {
-		log.warnf("matchbox: %v would not start on %s", api, cstring(rawptr(&adapters[chosen].name[0])))
+		log_message(.Warning, "matchbox: %v would not start on %s", api, cstring(rawptr(&adapters[chosen].name[0])))
 		gpu.device = nil
 		return false
 	}
 	gpu.api = api
-	log.infof("matchbox: drawing with %v on %s", api, cstring(rawptr(&adapters[chosen].name[0])))
+	log_message(.Info, "matchbox: drawing with %v on %s", api, cstring(rawptr(&adapters[chosen].name[0])))
 	return true
 }
 
@@ -220,9 +219,9 @@ create_gpu_device :: proc(api: nri.GraphicsAPIEnum, software := false, validatio
 on_gpu_message :: proc "c" (level: nri.Message, file: cstring, line: u32, message: cstring, user: rawptr) {
 	context = (^runtime.Context)(user)^
 	switch level {
-	case .INFO: log.infof("NRI: %s", message)
-	case .WARNING: log.warnf("NRI: %s", message)
-	case .ERROR, .MAX_NUM: log.errorf("NRI: %s", message)
+	case .INFO: log_message(.Info, "NRI: %s", message)
+	case .WARNING: log_message(.Warning, "NRI: %s", message)
+	case .ERROR, .MAX_NUM: log_message(.Error, "NRI: %s", message)
 	}
 }
 

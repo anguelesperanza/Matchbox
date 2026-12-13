@@ -24,7 +24,6 @@ package level
 	a game can call it once.
 */
 
-import "core:log"
 import "core:strings"
 
 import mb ".."
@@ -118,7 +117,7 @@ load_level_sky :: proc(level: ^Level) -> bool {
 	}
 
 	if err {
-		log.warnf("could not load the sky %q as a %v; the level draws its background colour instead", sky.path, sky.kind)
+		log_message(.Warning, "could not load the sky %q as a %v; the level draws its background colour instead", sky.path, sky.kind)
 		rt.failed = true
 		return false
 	}

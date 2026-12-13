@@ -4,7 +4,6 @@ package matchbox
 
 /*3D lines on the 3DS and Vita: camera-facing one-pixel quads through the unlit shader, a pass's lines in one draw, as the 3DS's command buffer holds only a few hundred draws a frame*/
 
-import "core:log"
 import "core:math/linalg"
 
 /*One line of a pass, as camera_end faces it: in the world, with a colour at each end, and the blend and clip it was queued with*/
@@ -80,7 +79,7 @@ queue_line_batches :: proc() {
 
 		mesh, ok := upload_frame_geometry(vertices[:], indices[:])
 		if !ok {
-			if !batch.warned_full do log.warnf("3D lines past this frame's %d quads are not drawn (quad_batch_settings.frame_quad_limit)", mbi.quad_batch_settings.frame_quad_limit)
+			if !batch.warned_full do log_message(.Warning, "3D lines past this frame's %d quads are not drawn (quad_batch_settings.frame_quad_limit)", mbi.quad_batch_settings.frame_quad_limit)
 			batch.warned_full = true
 			continue
 		}

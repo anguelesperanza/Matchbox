@@ -7,7 +7,7 @@
 > for the rules changed here on 2026-11-21: procedure names read action then thing, one verb per action (`render_`),
 > full words rather than shorthand, the wider `get_` and the new `calculate_` prefix, settings structs in `mbi`, and
 > how tests share `mbi`; on 2026-11-29 that build section was added and the `main`-only cheatsheet note dropped; and on
-> 2026-12-07 the build section was brought up to date for NRI.
+> 2026-12-07 the build section was brought up to date for NRI; on 2026-12-13 the logging note in "Practical notes" changed.
 
 # Working in Matchbox
 
@@ -256,8 +256,10 @@ is a useful sentence.
   (or `.sh`). Both the `.spv` and `.dxil` are committed; a change to one without
   the other is a broken build for somebody
 - **Logging.** `init` installs a logger on its own context, which does not reach
-  the caller. A game needs `context.logger = mb.mbi.logger` to see anything
-  Matchbox logs
+  the caller. Matchbox's own messages go through `log_message`, which falls back
+  to `mbi.logger` when the caller's logger drops everything, so a game sees them
+  with no line. Only a game's own `log` calls need `context.logger = mb.mbi.logger`,
+  the same line on every target
 - **Vendored code.** Patches to `matchbox/gltf2` are marked `MATCHBOX PATCH` so a
   package refresh can find them
 - **Check everything.** Every package, then the examples:

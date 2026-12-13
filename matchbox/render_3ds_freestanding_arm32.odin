@@ -28,7 +28,6 @@ package matchbox
 	Inside `when !VITA` for the reason in backend_3ds_freestanding_arm32.odin
 */
 
-import "core:log"
 import "core:math"
 import "core:math/linalg"
 import "core:mem"
@@ -975,7 +974,7 @@ when !VITA {
 		ctru.GPUCMD_GetBuffer(&buffer, &size, &offset)
 		reserve := mbi.command_settings.print_log_reserve_bytes if mbi.print_log.drawing else mbi.command_settings.reserve_bytes
 		if int(size - offset) * size_of(u32) >= reserve do return true
-		if !mbi.quad_batch.warned_commands do log.warnf("Draws that would overflow citro3d's command buffer are not drawn (command_settings.reserve_bytes %d)", mbi.command_settings.reserve_bytes)
+		if !mbi.quad_batch.warned_commands do log_message(.Warning, "Draws that would overflow citro3d's command buffer are not drawn (command_settings.reserve_bytes %d)", mbi.command_settings.reserve_bytes)
 		mbi.quad_batch.warned_commands = true
 		return false
 	}

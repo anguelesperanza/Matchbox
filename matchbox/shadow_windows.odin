@@ -2,7 +2,6 @@
 
 package matchbox
 
-import "core:log"
 import "core:math/linalg"
 
 import nri "nri"
@@ -61,7 +60,7 @@ render_shadow_map :: proc() {
 	plan := calculate_shadow_plan(mbi.lighting, chosen, chosen_count)
 	if plan.dropped && !mbi.lighting.warned_shadow_limit {
 		mbi.lighting.warned_shadow_limit = true
-		log.warnf("More casting lights than the shadow atlas's %d tiles (a sun or spot takes 1, a point light 6): the later ones shine unshadowed", MAX_SHADOW_TILES)
+		log_message(.Warning, "More casting lights than the shadow atlas's %d tiles (a sun or spot takes 1, a point light 6): the later ones shine unshadowed", MAX_SHADOW_TILES)
 	}
 	if plan.tile_count == 0 do return
 	render_gpu_shadow_map(plan)

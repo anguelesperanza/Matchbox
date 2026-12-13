@@ -1,6 +1,5 @@
 package matchbox
 
-import "core:log"
 import "core:math"
 import "core:math/linalg"
 
@@ -397,7 +396,7 @@ create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]
 set_lights :: proc(lights:[]Light) {
 	if len(lights) > LIGHT_SLOT_COUNT && !mbi.lighting.warned_light_limit {
 		mbi.lighting.warned_light_limit = true
-		log.warnf("set_lights: %d lights given; this target lights each camera with the nearest %d (of the first %d)", len(lights), LIGHT_SLOT_COUNT, LIGHT_STORE_COUNT)
+		log_message(.Warning, "set_lights: %d lights given; this target lights each camera with the nearest %d (of the first %d)", len(lights), LIGHT_SLOT_COUNT, LIGHT_STORE_COUNT)
 	}
 	when ODIN_OS != .Windows {
 		for light in lights {
@@ -454,7 +453,7 @@ set_ambient_volumes :: proc(volumes:[]Ambient_Volume) {
 	}
 	if len(volumes) > MAX_AMBIENT_VOLUMES && !mbi.lighting.warned_volume_limit {
 		mbi.lighting.warned_volume_limit = true
-		log.warnf("set_ambient_volumes: %d volumes given; the first %d are kept", len(volumes), MAX_AMBIENT_VOLUMES)
+		log_message(.Warning, "set_ambient_volumes: %d volumes given; the first %d are kept", len(volumes), MAX_AMBIENT_VOLUMES)
 	}
 	mbi.lighting.volumes = {}
 	copy(mbi.lighting.volumes[:], volumes)

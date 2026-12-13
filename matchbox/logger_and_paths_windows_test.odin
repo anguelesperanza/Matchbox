@@ -4,6 +4,7 @@ package matchbox
 
 import "base:runtime"
 import "core:log"
+import "core:strings"
 import "core:sync"
 import "core:testing"
 
@@ -48,6 +49,43 @@ init_takes_the_games_logger_or_makes_one :: proc(t: ^testing.T) {
 	testing.expect(t, mbi.logger.procedure != nil && mbi.logger.procedure != runtime.default_logger_proc)
 	testing.expect_value(t, mbi.logger.lowest_level, runtime.Logger_Level.Debug when ODIN_DEBUG else runtime.Logger_Level.Info)
 	log.destroy_console_logger(mbi.logger, runtime.heap_allocator())
+}
+
+// Counts only this test's own lines: mbi.logger is shared, and while it points here another test's message could land on it
+@(private = "file")
+count_own_lines :: proc(data: rawptr, level: runtime.Logger_Level, text: string, options: runtime.Logger_Options, location := #caller_location) {
+	if strings.has_prefix(text, "log_message test: ") do (^Captured_Log)(data).lines += 1
+}
+
+@(test)
+matchboxs_messages_reach_its_logger_when_the_caller_set_none :: proc(t: ^testing.T) {
+	sync.mutex_lock(&mbi_lock)
+	defer sync.mutex_unlock(&mbi_lock)
+	saved_logger := mbi.logger
+	defer mbi.logger = saved_logger
+	engine: Captured_Log
+	mbi.logger = {procedure = count_own_lines, data = &engine, lowest_level = .Debug}
+
+	// A PC game's main: Odin's default context, whose logger drops everything, and no line setting one
+	context.logger = runtime.default_logger()
+	log_message(.Warning, "log_message test: seen %d", 1)
+	testing.expect_value(t, engine.lines, 1)
+	context.logger = log.nil_logger()
+	log_message(.Info, "log_message test: seen")
+	testing.expect_value(t, engine.lines, 2)
+
+	// A game with a logger of its own keeps getting them, and Matchbox's stays quiet
+	game: Captured_Log
+	context.logger = {procedure = count_own_lines, data = &game, lowest_level = .Debug}
+	log_message(.Error, "log_message test: the game's")
+	testing.expect_value(t, game.lines, 1)
+	testing.expect_value(t, engine.lines, 2)
+
+	// Before init (or under odin test) there is no Matchbox logger: the message is dropped, as Odin's default would
+	mbi.logger = {}
+	context.logger = runtime.default_logger()
+	log_message(.Warning, "log_message test: dropped")
+	testing.expect_value(t, engine.lines, 2)
 }
 
 @(test)

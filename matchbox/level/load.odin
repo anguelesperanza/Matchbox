@@ -9,7 +9,6 @@ package level
 */
 
 import "core:encoding/json"
-import "core:log"
 import "core:strings"
 
 import mb ".."
@@ -51,7 +50,7 @@ load_level :: proc(path: string, allocator := context.allocator) -> (level: Leve
 	file_path := build_level_file_path(path, context.temp_allocator)
 	data, read_ok := mb.read_file_bytes(file_path, allocator)
 	if read_ok == false {
-		log.warnf("could not read the level file %q", file_path)
+		log_message(.Warning, "could not read the level file %q", file_path)
 		return {}, .NOT_READ
 	}
 	defer delete(data, allocator)
@@ -62,7 +61,7 @@ load_level :: proc(path: string, allocator := context.allocator) -> (level: Leve
 	if unmarshal_err != nil do return {}, unmarshal_err
 	defer destroy_problems(problems)
 
-	for problem in problems do log.warnf("%s: %s", path, problem)
+	for problem in problems do log_message(.Warning, "%s: %s", path, problem)
 
 	load_level_models(&level)
 	load_level_sky(&level)
@@ -101,7 +100,7 @@ load_level_models :: proc(level: ^Level) -> (missing: int) {
 			if loaded_ok {
 				loaded = new_clone(model, allocator)
 			} else {
-				log.warnf("could not load model %q; entities using it are drawn as red boxes", component.path)
+				log_message(.Warning, "could not load model %q; entities using it are drawn as red boxes", component.path)
 			}
 			rt.models[strings.clone(component.path, allocator)] = loaded
 		}

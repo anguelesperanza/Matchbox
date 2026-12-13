@@ -29,7 +29,6 @@ package matchbox
 */
 
 import "base:runtime"
-import "core:log"
 import "core:os"
 import "core:reflect"
 import "core:strconv"
@@ -72,7 +71,7 @@ Input_Script :: struct {
 play_input_script :: proc(path:string) -> bool {
 	data, error := os.read_entire_file(path, context.temp_allocator)
 	if error != nil {
-		log.warnf("Input script %v could not be read: %v", path, error)
+		log_message(.Warning, "Input script %v could not be read: %v", path, error)
 		return false
 	}
 	return play_input_script_text(string(data), path)
@@ -94,10 +93,10 @@ play_input_script_text :: proc(text:string, name:string) -> bool {
 
 		step, ok := parse_input_script_step(fields)
 		if ok && step.frame < last_frame {
-			log.warnf("Input script %v, line %d: frame %d comes before the line above's %d", name, line_number, step.frame, last_frame)
+			log_message(.Warning, "Input script %v, line %d: frame %d comes before the line above's %d", name, line_number, step.frame, last_frame)
 			ok = false
 		} else if !ok {
-			log.warnf("Input script %v, line %d: %q is not `<frame> hold|release|press <Key or MOUSE_ name>` or `<frame> quit`", name, line_number, line)
+			log_message(.Warning, "Input script %v, line %d: %q is not `<frame> hold|release|press <Key or MOUSE_ name>` or `<frame> quit`", name, line_number, line)
 		}
 		if !ok {
 			delete(steps)

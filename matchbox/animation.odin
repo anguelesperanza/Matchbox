@@ -25,7 +25,6 @@ package matchbox
 	uses, so there is nothing to keep in step.
 */
 
-import "core:log"
 
 /*
 	How many clips can be lined up behind the one playing.
@@ -201,7 +200,7 @@ switch_animation :: proc(sprite:^Animated_Sprite, clip:Animation_Clip, looping :
 */
 queue_animation :: proc(sprite:^Animated_Sprite, clip:Animation_Clip, looping:bool) {
 	if sprite.queue_len >= MAX_ANIMATION_QUEUE {
-		log.errorf("animation queue is full at %v; dropped the clip being queued", MAX_ANIMATION_QUEUE)
+		log_message(.Error, "animation queue is full at %v; dropped the clip being queued", MAX_ANIMATION_QUEUE)
 		return
 	}
 

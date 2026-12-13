@@ -4,7 +4,6 @@ package matchbox
 
 /*Sprite batching on the 3DS and Vita: each run of neighbouring quads that draw alike becomes one draw, as a draw per glyph overflowed citro3d's command buffer at about ten lines of text*/
 
-import "core:log"
 import "core:math/linalg"
 
 /*This frame's memory for batched lines and sprites, and the warnings it has logged. Lives in `mbi.quad_batch`*/
@@ -55,7 +54,7 @@ batch_sprite_items :: proc(items:^[dynamic]Render_Item) {
 				index = end
 				continue
 			}
-			if !mbi.quad_batch.warned_full do log.warnf("Sprites past this frame's %d batched quads are drawn one at a time (quad_batch_settings.frame_quad_limit)", mbi.quad_batch_settings.frame_quad_limit)
+			if !mbi.quad_batch.warned_full do log_message(.Warning, "Sprites past this frame's %d batched quads are drawn one at a time (quad_batch_settings.frame_quad_limit)", mbi.quad_batch_settings.frame_quad_limit)
 			mbi.quad_batch.warned_full = true
 		}
 		for item in items[index:end] {

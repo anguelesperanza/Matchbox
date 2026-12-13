@@ -15,7 +15,6 @@ package matchbox
 	never retargets at runtime, so none of this is compiled for it.
 */
 
-import "core:log"
 
 /*
 	One role in the humanoid vocabulary (VRM's, which Unity's and Unreal's mannequins also fit).
@@ -141,9 +140,9 @@ map_humanoid_bones :: proc(model:Model, names:[]Humanoid_Bone_Name = UNITY_BONE_
 	// table printed back, which says less than one sentence
 	switch {
 	case mapped == 0 && len(names) > 0:
-		log.warnf("no humanoid roles mapped: the rig has none of the %v names in the table, %q among them", len(names), names[0].name)
+		log_message(.Warning, "no humanoid roles mapped: the rig has none of the %v names in the table, %q among them", len(names), names[0].name)
 	case len(missing) > 0:
-		log.warnf("the rig has no node named %v, so %v of %v humanoid roles are unmapped", missing[:], len(missing), len(names))
+		log_message(.Warning, "the rig has no node named %v, so %v of %v humanoid roles are unmapped", missing[:], len(missing), len(names))
 	}
 	return humanoid, mapped
 }

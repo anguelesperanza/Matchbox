@@ -8,7 +8,6 @@ package level
 	from its entities' world matrices, so call `update_level` first.
 */
 
-import "core:log"
 import "core:math/linalg"
 
 import mb ".."
@@ -212,11 +211,11 @@ get_level_ambient_volumes :: proc(level: ^Level, allocator := context.allocator)
 		component := entity.ambient_volume.? or_continue
 		shape, has_shape := entity.shape.?
 		if !has_shape || shape.kind != .BOX {
-			log.warnf("level: %q has an ambient volume but no box shape, so it lights nothing", entity.name)
+			log_message(.Warning, "level: %q has an ambient volume but no box shape, so it lights nothing", entity.name)
 			continue
 		}
 		if len(volumes) == mb.MAX_AMBIENT_VOLUMES {
-			if !warned do log.warnf("level: more than %d ambient volumes; %q and those after it are left out", mb.MAX_AMBIENT_VOLUMES, entity.name)
+			if !warned do log_message(.Warning, "level: more than %d ambient volumes; %q and those after it are left out", mb.MAX_AMBIENT_VOLUMES, entity.name)
 			warned = true
 			continue
 		}

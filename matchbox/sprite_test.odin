@@ -53,3 +53,11 @@ point_in_sprite_bounds :: proc(t:^testing.T) {
 	testing.expect_value(t, is_point_in_rectangle({11, 5.5}, min, max), true)
 	testing.expect_value(t, is_point_in_rectangle({13, 5}, min, max), false)
 }
+
+@(test)
+a_new_sprite_is_alive_and_stays_so_until_the_game_says :: proc(t:^testing.T) {
+	sprite := create_sprite(test_image())
+	testing.expect(t, sprite.is_alive)
+	animated := create_animated_sprite_from_clip(Animation_Clip{texture = test_image(), frame_count = 1})
+	testing.expect(t, animated.is_alive, "an animated sprite is made through create_sprite too")
+}

@@ -41,6 +41,7 @@ Sprite :: struct {
 	pixels_per_unit:f32, // how many image pixels make one world unit
 	frame:int, // which frame of the texture to show (see the texture's .meta file). 0 for a plain image
 	source:[4]f32, // x, y, width, height in pixels from the image's top left. All zero = use `frame`
+	is_alive:bool, // the game's own flag, true from create_sprite; Matchbox never reads it, so a dead sprite still draws until the game stops drawing it
 }
 
 // For additive, multiply or premultiplied sprites, set_blend_mode around the draw (render.odin); CUTOUT's alpha test still applies
@@ -61,6 +62,7 @@ create_sprite_from_texture :: proc(texture:Texture, position:[3]f32 = {}, pixels
 		tint = {1, 1, 1, 1},
 		pivot = {0.5, 0.5},
 		pixels_per_unit = pixels_per_unit if pixels_per_unit > 0 else texture.pixels_per_unit,
+		is_alive = true,
 	}
 }
 

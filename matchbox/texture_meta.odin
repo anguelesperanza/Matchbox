@@ -13,6 +13,12 @@ package matchbox
 		columns = 2     # frames across
 		rows    = 2     # frames down
 		frames  = 4     # optional: how many of the columns * rows cells are used
+		spacing = 1     # optional: pixels between neighbouring frames
+		margin  = 2     # optional: pixels between the frames and the image's edges, on all four sides
+
+	Spacing and margin are in this image's own pixels, so a target's smaller copy with them (written by hand: sheetpack
+	packs frames edge to edge and writes neither) gives its own. The image must then be exactly
+	2 * margin + columns * frame width + (columns - 1) * spacing wide, and the same down, or it does not load.
 
 	A target's smaller copy of a sheet (sheetpack's -3ds and -vita) also says what the
 	full-size sheet's ppu is:
@@ -37,6 +43,8 @@ Texture_Meta :: struct {
 	rows:i32,
 	frame_count:i32,
 	source_pixels_per_unit:f32, // the full-size sheet's ppu, for a target's smaller copy; 0 when the file has none
+	spacing:i32, // pixels between neighbouring frames, across and down
+	margin:i32, // pixels between the outer frames and the image's edges, on every side
 }
 
 /*What a texture with no .meta file gets*/
@@ -107,8 +115,22 @@ parse_texture_meta :: proc(text:string) -> (meta:Texture_Meta, error:string, lin
 			meta.frame_count = i32(number)
 			frames_given = true
 
+		case "spacing":
+			number, ok := strconv.parse_int(value, 10)
+			if ok == false || number < 0 {
+				return meta, "spacing must be a whole number of 0 or more", line
+			}
+			meta.spacing = i32(number)
+
+		case "margin":
+			number, ok := strconv.parse_int(value, 10)
+			if ok == false || number < 0 {
+				return meta, "margin must be a whole number of 0 or more", line
+			}
+			meta.margin = i32(number)
+
 		case:
-			return meta, "unknown name (expected ppu, source_ppu, columns, rows or frames)", line
+			return meta, "unknown name (expected ppu, source_ppu, columns, rows, frames, spacing or margin)", line
 		}
 	}
 
@@ -122,6 +144,26 @@ parse_texture_meta :: proc(text:string) -> (meta:Texture_Meta, error:string, lin
 
 	line = 0
 	return
+}
+
+/*Puts a .meta file's values on a texture: one place, so a field added to Texture_Meta reaches every target's loader*/
+@(private)
+set_texture_meta :: proc(texture:^Texture, meta:Texture_Meta) {
+	texture.pixels_per_unit = meta.pixels_per_unit
+	texture.source_pixels_per_unit = meta.source_pixels_per_unit
+	texture.columns = meta.columns
+	texture.rows = meta.rows
+	texture.frame_count = meta.frame_count
+	texture.spacing = meta.spacing
+	texture.margin = meta.margin
+}
+
+/*Whether an image of `width` x `height` splits into the meta's grid of equal frames, with its spacing and margin, and no pixel over*/
+@(private)
+is_texture_meta_fitting :: proc(meta:Texture_Meta, width, height:i32) -> bool {
+	frames_width := width - 2 * meta.margin - (meta.columns - 1) * meta.spacing
+	frames_height := height - 2 * meta.margin - (meta.rows - 1) * meta.spacing
+	return frames_width >= meta.columns && frames_height >= meta.rows && frames_width % meta.columns == 0 && frames_height % meta.rows == 0
 }
 
 /*

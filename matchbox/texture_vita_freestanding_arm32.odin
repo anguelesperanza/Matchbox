@@ -73,13 +73,9 @@ when VITA {
 		}
 
 		meta, meta_found := load_texture_meta(filename)
-		texture.pixels_per_unit = meta.pixels_per_unit
-		texture.source_pixels_per_unit = meta.source_pixels_per_unit
-		texture.columns = meta.columns
-		texture.rows = meta.rows
-		texture.frame_count = meta.frame_count
-		if texture.width % texture.columns != 0 || texture.height % texture.rows != 0 {
-			print("Texture size must divide evenly into its columns and rows:", path)
+		set_texture_meta(&texture, meta)
+		if !is_texture_meta_fitting(meta, texture.width, texture.height) {
+			print("Texture size must divide evenly into its columns and rows (with its spacing and margin):", path)
 			destroy_texture(texture)
 			return {}, false
 		}
@@ -116,12 +112,7 @@ when VITA {
 		texture.height = height
 		texture.filter = filter
 
-		meta := get_default_texture_meta()
-		texture.pixels_per_unit = meta.pixels_per_unit
-		texture.source_pixels_per_unit = meta.source_pixels_per_unit
-		texture.columns = meta.columns
-		texture.rows = meta.rows
-		texture.frame_count = meta.frame_count
+		set_texture_meta(&texture, get_default_texture_meta())
 		return
 	}
 

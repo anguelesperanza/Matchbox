@@ -190,3 +190,55 @@ a_tilemap_draws_its_tiles_in_their_cells_and_queues_only_the_visible_ones :: pro
 	}
 	testing.expect_value(t, pixel_at(pixels, 28, 24), GREEN_BYTES)
 }
+
+@(test)
+a_tileset_with_spacing_and_margin_draws_only_its_tiles :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+
+	// Two 2x2 tiles, red then green, 1 pixel apart and 1 in from every edge: 1 + 2 + 1 + 2 + 1 = 7 by 4. The gaps and the
+	// border are magenta, so a tile read from the wrong place shows it
+	tiles := create_image(7, 4, {1, 0, 1, 1})
+	defer destroy_image(&tiles)
+	render_image_rectangle(&tiles, {1, 1}, {2, 2}, {1, 0, 0, 1})
+	render_image_rectangle(&tiles, {4, 1}, {2, 2}, {0, 1, 0, 1})
+	tileset := create_texture_from_image(tiles, .POINT)
+	defer destroy_texture(tileset)
+	set_texture_meta(&tileset, Texture_Meta{pixels_per_unit = 1, columns = 2, rows = 1, frame_count = 2, spacing = 1, margin = 1})
+
+	// Row 0: a tilemap of 8-unit cells, tile 0 then tile 1, from (-16, 16) and found without tile_source_size
+	tilemap := create_tilemap(tileset, 2, 1, tile_size = {8, 8}, position = {-16, 16, 0})
+	defer destroy_tilemap(&tilemap)
+	testing.expect_value(t, tilemap.tile_source_size, [2]i32{2, 2})
+	set_tile(&tilemap, {0, 0}, 0)
+	set_tile(&tilemap, {1, 0}, 1)
+
+	// Row 1: the same two frames as sprites, 8 units square, centred at (-12, -4) and (-4, -4)
+	sprites := [2]Sprite{create_sprite(tileset, {-12, -4, 0}), create_sprite(tileset, {-4, -4, 0})}
+	sprites[1].frame = 1
+	for &sprite in sprites do sprite.scale = {4, 4}
+
+	target := create_render_target({width = SIZE, height = SIZE, no_depth = true})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_screen_camera(SIZE))
+	render_tilemap(tilemap)
+	for sprite in sprites do render_sprite(sprite)
+	camera_end()
+	render_target_end()
+
+	pixels := read_render_target_pixels(target, context.temp_allocator)
+	wrong := 0
+	// Every pixel of each 8x8 square: x -16..0 is pixels 16..31, y 16..8 is pixels 16..23 and y 0..-8 is pixels 32..39
+	for top in ([2]int{16, 32}) {
+		for y in top ..< top + 8 {
+			for x in 16 ..< 32 {
+				want := RED if x < 24 else GREEN_BYTES
+				if pixel_at(pixels, x, y) != want do wrong += 1
+			}
+		}
+	}
+	testing.expectf(t, wrong == 0, "%v pixels are not their tile's colour", wrong)
+}

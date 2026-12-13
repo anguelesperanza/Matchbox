@@ -46,7 +46,8 @@ create_tilemap :: proc(tileset:Texture, columns, rows:i32, tile_size:[2]f32 = {1
 	ensure(tileset.width > 0, "create_tilemap needs a tileset texture")
 	source_size := tile_source_size
 	if source_size.x <= 0 || source_size.y <= 0 {
-		source_size = {tileset.width / max(tileset.columns, 1), tileset.height / max(tileset.rows, 1)}
+		frame := calculate_texture_frame_rectangle(tileset, 0)
+		source_size = {i32(frame[2]), i32(frame[3])}
 	}
 	ensure(source_size.x > 0 && source_size.y > 0 && source_size.x <= tileset.width && source_size.y <= tileset.height, "A tile must fit in the tileset")
 
@@ -106,8 +107,10 @@ render_tilemap :: proc(tilemap:Tilemap, mode:Sprite_Mode = .CUTOUT) {
 		low, high = calculate_tilemap_visible_cells(tilemap, mbi.view, mbi.view_culling.half_size)
 	}
 
-	tileset_columns := tilemap.tileset.width / tilemap.tile_source_size.x
-	tile_count := tileset_columns * (tilemap.tileset.height / tilemap.tile_source_size.y)
+	// The tileset's .meta spacing and margin: the first tile starts `margin` in, and each next one `spacing` past the last
+	spacing, margin := tilemap.tileset.spacing, tilemap.tileset.margin
+	tileset_columns := (tilemap.tileset.width - 2 * margin + spacing) / (tilemap.tile_source_size.x + spacing)
+	tile_count := tileset_columns * ((tilemap.tileset.height - 2 * margin + spacing) / (tilemap.tile_source_size.y + spacing))
 	texture_size := [2]f32{f32(tilemap.tileset.width), f32(tilemap.tileset.height)}
 	source_size := [2]f32{f32(tilemap.tile_source_size.x), f32(tilemap.tile_source_size.y)}
 	blend, alpha_cutoff := calculate_sprite_blend(mode)
@@ -132,7 +135,7 @@ render_tilemap :: proc(tilemap:Tilemap, mode:Sprite_Mode = .CUTOUT) {
 			}
 			if right <= left || top <= bottom do continue
 
-			corner := [2]f32{f32(tile % tileset_columns), f32(tile / tileset_columns)} * source_size
+			corner := [2]f32{f32(tile % tileset_columns), f32(tile / tileset_columns)} * (source_size + f32(spacing)) + f32(margin)
 			uv := [4]f32{corner.x / texture_size.x, corner.y / texture_size.y, (corner.x + source_size.x) / texture_size.x, (corner.y + source_size.y) / texture_size.y}
 			centre := [3]f32{(left + right) * 0.5, (top + bottom) * 0.5, tilemap.position.z}
 			model := calculate_model_matrix(centre, linalg.QUATERNIONF32_IDENTITY, {right - left, top - bottom, 1})

@@ -239,14 +239,10 @@ create_render_target :: proc(settings := Render_Target_Settings{}) -> (target:Re
 
 	allocate_render_target(&target, settings.filter)
 
-	meta := get_default_texture_meta()
 	target.texture.width = size.x
 	target.texture.height = size.y
 	target.texture.filter = settings.filter
-	target.texture.pixels_per_unit = meta.pixels_per_unit
-	target.texture.columns = meta.columns
-	target.texture.rows = meta.rows
-	target.texture.frame_count = meta.frame_count
+	set_texture_meta(&target.texture, get_default_texture_meta())
 	return
 }
 

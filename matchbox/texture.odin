@@ -34,6 +34,8 @@ Texture :: struct {
 	columns:i32, // frames across
 	rows:i32, // frames down
 	frame_count:i32,
+	spacing:i32, // pixels between neighbouring frames
+	margin:i32, // pixels between the outer frames and the image's edges
 
 	// For an image with no .meta file: a best guess at its frames, worked out from
 	// its pixels when it is loaded, since they are gone from the CPU after that.
@@ -47,12 +49,14 @@ then left to right, then down*/
 calculate_texture_frame_rectangle :: proc(texture:Texture, frame:int) -> [4]f32 {
 	ensure(frame >= 0 && frame < int(texture.frame_count), "Texture frame is out of range")
 
-	frame_width := texture.width / texture.columns
-	frame_height := texture.height / texture.rows
+	frame_width := (texture.width - 2 * texture.margin - (texture.columns - 1) * texture.spacing) / texture.columns
+	frame_height := (texture.height - 2 * texture.margin - (texture.rows - 1) * texture.spacing) / texture.rows
 	column := i32(frame) % texture.columns
 	row := i32(frame) / texture.columns
+	x := texture.margin + column * (frame_width + texture.spacing)
+	y := texture.margin + row * (frame_height + texture.spacing)
 
-	return {f32(column * frame_width), f32(row * frame_height), f32(frame_width), f32(frame_height)}
+	return {f32(x), f32(y), f32(frame_width), f32(frame_height)}
 }
 
 /*A pixel rectangle {x, y, width, height} of the texture as the uv_rectangle render_mesh takes: left, top, right, bottom, 0..1*/

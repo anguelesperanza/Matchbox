@@ -53,18 +53,14 @@ load_texture_checked :: proc(filename:string, filter:Filter_Mode = .LINEAR, mipm
 		print("Textures must be 8 bits per channel:", path)
 		return {}, false
 	}
-	if i32(loaded_image.width) % meta.columns != 0 || i32(loaded_image.height) % meta.rows != 0 {
-		print("Texture size must divide evenly into its columns and rows:", path)
+	if !is_texture_meta_fitting(meta, i32(loaded_image.width), i32(loaded_image.height)) {
+		print("Texture size must divide evenly into its columns and rows (with its spacing and margin):", path)
 		return {}, false
 	}
 
 	texture = create_texture_from_pixels(raw_data(loaded_image.pixels), i32(loaded_image.width), i32(loaded_image.height), filter, mipmaps, linear)
 
-	texture.pixels_per_unit = meta.pixels_per_unit
-	texture.source_pixels_per_unit = meta.source_pixels_per_unit
-	texture.columns = meta.columns
-	texture.rows = meta.rows
-	texture.frame_count = meta.frame_count
+	set_texture_meta(&texture, meta)
 	if meta_found == false {
 		texture.guessed_meta = calculate_guessed_texture_meta(loaded_image.pixels[:], texture.width, texture.height)
 	}
@@ -110,12 +106,7 @@ update_texture :: proc(texture:Texture, pixels:rawptr, region:[4]i32 = {}) {
 /*A picture with no .meta: one frame, one pixel per unit*/
 @(private = "file")
 set_default_texture_meta :: proc(texture:^Texture) {
-	meta := get_default_texture_meta()
-	texture.pixels_per_unit = meta.pixels_per_unit
-	texture.source_pixels_per_unit = meta.source_pixels_per_unit
-	texture.columns = meta.columns
-	texture.rows = meta.rows
-	texture.frame_count = meta.frame_count
+	set_texture_meta(texture, get_default_texture_meta())
 }
 
 /*Reads `name.meta` from next to the image. No file means the defaults (ppu 1, one frame) and `found` false*/

@@ -123,3 +123,43 @@ guess_leaves_a_plain_picture_as_one_frame :: proc(t:^testing.T) {
 	empty := make([]u8, 16 * 16 * 4, context.temp_allocator)
 	testing.expect_value(t, calculate_guessed_texture_meta(empty, 16, 16), get_default_texture_meta())
 }
+
+@(test)
+meta_parses_spacing_and_margin :: proc(t:^testing.T) {
+	meta, err, _ := parse_texture_meta("columns = 3\nrows = 2\nspacing = 1\nmargin = 2\n")
+	testing.expect_value(t, err, "")
+	testing.expect_value(t, meta.spacing, 1)
+	testing.expect_value(t, meta.margin, 2)
+
+	meta, err, _ = parse_texture_meta("columns = 3")
+	testing.expect_value(t, meta.spacing, 0) // none given: frames touch, as every .meta before them
+	testing.expect_value(t, meta.margin, 0)
+
+	_, err, _ = parse_texture_meta("spacing = -1")
+	testing.expect(t, err != "")
+	_, err, _ = parse_texture_meta("margin = 1.5")
+	testing.expect(t, err != "")
+}
+
+@(test)
+a_sheet_fits_its_meta_only_with_its_spacing_and_margin_counted :: proc(t:^testing.T) {
+	// 3 x 2 frames of 16 x 8, 1 pixel apart, 2 in from every edge: 2 + 16 + 1 + 16 + 1 + 16 + 2 = 54 across, 2 + 8 + 1 + 8 + 2 = 21 down
+	meta := Texture_Meta{columns = 3, rows = 2, frame_count = 6, spacing = 1, margin = 2}
+	testing.expect(t, is_texture_meta_fitting(meta, 54, 21))
+	testing.expect(t, !is_texture_meta_fitting(meta, 55, 21), "a pixel over across")
+	testing.expect(t, !is_texture_meta_fitting(meta, 54, 20), "a pixel short down")
+	testing.expect(t, !is_texture_meta_fitting(meta, 4, 4), "less than the spacing and margin")
+	testing.expect(t, is_texture_meta_fitting(get_default_texture_meta(), 7, 3), "one frame fits any image")
+}
+
+@(test)
+frames_skip_the_spacing_and_margin :: proc(t:^testing.T) {
+	texture := Texture{width = 54, height = 21, columns = 3, rows = 2, frame_count = 6, spacing = 1, margin = 2}
+	testing.expect_value(t, calculate_texture_frame_rectangle(texture, 0), [4]f32{2, 2, 16, 8})
+	testing.expect_value(t, calculate_texture_frame_rectangle(texture, 1), [4]f32{19, 2, 16, 8})
+	testing.expect_value(t, calculate_texture_frame_rectangle(texture, 2), [4]f32{36, 2, 16, 8})
+	testing.expect_value(t, calculate_texture_frame_rectangle(texture, 4), [4]f32{19, 11, 16, 8})
+
+	plain := Texture{width = 48, height = 16, columns = 3, rows = 2, frame_count = 6} // no spacing or margin: as before
+	testing.expect_value(t, calculate_texture_frame_rectangle(plain, 4), [4]f32{16, 8, 16, 8})
+}

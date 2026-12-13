@@ -1,7 +1,7 @@
 package sheetpack
 
 /*
-	sheetpack -- packs a folder of frame images into one sprite sheet
+	sheetpack -- packs a folder of frame images into one sprite sheet, or writes the .meta for one sheet
 
 	Every frame must be the same size. Frames are put in a grid, left to right
 	and then down, in "natural" file name order (frame2 comes before frame10).
@@ -16,10 +16,16 @@ package sheetpack
 	  sheetpack -o assets/images/hero.png -ppu 256 -3ds assets/3ds/images/hero.png -3ds-frame 64 path/to/frames
 	  sheetpack -o assets/images/hero.png -ppu 256 -vita assets/vita/images/hero.png -vita-frame 128 path/to/frames
 
+	Or give one finished sheet instead of a folder, with its grid, and it writes the .meta next to it (and any smaller
+	copies); a folder that holds other images too can then be pointed at the one sheet in it:
+	  sheetpack -columns 4 -rows 2 -ppu 16 assets/images/sprites/hero.png
+
 	Options:
-	  -o <file.png>     the sheet to write (required)
+	  -o <file.png>     the sheet to write (required for a folder; for one sheet, a copy to write instead of the .meta beside it)
 	  -ppu <number>     image pixels per world unit, written to the .meta (default 1)
-	  -columns <n>      frames per row (default: the smallest square-ish grid)
+	  -columns <n>      frames per row (default: the smallest square-ish grid; required for one sheet)
+	  -rows <n>         for one sheet: its rows of frames (default 1)
+	  -frames <n>       for one sheet: how many frames, when its last row is not full (default columns * rows)
 	  -3ds <file.png>   also write a 3DS sheet here (needs -3ds-frame)
 	  -3ds-frame <n>    height in pixels of one frame on the 3DS sheet
 	  -vita <file.png>  also write a Vita sheet here (needs -vita-frame)
@@ -58,9 +64,11 @@ fail :: proc(format: string, args: ..any) -> ! {
 main :: proc() {
 	args := os.args[1:]
 
-	folder, output, output_3ds, output_vita: string
+	input, output, output_3ds, output_vita: string
 	ppu: f64 = 1
 	columns := 0
+	rows := 0
+	frame_count := 0
 	frame_3ds := 0
 	frame_vita := 0
 	list_frames := false
@@ -95,6 +103,20 @@ main :: proc() {
 				fail("-columns needs a whole number of 1 or more")
 			}
 			columns = number
+		case "-rows":
+			i += 1
+			number, ok := strconv.parse_int(option_value(args, i, arg), 10)
+			if ok == false || number < 1 {
+				fail("-rows needs a whole number of 1 or more")
+			}
+			rows = number
+		case "-frames":
+			i += 1
+			number, ok := strconv.parse_int(option_value(args, i, arg), 10)
+			if ok == false || number < 1 {
+				fail("-frames needs a whole number of 1 or more")
+			}
+			frame_count = number
 		case "-3ds-frame":
 			i += 1
 			number, ok := strconv.parse_int(option_value(args, i, arg), 10)
@@ -115,17 +137,31 @@ main :: proc() {
 			if strings.has_prefix(arg, "-") {
 				fail("unknown option %s (try -h)", arg)
 			}
-			if folder != "" {
-				fail("only one frames folder is allowed (got '%s' and '%s')", folder, arg)
+			if input != "" {
+				fail("only one frames folder or sheet is allowed (got '%s' and '%s')", input, arg)
 			}
-			folder = arg
+			input = arg
 		}
 		i += 1
 	}
 
-	if folder == "" || output == "" {
+	if input == "" {
 		print_usage()
 		os.exit(1)
+	}
+	// A folder is packed into a new sheet; a file is a sheet already, cut along the grid it is given
+	single_sheet := os.is_file(input)
+	if single_sheet == false && os.is_dir(input) == false {
+		fail("'%s' is not a folder of frames or a sheet", input)
+	}
+	if single_sheet == false {
+		if output == "" {
+			print_usage()
+			os.exit(1)
+		}
+		if rows != 0 || frame_count != 0 {
+			fail("-rows and -frames are for one sheet; a folder's grid comes from its frames and -columns")
+		}
 	}
 	if output_3ds != "" && frame_3ds == 0 {
 		fail("-3ds needs -3ds-frame")
@@ -140,14 +176,29 @@ main :: proc() {
 		fail("-vita-frame needs -vita")
 	}
 
-	frames, frame_width, frame_height := load_frames(folder)
+	frames: []Frame
+	frame_width, frame_height: int
+	if single_sheet {
+		if columns == 0 {
+			fail("one sheet needs its grid: -columns (and -rows when it has more than one row)")
+		}
+		rows = max(rows, 1)
+		frames, frame_width, frame_height = cut_sheet(input, columns, rows, frame_count if frame_count > 0 else columns * rows)
+		if output == "" {
+			output = input
+		}
+	} else {
+		frames, frame_width, frame_height = load_frames(input)
+	}
 	count := len(frames)
 
-	if columns == 0 {
-		columns = int(math.ceil(math.sqrt(f64(count))))
+	if single_sheet == false {
+		if columns == 0 {
+			columns = int(math.ceil(math.sqrt(f64(count))))
+		}
+		columns = min(columns, count)
+		rows = (count + columns - 1) / columns
 	}
-	columns = min(columns, count)
-	rows := (count + columns - 1) / columns
 
 	if list_frames == true {
 		for frame, index in frames {
@@ -162,8 +213,11 @@ main :: proc() {
 		fail("the sheet would be %dx%d; the limit is %d. Use more -columns or smaller frames", sheet_width, sheet_height, MAX_SHEET_SIDE)
 	}
 
-	sheet := build_sheet(frames, frame_width, frame_height, columns, rows)
-	write_png(output, sheet, sheet_width, sheet_height)
+	// One sheet keeps its own picture: only a copy to somewhere else is written
+	if output != input {
+		sheet := build_sheet(frames, frame_width, frame_height, columns, rows)
+		write_png(output, sheet, sheet_width, sheet_height)
+	}
 	write_meta(output, ppu, columns, rows, count, frame_width, frame_height)
 	fmt.printfln("%d frames of %dx%d -> %dx%d grid, %dx%d pixels: %s", count, frame_width, frame_height, columns, rows, sheet_width, sheet_height, output)
 
@@ -212,13 +266,17 @@ write_scaled_sheet :: proc(
 }
 
 print_usage :: proc() {
-	fmt.println("sheetpack: pack a folder of same-sized frames into one sprite sheet plus a .meta file")
+	fmt.println("sheetpack: pack a folder of same-sized frames into one sprite sheet plus a .meta file,")
+	fmt.println("           or write the .meta (and smaller copies) for one sheet already made")
 	fmt.println()
 	fmt.println("  sheetpack -o sheet.png [-ppu N] [-columns N] [-list] [-3ds small.png -3ds-frame N] [-vita small.png -vita-frame N] frames_folder")
+	fmt.println("  sheetpack -columns N [-rows N] [-frames N] [-ppu N] [-o copy.png] [-3ds ...] [-vita ...] sheet.png")
 	fmt.println()
-	fmt.println("  -o <file.png>     the sheet to write (required)")
+	fmt.println("  -o <file.png>     the sheet to write (required for a folder; for one sheet, a copy instead of the .meta beside it)")
 	fmt.println("  -ppu <number>     image pixels per world unit, written to the .meta (default 1)")
-	fmt.println("  -columns <n>      frames per row (default: the smallest square-ish grid)")
+	fmt.println("  -columns <n>      frames per row (default: the smallest square-ish grid; required for one sheet)")
+	fmt.println("  -rows <n>         for one sheet: its rows of frames (default 1)")
+	fmt.println("  -frames <n>       for one sheet: how many frames, when its last row is not full (default columns * rows)")
 	fmt.println("  -3ds <file.png>   also write a 3DS sheet here (needs -3ds-frame)")
 	fmt.println("  -3ds-frame <n>    height in pixels of one frame on the 3DS sheet")
 	fmt.println("  -vita <file.png>  also write a Vita sheet here (needs -vita-frame)")
@@ -266,10 +324,35 @@ load_frames :: proc(folder: string) -> (frames: []Frame, width, height: int) {
 		if index == 0 {
 			width, height = w, h
 		} else if w != width || h != height {
-			fail("'%s' is %dx%d but '%s' is %dx%d; every frame must be the same size", frame.name, w, h, found[0].name, width, height)
+			fail("'%s' is %dx%d but '%s' is %dx%d; every frame must be the same size. For one finished sheet in a folder of other images, give the sheet's file instead of the folder", frame.name, w, h, found[0].name, width, height)
 		}
 	}
 	return found[:], width, height
+}
+
+/*Cuts one finished sheet into its frames, left to right and then down, so the smaller copies are made from it as from a folder*/
+cut_sheet :: proc(path: string, columns, rows, count: int) -> (frames: []Frame, width, height: int) {
+	pixels, sheet_width, sheet_height := load_pixels(path)
+	if sheet_width % columns != 0 || sheet_height % rows != 0 {
+		fail("'%s' is %dx%d, which does not divide into %d columns and %d rows", path, sheet_width, sheet_height, columns, rows)
+	}
+	if count > columns * rows {
+		fail("-frames %d is more than the %d cells of %d columns and %d rows", count, columns * rows, columns, rows)
+	}
+	width, height = sheet_width / columns, sheet_height / rows
+	name := filepath.base(path)
+
+	frames = make([]Frame, count)
+	for &frame, index in frames {
+		frame.name = fmt.aprintf("%s frame %d", name, index)
+		frame.pixels = make([]u8, width * height * 4)
+		left, top := (index % columns) * width, (index / columns) * height
+		for y in 0 ..< height {
+			from := ((top + y) * sheet_width + left) * 4
+			copy(frame.pixels[y * width * 4:(y + 1) * width * 4], pixels[from:from + width * 4])
+		}
+	}
+	return frames, width, height
 }
 
 load_pixels :: proc(path: string) -> (pixels: []u8, width, height: int) {

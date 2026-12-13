@@ -160,6 +160,9 @@ if errorlevel 1 goto :fail
 that Matchbox reads (pixels per unit, columns, rows). It can also write smaller sheets for the 3DS and the Vita
 with the same grid, so a frame number means the same frame on every target.
 
+Given one finished sheet instead of a folder, it writes that sheet's `.meta` beside it (and any smaller copies),
+leaving the sheet itself alone. Use this for a sheet that sits in a folder with other images.
+
 ## Building
 
 ```bat
@@ -172,11 +175,19 @@ odin build tools/sheetpack.odin -file -out:tools/sheetpack.exe -o:speed
 sheetpack -o assets/images/shia.png -ppu 256 -3ds assets/3ds/images/shia.png -3ds-frame 64 -list path\to\frames
 ```
 
+One finished sheet, 4 frames across and 2 down:
+
+```bat
+sheetpack -columns 4 -rows 2 -ppu 16 -3ds assets/3ds/images/sprites/hero.png -3ds-frame 16 assets/images/sprites/hero.png
+```
+
 | Option | Description |
 |--------|-------------|
-| `-o file.png` | PC sheet to write (required). `file.meta` is written next to it |
+| `-o file.png` | PC sheet to write (required for a folder). `file.meta` is written next to it. For one sheet, optional: a copy written there instead of the `.meta` beside the sheet |
 | `-ppu N` | Image pixels per world unit, written to the `.meta` (default 1) |
-| `-columns N` | Frames per row (default: `ceil(sqrt(frames))`) |
+| `-columns N` | Frames per row (default: `ceil(sqrt(frames))`; required for one sheet) |
+| `-rows N` | One sheet only: its rows of frames (default 1) |
+| `-frames N` | One sheet only: how many frames, when its last row is not full (default columns × rows) |
 | `-3ds file.png` | Also write a 3DS sheet. Needs `-3ds-frame` |
 | `-3ds-frame N` | Height in pixels of one frame on the 3DS. The 3DS `.meta` gets `ppu` scaled by the same ratio |
 | `-vita file.png` | Also write a Vita sheet. Needs `-vita-frame` |
@@ -186,7 +197,8 @@ sheetpack -o assets/images/shia.png -ppu 256 -3ds assets/3ds/images/shia.png -3d
 
 - The Vita can also use the full-size PC sheet (up to 4096 pixels). `-vita` is for when its GPU memory gets tight.
 - Frames are the `.png` files in the folder, in natural order (`walk2` before `walk10`).
-- Every frame must be the same size and an 8-bit PNG.
+- Every frame must be the same size and an 8-bit PNG. A folder with images of other sizes stops; give the sheet's file instead.
+- One sheet must divide evenly into its columns and rows (no spacing or margin: add those to the `.meta` by hand).
 - The PC sheet can be at most 16384 pixels on a side, and the 3DS sheet at most 1024, and the Vita sheet at most 4096.
 - Do not write the output sheet into the frames folder, or the next run will pack it as a frame.
 - With the `LINEAR` filter, the edge of a frame can pick up a sliver of its neighbour. `POINT` does not.

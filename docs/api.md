@@ -349,7 +349,9 @@ create_texture_from_image :: proc(image:Image, filter:Filter_Mode = .LINEAR, mip
 
 is_model_skinned :: proc(model:Model) -> bool
 
-create_sprite :: proc(texture:Texture, position:[3]f32 = {}, pixels_per_unit:f32 = 0) -> Sprite
+create_sprite_from_texture :: proc(texture:Texture, position:[3]f32 = {}, pixels_per_unit:f32 = 0) -> Sprite
+create_sprite_from_file :: proc(filename:string, position:[3]f32 = {}, pixels_per_unit:f32 = 0, filter:Filter_Mode = .LINEAR) -> Sprite   // loads the texture; destroy_sprite frees it
+create_sprite :: proc{ create_sprite_from_texture, create_sprite_from_file }
 calculate_sprite_bounds :: proc(sprite:Sprite) -> (min, max:[2]f32)
 render_sprite :: proc(sprite:Sprite, mode:Sprite_Mode = .CUTOUT)
 destroy_sprite :: proc(sprite:Sprite)

@@ -49,8 +49,11 @@ Sprite_Mode :: enum {
 	BLENDED, // smooth see-through sorted by z
 }
 
+/*Makes a sprite from a texture or from an image file's name: `create_sprite(texture)` or `create_sprite("player.png")`*/
+create_sprite :: proc{create_sprite_from_texture, create_sprite_from_file}
+
 /*`pixels_per_unit` of 0 uses the texture's own (from its .meta file, or 1 without one)*/
-create_sprite :: proc(texture:Texture, position:[3]f32 = {}, pixels_per_unit:f32 = 0) -> Sprite {
+create_sprite_from_texture :: proc(texture:Texture, position:[3]f32 = {}, pixels_per_unit:f32 = 0) -> Sprite {
 	return Sprite {
 		texture = texture,
 		position = position,
@@ -59,6 +62,11 @@ create_sprite :: proc(texture:Texture, position:[3]f32 = {}, pixels_per_unit:f32
 		pivot = {0.5, 0.5},
 		pixels_per_unit = pixels_per_unit if pixels_per_unit > 0 else texture.pixels_per_unit,
 	}
+}
+
+/*Loads the texture with load_texture and makes the sprite from it; destroy_sprite frees the texture, as for any sprite*/
+create_sprite_from_file :: proc(filename:string, position:[3]f32 = {}, pixels_per_unit:f32 = 0, filter:Filter_Mode = .LINEAR) -> Sprite {
+	return create_sprite_from_texture(load_texture(filename, filter), position, pixels_per_unit)
 }
 
 // The part of the image a sprite shows, in pixels {x, y, width, height}: `source` if set, else its frame

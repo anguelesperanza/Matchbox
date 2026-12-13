@@ -154,8 +154,7 @@ render_grid_2d :: proc(camera:Camera, position:[3]f32, cells:[2]int, cell_size:[
 	pixel := calculate_camera_view_height(camera) / f32(draw_size.y)
 	if cell_size.x < pixel * minimum_cell_pixels || cell_size.y < pixel * minimum_cell_pixels do return
 
-	size := [2]f32{f32(cells.x), f32(cells.y)} * cell_size
-	corner := position.xy - pivot * size
+	corner, size := calculate_grid_area(position.xy, cells, cell_size, pivot)
 	// The grid's part of the view: lines run only that far, and only the lines inside it are drawn
 	low := linalg.max(corner, view_low)
 	high := linalg.min(corner + size, view_high)
@@ -173,6 +172,33 @@ render_grid_2d :: proc(camera:Camera, position:[3]f32, cells:[2]int, cell_size:[
 		y := corner.y + f32(index) * cell_size.y
 		render_line({low.x, y, position.z}, {high.x, y, position.z}, pixel, color)
 	}
+}
+
+/*
+	Which cell of a grid placed as render_grid_2d places it holds `point`, and whether it is inside the grid at all. Cell
+	{0, 0} is the bottom-left one, as world y is up; an Image counts rows from the top, so a canvas row is
+	`cells.y - 1 - cell.y`. Outside the grid `cell` is still the cell the point would be in were the grid to go on, which a
+	drag that leaves it can clamp. A point on a line between two cells belongs to the cell above and to the right, and the
+	top and right edges are outside, so every point is in exactly one cell.
+
+	It takes a point rather than a camera so the same call answers for the mouse
+	(calculate_mouse_world_position(camera)), a touch, or anything else in world units
+*/
+calculate_grid_cell :: proc(position:[3]f32, cells:[2]int, cell_size:[2]f32, point:[2]f32, pivot:[2]f32 = {0.5, 0.5}) -> (cell:[2]int, inside:bool) {
+	if cell_size.x <= 0 || cell_size.y <= 0 do return
+	corner, _ := calculate_grid_area(position.xy, cells, cell_size, pivot)
+	// floor rather than a plain conversion, which rounds toward zero and would give the cell left of and below the grid 0 too
+	cell = {int(math.floor((point.x - corner.x) / cell_size.x)), int(math.floor((point.y - corner.y) / cell_size.y))}
+	inside = cell.x >= 0 && cell.y >= 0 && cell.x < cells.x && cell.y < cells.y
+	return
+}
+
+/*A grid's bottom-left corner and its size, so drawing it and asking about it place it the same way*/
+@(private)
+calculate_grid_area :: proc(position:[2]f32, cells:[2]int, cell_size, pivot:[2]f32) -> (corner, size:[2]f32) {
+	size = [2]f32{f32(cells.x), f32(cells.y)} * cell_size
+	corner = position - pivot * size
+	return
 }
 
 /*

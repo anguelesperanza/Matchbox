@@ -109,6 +109,10 @@ set IMAGES_FULL=%CD%\%IMAGES%\
 set AUDIO=%STAGE%\audio
 
 if not exist %ROMFS%    mkdir %ROMFS%
+:: The 3DS's own files, listed for get_asset (see :list_target_assets)
+if exist %ROMFS%\target_assets.txt del %ROMFS%\target_assets.txt
+call :list_target_assets assets\3ds %ROMFS%\target_assets.txt
+if not "%SRC%"=="." call :list_target_assets %SRC%\assets\3ds %ROMFS%\target_assets.txt
 if not exist %GFXOUT%   mkdir %GFXOUT%
 if not exist %AUDIOOUT% mkdir %AUDIOOUT%
 mkdir %ODINASM%
@@ -358,6 +362,20 @@ exit /b 0
 :: ---------------------------------------------------------------
 :: Matchbox: copies one data folder into %~2, every file and subfolder, over what is there
 :: ---------------------------------------------------------------
+:: Matchbox: appends every file under %~1 (assets\<target>) to %~2, one a line, as its path from
+:: there ("images\x\meme.png"). get_asset reads the list when a name matches more than one file:
+:: the build merges the target's folder into the shared one, so the list is all that says which came
+:: from the target, whose copy wins (#47). The redirect goes first so a name ending in a digit is not
+:: read as a file handle
+:list_target_assets
+if not exist "%~1" exit /b 0
+set "LIST_ROOT=%~f1\"
+for /r "%~1" %%f in (*) do (
+    set "LIST_FILE=%%f"
+    >>"%~2" echo !LIST_FILE:%LIST_ROOT%=!
+)
+exit /b 0
+
 :copy_data
 if not exist "%~1" exit /b 0
 xcopy /E /Y /I "%~1" "%~2" >nul

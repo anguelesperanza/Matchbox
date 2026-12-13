@@ -105,7 +105,9 @@ The file can be in a subfolder: `mb.load_texture("meme.png")` finds `assets/imag
 `mb.load_texture("sprites/meme.png")`. Matchbox tries the name as a path first, then looks through the kind's folder
 for a file whose path ends in the name. The rules are the same on every target:
 
-- The target's folder (`assets/pc/images/`, ...) wins over the shared one, even when its copy is further down.
+- The target's folder (`assets/pc/images/`, `assets/3ds/images/`, ...) wins over the shared one, even when its copy
+  is further down. The 3DS and Vita builds merge the two folders, so they also pack a list of the target's own files
+  (`target_assets.txt`), which is how they tell the copies apart.
 - Two files with the same name in one folder: the shorter path is used, with a warning naming both. Give more of the
   path (`"enemies/bat.png"`) to choose the other.
 - The search through subfolders compares names exactly, letter case included. The first try, the name as a path, goes

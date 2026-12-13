@@ -95,6 +95,10 @@ main :: proc() {
 	duplicate := mb.load_data_text("dup.txt")
 	defer mb.destroy(duplicate)
 	check(&results, duplicate == "short", fmt.tprintf("dup.txt %q, want the shorter path's %q", duplicate, "short"))
+	// A shorter shared path loses to the target's own copy further down (#47)
+	target_copy := mb.load_data_text("dup2.txt")
+	defer mb.destroy(target_copy)
+	check(&results, target_copy == "target", fmt.tprintf("dup2.txt %q, want the target folder's %q", target_copy, "target"))
 	// An image too: on the 3DS the name searched for is the build's .t3x
 	dot, dot_ok := mb.load_texture_checked("dot.png")
 	defer if dot_ok do mb.destroy(dot)

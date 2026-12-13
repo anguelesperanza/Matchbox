@@ -55,19 +55,6 @@ get_asset :: proc(filename:string, asset_type:Asset_Type) -> string {
 	return path
 }
 
-// The folder under assets/ that holds a kind of asset, with its trailing slash
-@(private)
-get_asset_folder_name :: proc(asset_type:Asset_Type) -> string {
-	switch asset_type {
-	case .AUDIO: return "audio/"
-	case .MODEL: return "models/"
-	case .SHADER: return "shaders/"
-	case .DATA: return "data/"
-	case .IMAGE: return "images/"
-	}
-	return "images/"
-}
-
 /*Reads the whole file at `path` as given, not looked up in the asset folders, into memory the caller deletes; the same name and shape on every target, so `level` needs no core:os*/
 read_file_bytes :: proc(path:string, allocator := context.allocator) -> (bytes:[]u8, ok:bool) {
 	data, err := os.read_entire_file(path, allocator)

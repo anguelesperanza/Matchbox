@@ -46,7 +46,8 @@ read_file_bytes :: proc(path:string, allocator := context.allocator) -> (bytes:[
 	The path of an asset as the build packed it, in `buffer`. When nothing is at the name as a path, a file in a subfolder
 	whose path ends in it, as find_asset on PC (asset_search.odin); when there is none either, the name as a path, so the
 	caller's "no such file" names it. `ok` is false only when the path does not fit `buffer`. The build has already put the
-	target's own copy in place of the shared one, so there is one folder to search, not PC's two
+	target's own copy in place of the shared one at the same path, so there is one folder to search, not PC's two; a tie
+	between paths that differ goes to the target's copy by the build's list
 */
 get_asset :: proc(buffer: []u8, filename: string, asset_type: Asset_Type) -> (path: cstring, ok: bool) {
 	path, ok = get_packed_asset_path(buffer, filename, asset_type)
@@ -56,6 +57,17 @@ get_asset :: proc(buffer: []u8, filename: string, asset_type: Asset_Type) -> (pa
 	wanted := strings.clone(string(path)[len(directory):], context.temp_allocator)
 	matches := make([dynamic]string, context.temp_allocator)
 	collect_asset_matches(strings.trim_right(directory, "/"), "", wanted, &matches)
-	if relative, found := choose_asset_match(matches[:], wanted); found do return build_path(buffer, directory, relative)
+	chosen := matches[:]
+	if len(chosen) > 1 {
+		// A tie: the target's own file wins, as on PC, if the build's list says one of them is (keep_target_asset_matches)
+		list_buffer:[256]u8
+		list_path, list_fits := build_path(list_buffer[:], mbi.asset_path, "target_assets.txt")
+		if list_fits {
+			if list, read := read_terminated_file(list_path, context.temp_allocator); read {
+				if kept := keep_target_asset_matches(chosen, asset_type, string(list)); len(kept) > 0 do chosen = kept
+			}
+		}
+	}
+	if relative, found := choose_asset_match(chosen, wanted); found do return build_path(buffer, directory, relative)
 	return
 }

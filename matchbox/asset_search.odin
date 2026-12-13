@@ -48,3 +48,47 @@ join_asset_path :: proc(prefix, name:string) -> string {
 	if prefix == "" do return strings.clone(name, context.temp_allocator)
 	return strings.concatenate({prefix, "/", name}, context.temp_allocator)
 }
+
+// The folder under assets/ that holds a kind of asset, with its trailing slash: where PC reads it, and where the handhelds' builds take it from
+@(private)
+get_asset_folder_name :: proc(asset_type:Asset_Type) -> string {
+	switch asset_type {
+	case .AUDIO: return "audio/"
+	case .MODEL: return "models/"
+	case .SHADER: return "shaders/"
+	case .DATA: return "data/"
+	case .IMAGE: return "images/"
+	}
+	return "images/"
+}
+
+/*
+	Of `matches`, paths under a kind's packed folder, the ones the build listed as the target's own in `list`, the text of
+	target_assets.txt: one source path a line under assets/<target>/ (images\x\meme.png, Windows' slashes). The handhelds' builds merge
+	the target's folder into the shared one, so this list is the only record of which file came from where, and the user's
+	rule is that the target's copy wins (#47). Paths are compared without their extension, because the build changes some:
+	.png to the 3DS's .t3x, .glb to .mbm, .mp3 to .wav
+*/
+@(private)
+keep_target_asset_matches :: proc(matches:[]string, asset_type:Asset_Type, list:string) -> []string {
+	kept := make([dynamic]string, context.temp_allocator)
+	folder := get_asset_folder_name(asset_type)
+	text := list
+	for line in strings.split_lines_iterator(&text) {
+		entry, _ := strings.replace_all(strings.trim_space(line), "\\", "/", context.temp_allocator)
+		if !strings.has_prefix(entry, folder) do continue
+		stem := remove_asset_extension(entry[len(folder):])
+		for match in matches {
+			if remove_asset_extension(match) == stem && !slice.contains(kept[:], match) do append(&kept, match)
+		}
+	}
+	return kept[:]
+}
+
+/*`path` without the extension of its last part: "x.y/meme.png" is "x.y/meme"*/
+@(private)
+remove_asset_extension :: proc(path:string) -> string {
+	dot := strings.last_index_byte(path, '.')
+	if dot <= strings.last_index_byte(path, '/') do return path
+	return path[:dot]
+}

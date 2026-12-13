@@ -87,3 +87,20 @@ find_asset_looks_in_subfolders_and_the_target_folder_wins :: proc(t:^testing.T) 
 	defer delete(bytes)
 	testing.expect(t, ok && string(bytes) == "shared/data/levels/one.json")
 }
+
+@(test)
+a_handheld_tie_keeps_the_files_the_build_listed_as_the_targets :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	// target_assets.txt as 3ds_build.bat writes it: source paths under assets\3ds, Windows' slashes, CRLF
+	list := "images\\x\\y\\meme.png\r\ndata\\notes\\x\\y\\dup2.txt\r\nmodels\\crate.glb\r\n"
+	// The 3DS packs images as .t3x: compared without the extension
+	kept := keep_target_asset_matches({"meme.t3x", "x/y/meme.t3x"}, .IMAGE, list)
+	testing.expectf(t, len(kept) == 1 && kept[0] == "x/y/meme.t3x", "images: %v", kept)
+	kept = keep_target_asset_matches({"notes/dup2.txt", "notes/x/y/dup2.txt"}, .DATA, list)
+	testing.expectf(t, len(kept) == 1 && kept[0] == "notes/x/y/dup2.txt", "data: %v", kept)
+	// Only the kind's own folder counts, and a file not listed is not kept
+	kept = keep_target_asset_matches({"x/y/meme.png", "meme.png"}, .DATA, list)
+	testing.expectf(t, len(kept) == 0, "another kind's entry: %v", kept)
+	testing.expect_value(t, remove_asset_extension("x.y/meme"), "x.y/meme")
+	testing.expect_value(t, remove_asset_extension("x/meme.t3x"), "x/meme")
+}

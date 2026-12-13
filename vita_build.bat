@@ -105,6 +105,9 @@ if not "%SRC%"=="." (
     call :copy_data %SRC%\assets\data %STAGE%\data
     call :copy_data %SRC%\assets\vita\data %STAGE%\data
 )
+:: The Vita's own files, listed for get_asset (see :list_target_assets)
+call :list_target_assets assets\vita %STAGE%\target_assets.txt
+if not "%SRC%"=="." call :list_target_assets %SRC%\assets\vita %STAGE%\target_assets.txt
 echo.
 echo === Building %TARGET% ===
 :: ---------------------------------------------------------------
@@ -235,6 +238,20 @@ exit /b 0
 :: Matchbox: copies one data folder into %~2, every file and subfolder, over what is there.
 :: The same as in 3ds_build.bat
 :: ---------------------------------------------------------------
+:: Matchbox: appends every file under %~1 (assets\<target>) to %~2, one a line, as its path from
+:: there ("images\x\meme.png"). get_asset reads the list when a name matches more than one file:
+:: the build merges the target's folder into the shared one, so the list is all that says which came
+:: from the target, whose copy wins (#47). The redirect goes first so a name ending in a digit is not
+:: read as a file handle
+:list_target_assets
+if not exist "%~1" exit /b 0
+set "LIST_ROOT=%~f1\"
+for /r "%~1" %%f in (*) do (
+    set "LIST_FILE=%%f"
+    >>"%~2" echo !LIST_FILE:%LIST_ROOT%=!
+)
+exit /b 0
+
 :copy_data
 if not exist "%~1" exit /b 0
 xcopy /E /Y /I "%~1" "%~2" >nul

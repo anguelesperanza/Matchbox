@@ -546,6 +546,7 @@ end_gpu_frame :: proc() {
 	result := gpu.swapchain_interface.QueuePresent(gpu.swapchain.handle, swapchain_texture.release_semaphore, 0)
 	if result == .OUT_OF_DATE do mbi.did_resize = true
 	else do ensure(result == .SUCCESS, "QueuePresent failed")
+	show_window()
 }
 
 @(private)

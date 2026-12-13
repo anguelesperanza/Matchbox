@@ -42,6 +42,7 @@ Backend_State :: struct {
 	logger_made: bool, // init made mbi.logger (the game's context had none), so cleanup destroys it
 	vsync_off: bool, // set_vsync(false); stored inverted so the zero value, before init and under odin test, is vsync on
 	window_status: Window_Status, // focus, minimised and resized, from the window's messages (window_windows.odin)
+	window_cloaked: bool, // init shows the window cloaked; the first present uncloaks it (show_window)
 	window_icon: win.HICON, // set_window_icon's, destroyed when replaced and at cleanup; nil for Windows' own
 	frame_pacing: Frame_Pacing, // set_target_frame_rate and the wait it makes poll_events do (frame_pacing_windows.odin)
 	frame_pacing_settings: Frame_Pacing_Settings,

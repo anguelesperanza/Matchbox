@@ -60,14 +60,15 @@ init :: proc(title:string, width:i32, height:i32) {
 	win.AdjustWindowRect(lpRect = &rectangle, dwStyle = win.WS_OVERLAPPEDWINDOW, bMenu = win.FALSE) // Adjust window
 
 
-	// Non Breaking issue: CreateWindowExW will immediate call the wm.ShowWindow(...) proc to present the window to the screen, if the `Y` is `win.CW_USEDEFUALT`
-	// My problem is that this will happen before the GPU is even initialzed, let alone setup. Thus, the window is white before it's set by `clear_background`
-	// I'd like to find a way to solve this cause setting Y to 0 and moving manually showing the window at the end of `init` has the same issue
+	// Made hidden, then shown cloaked: DWM paints a window that has never presented white, so a window shown at creation, or
+	// at the end of init, flashes white before the first frame. Hiding it until then instead would leave the swapchain
+	// presenting to a hidden window; cloaked, the window is visible to everything but the screen. show_window uncloaks it
+	// after the first present (end_gpu_frame)
 	mbi.window = win.CreateWindowExW(
 		dwExStyle = 0,
 		lpClassName = window_class.lpszClassName,
 		lpWindowName = win.utf8_to_wstring(title),  //win.L("Basic Window"),
-		dwStyle = win.WS_OVERLAPPEDWINDOW | win.WS_VISIBLE | win.WS_SYSMENU,
+		dwStyle = win.WS_OVERLAPPEDWINDOW | win.WS_SYSMENU,
 		X = win.CW_USEDEFAULT,
 		Y = win.CW_USEDEFAULT,
 		nWidth = rectangle.right - rectangle.left,
@@ -81,6 +82,9 @@ init :: proc(title:string, width:i32, height:i32) {
 	if mbi.window == nil {
 		return
 	}
+	cloak := win.BOOL(true)
+	mbi.window_cloaked = win.SUCCEEDED(win.DwmSetWindowAttribute(mbi.window, u32(win.DWMWINDOWATTRIBUTE.DWMWA_CLOAK), &cloak, size_of(cloak)))
+	win.ShowWindow(mbi.window, win.SW_SHOW)
 
 	// Files dragged from Explorer onto the window arrive as WM_DROPFILES (get_dropped_files)
 	win.DragAcceptFiles(mbi.window, win.TRUE)
@@ -100,10 +104,15 @@ init :: proc(title:string, width:i32, height:i32) {
 	if win.SUCCEEDED(result) == false {
 	}
 
+}
 
-
-	// win.ShowWindow(mbi.window, win.SW_SHOW)
-
+/*Uncloaks the window init made cloaked, once the first frame has been presented to it, so the first thing shown is that frame*/
+@(private)
+show_window :: proc() {
+	if mbi.window_cloaked == false do return
+	mbi.window_cloaked = false
+	cloak := win.BOOL(false)
+	win.DwmSetWindowAttribute(mbi.window, u32(win.DWMWINDOWATTRIBUTE.DWMWA_CLOAK), &cloak, size_of(cloak))
 }
 
 /*Returns true if the window is running; other returns fale -> Almost always will return true*/

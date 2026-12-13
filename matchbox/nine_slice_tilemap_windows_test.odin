@@ -242,3 +242,95 @@ a_tileset_with_spacing_and_margin_draws_only_its_tiles :: proc(t:^testing.T) {
 	}
 	testing.expectf(t, wrong == 0, "%v pixels are not their tile's colour", wrong)
 }
+
+@(test)
+a_nine_slice_too_small_for_its_borders_shrinks_them_in_proportion :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+
+	image := create_panel_image()
+	defer destroy_image(&image)
+	texture := create_texture_from_image(image, .POINT)
+	defer destroy_texture(texture)
+
+	target := create_render_target({width = SIZE, height = SIZE, no_depth = true})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_screen_camera(SIZE))
+	// Half a texture pixel a unit: each border is 4 units, so 8 across in a rectangle 4 wide. Both shrink to 2, a texel a
+	// pixel, and the middle column goes. Down, 8 of 20 fit and stay 4 each, two pixels a texel. Pixels 30..33, 22..41
+	render_texture_nine_slice(texture, {0, 0, 0}, {4, 20}, {2, 2, 2, 2}, pixels_per_unit = 0.5)
+	camera_end()
+	render_target_end()
+	pixels := read_render_target_pixels(target, context.temp_allocator)
+
+	// The left corner's two columns, then the right corner's, each a texel a pixel; the top two rows a texel each
+	for y in ([2]int{22, 23}) {
+		testing.expectf(t, pixel_at(pixels, 30, y) == RED && pixel_at(pixels, 31, y) == GREEN_BYTES, "top left at row %v: %v %v", y, pixel_at(pixels, 30, y), pixel_at(pixels, 31, y))
+		testing.expectf(t, pixel_at(pixels, 32, y) == RED && pixel_at(pixels, 33, y) == GREEN_BYTES, "top right at row %v: %v %v", y, pixel_at(pixels, 32, y), pixel_at(pixels, 33, y))
+	}
+	testing.expect_value(t, pixel_at(pixels, 30, 24), BLUE_BYTES)
+	testing.expect_value(t, pixel_at(pixels, 33, 25), YELLOW_BYTES)
+	// The left and right edges meet with no middle between them, and nothing spills past the rectangle
+	magenta, outside := 0, 0
+	for y in 0 ..< SIZE {
+		for x in 0 ..< SIZE {
+			pixel := pixel_at(pixels, x, y)
+			if pixel == MAGENTA_BYTES do magenta += 1
+			inside := x >= 30 && x <= 33 && y >= 22 && y <= 41
+			if !inside && pixel != {0, 0, 0, 255} do outside += 1
+		}
+	}
+	testing.expect_value(t, magenta, 0)
+	testing.expect_value(t, outside, 0)
+	testing.expect_value(t, pixel_at(pixels, 30, 30), WHITE_BYTES)
+	testing.expect_value(t, pixel_at(pixels, 31, 30), CYAN_BYTES)
+	testing.expect_value(t, pixel_at(pixels, 32, 30), CYAN_BYTES)
+	testing.expect_value(t, pixel_at(pixels, 33, 30), WHITE_BYTES)
+}
+
+@(test)
+a_nine_slice_from_an_atlas_uses_only_its_source :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if ok == false do return
+
+	// The panel at (3, 2) in a grey 12x10 atlas
+	panel := create_panel_image()
+	defer destroy_image(&panel)
+	atlas := create_image(12, 10, {0.5, 0.5, 0.5, 1})
+	defer destroy_image(&atlas)
+	for y in 0 ..< 6 {
+		for x in 0 ..< 6 do atlas.pixels[(y + 2) * 12 + x + 3] = panel.pixels[y * 6 + x]
+	}
+	texture := create_texture_from_image(atlas, .POINT)
+	defer destroy_texture(texture)
+
+	target := create_render_target({width = SIZE, height = SIZE, no_depth = true})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{0, 0, 0, 1})
+	camera_start(create_screen_camera(SIZE))
+	render_texture_nine_slice(texture, {0, 0, 0}, {40, 20}, {2, 2, 2, 2}, source = {3, 2, 6, 6})
+	camera_end()
+	render_target_end()
+	pixels := read_render_target_pixels(target, context.temp_allocator)
+
+	// As the plain panel draws (a_nine_slice_keeps_its_corners_and_edge_thickness_and_stretches_the_rest), and no grey
+	testing.expect_value(t, pixel_at(pixels, 12, 22), RED)
+	testing.expect_value(t, pixel_at(pixels, 51, 41), YELLOW_BYTES)
+	testing.expect_value(t, pixel_at(pixels, 30, 22), WHITE_BYTES)
+	testing.expect_value(t, pixel_at(pixels, 30, 23), CYAN_BYTES)
+	testing.expect_value(t, pixel_at(pixels, 30, 30), MAGENTA_BYTES)
+	grey := 0
+	for y in 0 ..< SIZE {
+		for x in 0 ..< SIZE {
+			pixel := pixel_at(pixels, x, y)
+			if pixel.r != 0 && pixel.r != 255 do grey += 1
+		}
+	}
+	testing.expect_value(t, grey, 0)
+}
+

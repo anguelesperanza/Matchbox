@@ -42,15 +42,20 @@ These items were deliberately left, or were not verified. Each says why, so it c
 - **`is_window_resized`** reports a resize the game itself makes on the next frame; a restore to the same size doesn't count.
 - **On PC, `get_bottom_screen_size`** is the window's size only while the bottom screen layout is `.FULLSCREEN`, else zero.
 
-## Not verified yet
+## Verification
 
-- Nothing from this work has been seen in a real game window, an emulator or on hardware. All checks were tests
-  (pixel tests on D3D12/D3D11 WARP and Vulkan) and compile checks.
-- Gamepads: rumble on a real pad, two pads at once, unplugging, ids being given out.
-- Window: the icon in the title bar and taskbar; `WM_SETFOCUS` at window creation.
-- `load_image` with JPEG, BMP, TGA and QOI (only PNG is tested).
-- Nine-slice: border shrinking and the `source` parameter; linear filtering at slice and tile edges.
-- `update_texture` on a render target's own texture.
-- The new `rotation` on `render_rectangle_outline`.
-- `get_gpu_times` on a windowed (swapchain) frame, and on a real GPU under D3D12 or D3D11.
-- The all-API comparison frame does not include RGBA16F or depth-texture targets; those were checked per API against expected values.
+Nothing here had been seen outside tests until 2026-12-13 (#22). The tests named are WARP pixel tests unless the line says otherwise:
+
+- `load_image` with JPEG (RGB and grey), BMP, TGA and QOI: verified, `jpeg_bmp_tga_and_qoi_files_load_like_a_png`.
+- Nine-slice border shrinking and `source`: verified, `a_nine_slice_too_small_for_its_borders_shrinks_them_in_proportion`
+  and `a_nine_slice_from_an_atlas_uses_only_its_source`. **Linear filtering at slice and tile edges bleeds** into the
+  neighbouring slice or tile: #45.
+- `update_texture` on a render target's own texture: verified for RGBA8, `update_texture_changes_a_render_targets_own_texture`.
+  An RGBA16F target's texture would have taken 4-byte rows into an 8-byte format; it now stops instead.
+- `rotation` on `render_rectangle_outline`: verified, `a_turned_rectangle_outline_turns_its_four_strips_together`.
+- The all-API comparison frame now has an RGBA16F target (cleared above 1) and a depth texture down its sides; D3D12,
+  D3D11 and Vulkan agree.
+- Window, seen in a real window on an RTX 5080 under D3D12, D3D11 and Vulkan: the icon shows on the title bar (pixels read
+  back, its see-through border included); `is_window_focused` is true before the first frame; `get_gpu_times` gives non-zero
+  GPU times on a windowed frame. Not looked at: the taskbar and alt-tab icon (the window does hold the big icon).
+- Still open, the user's: gamepads (rumble on a real pad, two pads at once, unplugging, ids being given out).

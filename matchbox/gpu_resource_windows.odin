@@ -299,6 +299,9 @@ create_gpu_texture :: proc(pixels: rawptr, width, height: i32, filter: Filter_Mo
 @(private)
 update_gpu_texture :: proc(texture: Texture, pixels: rawptr, region: [4]i32, levels: [][]u8 = nil) {
 	gpu := &mbi.gpu
+	// The bytes are RGBA8, 4 a pixel. An RGBA16F render target's texture is 8 a pixel: copied as 4 it would fill half the region with garbage
+	format := gpu.core.GetTextureDesc(texture.gpu_texture).format
+	ensure(format == .RGBA8_UNORM || format == .RGBA8_SRGB, "update_texture takes RGBA8 pixels: an RGBA16F render target's texture cannot be updated")
 	alignment := gpu.core.GetDeviceDesc(gpu.device).memoryAlignment
 	row_alignment := u64(max(alignment.uploadBufferTextureRow, 1))
 	slice_alignment := u64(max(alignment.uploadBufferTextureSlice, 1))

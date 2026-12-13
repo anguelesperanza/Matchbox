@@ -14,6 +14,7 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:testing"
+import "nri"
 
 @(private = "file")
 SIZE :: 16
@@ -263,4 +264,41 @@ a_gltf_primitive_past_65536_vertices_is_kept_with_u32_indices :: proc(t: ^testin
 	defer destroy_model_data(read)
 	testing.expectf(t, file_ok, "the .mbm did not read: %v", problem)
 	testing.expect_value(t, len(read.parts), 0)
+}
+
+/*update_texture on a render target's own texture: the target reads back with the region changed, and a draw of it samples the change*/
+@(test)
+update_texture_changes_a_render_targets_own_texture :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if !testing.expect(t, ok, "no D3D12 WARP device") do return
+
+	target := create_render_target({width = SIZE, height = SIZE, no_depth = true})
+	defer destroy_render_target(&target)
+	render_target_start(&target, [4]f32{1, 0, 0, 1})
+	render_target_end()
+
+	// A 4x2 green block at (2, 3)
+	green: [8][4]u8
+	for &pixel in green do pixel = {0, 255, 0, 255}
+	update_texture(target.texture, &green, {2, 3, 4, 2})
+	own := read_render_target_pixels(target, context.temp_allocator)
+	testing.expectf(t, read_pixel(own, 2, 3) == {0, 255, 0} && read_pixel(own, 5, 4) == {0, 255, 0}, "inside the region: %v %v, want green", read_pixel(own, 2, 3), read_pixel(own, 5, 4))
+	testing.expectf(t, read_pixel(own, 1, 3) == {255, 0, 0} && read_pixel(own, 6, 4) == {255, 0, 0} && read_pixel(own, 2, 5) == {255, 0, 0}, "outside the region: %v %v %v, want red", read_pixel(own, 1, 3), read_pixel(own, 6, 4), read_pixel(own, 2, 5))
+
+	// Drawn into another target, it samples the update; then the target is drawn into again, over the update
+	other := create_render_target({width = SIZE, height = SIZE, no_depth = true})
+	defer destroy_render_target(&other)
+	drawn := draw_texture(&other, target.texture)
+	testing.expectf(t, read_pixel(drawn, 3, 4) == {0, 255, 0} && read_pixel(drawn, 10, 10) == {255, 0, 0}, "drawn: %v %v, want green and red", read_pixel(drawn, 3, 4), read_pixel(drawn, 10, 10))
+	render_target_start(&target, [4]f32{0, 0, 1, 1})
+	render_target_end()
+	again := read_render_target_pixels(target, context.temp_allocator)
+	testing.expectf(t, read_pixel(again, 3, 4) == {0, 0, 255}, "cleared again: %v, want blue", read_pixel(again, 3, 4))
+
+	// update_gpu_texture's guard goes by the texture's format: an RGBA16F target's is one it refuses (a stop can't be caught in a test)
+	hdr := create_render_target({width = SIZE, height = SIZE, no_depth = true, format = .RGBA16F})
+	defer destroy_render_target(&hdr)
+	testing.expect_value(t, mbi.gpu.core.GetTextureDesc(hdr.texture.gpu_texture).format, nri.Format.RGBA16_SFLOAT)
 }

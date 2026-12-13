@@ -13,7 +13,8 @@ import nri "nri"
 	others fails a test instead of being found by eye.
 
 	The frame covers what the pixel tests check one at a time: a multisampled render target, a lit mesh, a shadow, a
-	skybox, flat 2D shapes, and the target drawn back into the frame through a screen camera
+	skybox, flat 2D shapes, and the target drawn back into the frame through a screen camera; then down the frame's two
+	sides an RGBA16F target and a depth texture, each drawn back the same way
 */
 
 @(private="file")
@@ -48,7 +49,7 @@ every_graphics_api_draws_the_same_frame :: proc(t:^testing.T) {
 		{.D3D11, true, "D3D11 on WARP"},
 		{.VK, false, "Vulkan on the GPU"},
 	}
-	size :: 32 // small enough for WARP to draw quickly, big enough for the cube, its shadow and the sky to cover many pixels
+	size :: 48 // small enough for WARP to draw quickly, big enough for the cube, its shadow and the sky to cover many pixels
 	first:[]u8
 	first_name:string
 	drawn := 0
@@ -108,7 +109,9 @@ draw_comparison_frame :: proc(size:i32) -> []u8 {
 	cube := create_lit_mesh(cube_vertices, cube_indices)
 	defer destroy_mesh(cube)
 
-	target := create_render_target({width = size, height = size, samples = 4})
+	// 32 square, as before the frame grew to 48 for the side panels: drawn at 48 and shrunk into 24x32, its edges alias and
+	// Vulkan on the GPU moved 3 pixels past the comparison's allowance
+	target := create_render_target({width = 32, height = 32, samples = 4})
 	defer destroy_render_target(&target)
 
 	render_target_start(&target, [4]f32{0.1, 0.1, 0.3, 1})
@@ -124,9 +127,31 @@ draw_comparison_frame :: proc(size:i32) -> []u8 {
 	camera_end()
 	render_target_end()
 
-	// The frame: a clear, the target drawn into its left three quarters, and flat shapes over it
+	// An RGBA16F target cleared above 1 and drawn back dimmed, so a target that clamped would show darker: both colours are
+	// sRGB, so it holds {25.3, 4.95, 0.214} and the tint is 0.0508, putting green at 0.25 (byte 137; clamped, 63). And the
+	// depth of a target with depth_texture, in red. Both see the cube from the same camera
+	view := create_camera_3d({3, 2.5, 4}, {0, 0.3, 0}, 50)
+	bright := create_render_target({width = 8, height = size, format = .RGBA16F})
+	defer destroy_render_target(&bright)
+	render_target_start(&bright, [4]f32{4, 2, 0.5, 1})
+	camera_start(view)
+	render_mesh(cube, linalg.matrix4_translate_f32({0, 0.6, 0}))
+	camera_end()
+	render_target_end()
+	deep := create_render_target({width = 8, height = size, depth_texture = true})
+	defer destroy_render_target(&deep)
+	render_target_start(&deep, [4]f32{0, 0, 0, 1})
+	camera_start(view)
+	render_mesh(floor)
+	render_mesh(cube, linalg.matrix4_translate_f32({0, 0.6, 0}))
+	camera_end()
+	render_target_end()
+
+	// The frame: a clear, the target drawn into the middle, flat shapes over it, and the two targets down the sides
 	clear_background({0.9, 0.5, 0.1, 1})
 	camera_start(create_screen_camera(f32(size)))
+	render_texture_rectangle(bright.texture, {-24, -24, 0}, {8, 48}, tint = {0.25, 0.25, 0.25, 1}, pivot = {0, 0})
+	render_texture_rectangle(deep.depth, {16, -24, 0}, {8, 48}, pivot = {0, 0})
 	render_texture_rectangle(target.texture, {-16, -16, 0}, {24, 32}, pivot = {0, 0})
 	render_rectangle({10, -8, 0}, {8, 8}, {0.2, 0.8, 0.3, 1})
 	render_rectangle({10, 8, 0}, {6, 10}, {0.8, 0.2, 0.6, 0.5}, rotation = 0.4)

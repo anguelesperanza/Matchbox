@@ -257,3 +257,60 @@ a_2d_grid_draws_one_pixel_lines_at_any_zoom_endless_or_bounded :: proc(t: ^testi
 		}
 	}
 }
+
+/*
+	render_rectangle_outline's rotation turns all four strips about the pivot. A quarter turn of a 40x20 outline is a 20x40
+	one, about its centre or (pivot {0, 0}) about its corner; at 45 degrees a see-through colour covers the ring's area once
+*/
+@(test)
+a_turned_rectangle_outline_turns_its_four_strips_together :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if !testing.expect(t, ok, "no D3D12 WARP device") do return
+
+	target := create_render_target({width = SIZE, height = SIZE, no_depth = true})
+	defer destroy_render_target(&target)
+	half_black := [4]f32{0, 0, 0, 0.5}
+	Outline :: struct {
+		position: [3]f32,
+		size:     [2]f32,
+		rotation: f32,
+		pivot:    [2]f32,
+	}
+	draw :: proc(target: ^Render_Target, outline: Outline, color: [4]f32) -> []u8 {
+		render_target_start(target, [4]f32{1, 1, 1, 1})
+		camera_start(create_screen_camera(SIZE))
+		render_rectangle_outline(outline.position, outline.size, 3, color, outline.rotation, outline.pivot)
+		camera_end()
+		render_target_end()
+		return slice.clone(read_render_target_pixels(target^, context.temp_allocator), context.temp_allocator)
+	}
+	Pair :: struct {
+		turned, upright: Outline,
+	}
+	pairs := [?]Pair{
+		{{{0, 0, 0}, {40, 20}, math.PI / 2, {0.5, 0.5}}, {{0, 0, 0}, {20, 40}, 0, {0.5, 0.5}}},
+		{{{4, -20, 0}, {40, 20}, math.PI / 2, {0, 0}}, {{-16, -20, 0}, {20, 40}, 0, {0, 0}}},
+	}
+	for pair, index in pairs {
+		turned := draw(&target, pair.turned, half_black)
+		upright := draw(&target, pair.upright, half_black)
+		different, lit := 0, 0
+		for at := 0; at < len(turned); at += 4 {
+			if turned[at] != upright[at] do different += 1
+			if upright[at] != 255 do lit += 1
+		}
+		testing.expectf(t, different == 0, "pair %v: %v pixels differ from the upright outline", index, different)
+		testing.expectf(t, lit == 40 * 20 - 34 * 14, "pair %v: %v pixels lit, wanted the ring's %v", index, lit, 40 * 20 - 34 * 14)
+	}
+
+	// At 45 degrees: every covered pixel the same grey (no strip over another), and as many as the pixel centres inside the
+	// turned ring, 360 by a count in Python (the ring is 324 units; at this placement its slanted edges happen to take 36 more centres than its area)
+	slanted := draw(&target, {{0, 0, 0}, {40, 20}, math.PI / 4, {0.5, 0.5}}, half_black)
+	shades: map[u8]int
+	defer delete(shades)
+	for at := 0; at < len(slanted); at += 4 do if slanted[at] != 255 do shades[slanted[at]] += 1
+	testing.expectf(t, len(shades) == 1, "covered pixels come in %v shades, wanted one: %v", len(shades), shades)
+	for _, count in shades do testing.expectf(t, count == 360, "%v pixels covered at 45 degrees, wanted 360", count)
+}

@@ -86,7 +86,7 @@ create_texture_from_pixels :: proc(pixels:rawptr, width, height:i32, filter:Filt
 	pixels from the top left; a region of zero size is the whole texture. `pixels` is the region's: `width * 4` bytes a row. Every
 	copy of the Texture shows it from the next draw on, a sprite's or a model part's included, and what a camera has queued but not
 	yet drawn draws with it too, as that happens at camera_end. Works inside a frame and between frames; between, it waits for the
-	GPU. A texture with mipmaps is updated whole, its smaller sizes made again; a region of one stops. PC only for now
+	GPU. A texture with mipmaps is updated whole, its smaller sizes made again; a region of one stops. So does an RGBA16F render target's texture, which is not 8 bits a channel. PC only for now
 */
 update_texture :: proc(texture:Texture, pixels:rawptr, region:[4]i32 = {}) {
 	ensure(texture.gpu_texture != nil, "update_texture needs a texture")

@@ -10,10 +10,13 @@ package matchbox
 
 import "base:runtime"
 import "core:fmt"
+import core_image "core:image"
+import "core:image/qoi"
 import "core:mem"
 import "core:os"
 import "core:sync"
 import "core:testing"
+import stbi "vendor:stb/image"
 
 // A width x height image whose pixel (x, y) is {x, y, 10 * x + y, 255}, so any pixel says where it came from
 @(private = "file")
@@ -231,4 +234,72 @@ an_image_written_as_a_png_loads_back_the_same_from_the_images_folder :: proc(t:^
 
 	_, ok = load_image_checked("missing.png")
 	testing.expect(t, !ok, "a missing image was ok")
+}
+
+@(test)
+jpeg_bmp_tga_and_qoi_files_load_like_a_png :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	sync.mutex_lock(&render_queue_lock)
+	defer sync.mutex_unlock(&render_queue_lock)
+	sync.mutex_lock(&mbi_lock)
+	defer sync.mutex_unlock(&mbi_lock)
+	saved_asset, saved_target := mbi.asset_path, mbi.target_asset_path
+	defer mbi.asset_path, mbi.target_asset_path = saved_asset, saved_target
+
+	root := fmt.tprintf("%s/matchbox_load_image_formats_test/", os.get_env_alloc("TEMP", context.temp_allocator))
+	defer os.remove_all(root)
+	os.remove_all(root)
+	_ = os.make_directory_all(fmt.tprintf("%sshared/images", root))
+	mbi.asset_path = fmt.tprintf("%sshared/", root)
+	mbi.target_asset_path = fmt.tprintf("%spc/", root)
+
+	// A smooth image, so JPEG's loss stays small; see-through where the format keeps alpha
+	WIDTH :: 16
+	HEIGHT :: 8
+	rgba:[WIDTH * HEIGHT][4]u8
+	for y in 0 ..< HEIGHT {
+		for x in 0 ..< WIDTH do rgba[y * WIDTH + x] = {u8(x * 16), u8(y * 32), 128, u8(255 - x * 8)}
+	}
+	rgb:[WIDTH * HEIGHT][3]u8
+	grey:[WIDTH * HEIGHT]u8
+	for pixel, index in rgba {
+		rgb[index] = pixel.rgb
+		grey[index] = pixel.r
+	}
+	folder := fmt.tprintf("%sshared/images/", root)
+	path :: proc(folder, name:string) -> cstring {
+		return fmt.ctprintf("%s%s", folder, name)
+	}
+	// stb writes these, an encoder other than the core:image decoders load_image reads them with. TGA is run-length coded
+	testing.expect(t, stbi.write_bmp(path(folder, "rgb.bmp"), WIDTH, HEIGHT, 3, &rgb) != 0)
+	testing.expect(t, stbi.write_tga(path(folder, "rgba.tga"), WIDTH, HEIGHT, 4, &rgba) != 0)
+	testing.expect(t, stbi.write_jpg(path(folder, "rgb.jpg"), WIDTH, HEIGHT, 3, &rgb, 100) != 0)
+	testing.expect(t, stbi.write_jpg(path(folder, "grey.jpg"), WIDTH, HEIGHT, 1, &grey, 100) != 0)
+	// stb has no QOI writer
+	qoi_source := core_image.Image{width = WIDTH, height = HEIGHT, channels = 4, depth = 8}
+	append(&qoi_source.pixels, ..([^]u8)(&rgba[0])[:len(rgba) * 4])
+	defer delete(qoi_source.pixels)
+	testing.expect_value(t, qoi.save_to_file(string(path(folder, "rgba.qoi")), &qoi_source), nil)
+
+	Case :: struct {
+		name:string,
+		alpha:bool, // the format kept it; otherwise opaque
+		grey:bool,
+		tolerance:int, // JPEG is lossy: at quality 100 measured 2 for RGB, 0 for grey
+	}
+	for file in ([?]Case{{"rgb.bmp", false, false, 0}, {"rgba.tga", true, false, 0}, {"rgba.qoi", true, false, 0}, {"rgb.jpg", false, false, 4}, {"grey.jpg", false, true, 2}}) {
+		loaded, ok := load_image_checked(file.name)
+		defer destroy_image(&loaded)
+		if !testing.expectf(t, ok, "%v did not load", file.name) do continue
+		testing.expectf(t, loaded.width == WIDTH && loaded.height == HEIGHT, "%v: %v x %v", file.name, loaded.width, loaded.height)
+		if len(loaded.pixels) != len(rgba) do continue
+		worst := 0
+		for pixel, index in rgba {
+			want := pixel
+			if !file.alpha do want.a = 255
+			if file.grey do want.rgb = pixel.r
+			for channel in 0 ..< 4 do worst = max(worst, abs(int(loaded.pixels[index][channel]) - int(want[channel])))
+		}
+		testing.expectf(t, worst <= file.tolerance, "%v: off by up to %v, allowed %v", file.name, worst, file.tolerance)
+	}
 }

@@ -74,7 +74,7 @@ Mesh :: struct {
 	Copies vertices and indices to the GPU. The slices can be freed afterwards. u32 indices reach past 65,536 vertices, on PC
 	only: the handhelds draw with u16 and take u32 indices only while every one fits
 */
-create_mesh :: proc{create_mesh_u16, create_mesh_u32}
+create_mesh :: proc{create_mesh_u16, create_mesh_u32, create_cube_mesh}
 create_lit_mesh :: proc{create_lit_mesh_u16, create_lit_mesh_u32}
 create_skinned_mesh :: proc{create_skinned_mesh_u16, create_skinned_mesh_u32}
 

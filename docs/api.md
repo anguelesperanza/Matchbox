@@ -266,7 +266,8 @@ read_render_target_pixels :: proc(target:Render_Target, allocator := context.all
 
 // Each takes []u16 or []u32 indices (create_mesh_u16 / create_mesh_u32, and so on). u32 reaches past 65,536 vertices on PC; the
 // handhelds narrow u32 indices that fit and panic on any that do not. A literal like {0, 1, 2} is ambiguous: type it []u16{0, 1, 2}
-create_mesh :: proc{create_mesh_u16, create_mesh_u32}
+create_cube_mesh :: proc() -> Mesh   // a unit cube from create_cube_geometry, lit
+create_mesh :: proc{create_mesh_u16, create_mesh_u32, create_cube_mesh}   // create_mesh() is a unit cube
 create_lit_mesh :: proc{create_lit_mesh_u16, create_lit_mesh_u32}
 create_skinned_mesh :: proc{create_skinned_mesh_u16, create_skinned_mesh_u32}
 update_mesh :: proc(mesh:^Mesh, vertices:[]$V, indices:[]$I)   // V the mesh's vertex type, I u16 or u32; PC only

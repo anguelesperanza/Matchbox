@@ -10,7 +10,7 @@ package matchbox
 	the skybox does: declared, a PC game builds for a handheld and says why at the first call rather than at a missing name
 */
 
-create_mesh :: proc{create_mesh_u16, create_mesh_u32}
+create_mesh :: proc{create_mesh_u16, create_mesh_u32, create_cube_mesh}
 create_lit_mesh :: proc{create_lit_mesh_u16, create_lit_mesh_u32}
 create_skinned_mesh :: proc{create_skinned_mesh_u16, create_skinned_mesh_u32}
 

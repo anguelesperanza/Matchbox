@@ -288,3 +288,40 @@ the_shadow_and_occlusion_passes_batch_their_casters :: proc(t:^testing.T) {
 	testing.expect_value(t, alone_draws, 3003)
 	testing.expect_value(t, batched_draws, 6)
 }
+
+@(test)
+create_mesh_with_nothing_given_is_the_unit_cube :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if !testing.expect(t, ok, "no D3D12 WARP device") do return
+
+	cube := create_mesh()
+	defer destroy_mesh(cube)
+	vertices, indices := create_cube_geometry(allocator = context.temp_allocator)
+	by_hand := create_lit_mesh(vertices, indices)
+	defer destroy_mesh(by_hand)
+	testing.expect(t, cube.lit, "a lit mesh, so it can be lit")
+	testing.expect_value(t, cube.gpu.index_count, u32(36))
+
+	// Both drawn from a corner, three faces showing, with lighting off: the same pixels, and the cube's own colours
+	lighting := mbi.lighting
+	defer mbi.lighting = lighting
+	set_lighting({enabled = false})
+	frames:[2][]u8
+	for mesh, index in ([2]Mesh{cube, by_hand}) {
+		target := create_render_target({width = SIZE, height = SIZE})
+		defer destroy_render_target(&target)
+		render_target_start(&target, [4]f32{0.5, 0.5, 0.5, 1})
+		camera_start(create_camera_3d({2, 2, 2}, {0, 0, 0}, 50))
+		render_mesh(mesh)
+		camera_end()
+		render_target_end()
+		frames[index] = read_render_target_pixels(target, context.temp_allocator)
+	}
+	testing.expectf(t, count_different_bytes(frames[0], frames[1]) == 0, "create_mesh() differs from the cube made by hand in %v bytes", count_different_bytes(frames[0], frames[1]))
+	centre := (SIZE / 2 * SIZE + SIZE / 2) * 4
+	corner := frames[0][:4]
+	middle := frames[0][centre:][:4]
+	testing.expectf(t, middle[0] != corner[0] || middle[1] != corner[1] || middle[2] != corner[2], "the cube covers the middle of the frame: %v, the background %v", middle, corner)
+}

@@ -23,6 +23,12 @@ Lit_Vertex :: struct {
 }
 
 
+/*A unit cube with create_cube_geometry's defaults, on the GPU and lit: what `create_mesh()` makes when given nothing*/
+create_cube_mesh :: proc() -> Mesh {
+	vertices, indices := create_cube_geometry(allocator = context.temp_allocator)
+	return create_lit_mesh(vertices, indices)
+}
+
 /*A cube centred on the origin, `size` units on each side. Each face has its own colour, and its own
 vertices so each corner carries that face's normal. The caller frees both slices (after
 create_lit_mesh has copied them to the GPU)*/

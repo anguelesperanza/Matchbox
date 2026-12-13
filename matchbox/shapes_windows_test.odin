@@ -193,7 +193,7 @@ a_gradient_shades_in_linear_light_from_one_side_to_the_other :: proc(t: ^testing
 }
 
 @(test)
-a_2d_grid_covers_the_view_with_one_pixel_lines_at_any_zoom :: proc(t: ^testing.T) {
+a_2d_grid_draws_one_pixel_lines_at_any_zoom_endless_or_bounded :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 	saved, ok := start_device()
 	defer stop_device(saved)
@@ -203,38 +203,57 @@ a_2d_grid_covers_the_view_with_one_pixel_lines_at_any_zoom :: proc(t: ^testing.T
 	defer destroy_render_target(&target)
 
 	cell := [2]f32{16, 8}
-	// Zoom 0.4 makes a cell 6.4 by 3.2 pixels, under the 4 pixel minimum on y, so nothing is drawn
-	for zoom in ([3]f32{1, 2, 0.4}) {
-		camera := create_screen_camera(SIZE)
-		camera.zoom = zoom
-		// A quarter-unit off the origin keeps every line's edges off the pixel centres, so no pixel is a coin toss
-		camera.position.xy = {0.25, 0.25}
-		camera.target.xy = {0.25, 0.25}
-		render_target_start(&target, [4]f32{1, 1, 1, 1})
-		camera_start(camera)
-		render_grid_2d(camera, cell, {0, 0, 0, 1})
-		camera_end()
-		render_target_end()
-		pixels := read_render_target_pixels(target, context.temp_allocator)
+	// The bounded grid is 96 by 16, wider than the view at zoom 1, so it is cut at the view's edges as well as ending at its
+	// own top and bottom. It sits a tenth of a unit off the origin so its ends fall between pixel centres at both zooms
+	cells := [2]int{6, 2}
+	position := [3]f32{0.1, 0.1, 0}
+	corner := position.xy - 0.5 * [2]f32{f32(cells.x), f32(cells.y)} * cell
+	far_corner := corner + [2]f32{f32(cells.x), f32(cells.y)} * cell
+	for bounded in ([2]bool{false, true}) {
+		// Zoom 0.4 makes a cell 6.4 by 3.2 pixels, under the 4 pixel minimum on y, so nothing is drawn
+		for zoom in ([3]f32{1, 2, 0.4}) {
+			camera := create_screen_camera(SIZE)
+			camera.zoom = zoom
+			// A quarter-unit off the origin keeps every line's edges off the pixel centres, so no pixel is a coin toss
+			camera.position.xy = {0.25, 0.25}
+			camera.target.xy = {0.25, 0.25}
+			render_target_start(&target, [4]f32{1, 1, 1, 1})
+			camera_start(camera)
+			if bounded {
+				render_grid_2d(camera, position, cells, cell, {0, 0, 0, 1})
+			} else {
+				render_endless_grid_2d(camera, cell, {0, 0, 0, 1})
+			}
+			camera_end()
+			render_target_end()
+			pixels := read_render_target_pixels(target, context.temp_allocator)
 
-		pixel := 1 / zoom
-		drawn := cell.y >= pixel * 4
-		lit, wrong := 0, 0
-		first_wrong: [2]int
-		for py in 0 ..< SIZE {
-			for px in 0 ..< SIZE {
-				world := [2]f32{(f32(px) - 31.5) * pixel + 0.25, (31.5 - f32(py)) * pixel + 0.25}
-				on_column := abs(world.x - math.round(world.x / cell.x) * cell.x) < pixel / 2
-				on_row := abs(world.y - math.round(world.y / cell.y) * cell.y) < pixel / 2
-				want := 0 if drawn && (on_column || on_row) else 255
-				if want == 0 do lit += 1
-				if abs(int(pixels[(py * SIZE + px) * 4]) - want) > 1 {
-					if wrong == 0 do first_wrong = {px, py}
-					wrong += 1
+			pixel := 1 / zoom
+			drawn := cell.y >= pixel * 4
+			lit, wrong := 0, 0
+			first_wrong: [2]int
+			for py in 0 ..< SIZE {
+				for px in 0 ..< SIZE {
+					world := [2]f32{(f32(px) - 31.5) * pixel + 0.25, (31.5 - f32(py)) * pixel + 0.25}
+					origin := corner if bounded else {}
+					local := world - origin
+					on_column := abs(local.x - math.round(local.x / cell.x) * cell.x) < pixel / 2
+					on_row := abs(local.y - math.round(local.y / cell.y) * cell.y) < pixel / 2
+					if bounded {
+						// A line runs the grid's length, from one edge to the other and no further
+						on_column = on_column && world.y > corner.y && world.y < far_corner.y && world.x > corner.x - pixel && world.x < far_corner.x + pixel
+						on_row = on_row && world.x > corner.x && world.x < far_corner.x && world.y > corner.y - pixel && world.y < far_corner.y + pixel
+					}
+					want := 0 if drawn && (on_column || on_row) else 255
+					if want == 0 do lit += 1
+					if abs(int(pixels[(py * SIZE + px) * 4]) - want) > 1 {
+						if wrong == 0 do first_wrong = {px, py}
+						wrong += 1
+					}
 				}
 			}
+			testing.expectf(t, wrong == 0, "bounded %v, zoom %v: %v pixels off, the first at %v", bounded, zoom, wrong, first_wrong)
+			testing.expectf(t, drawn == (lit > 0), "bounded %v, zoom %v: %v line pixels expected, the grid is not where it should be", bounded, zoom, lit)
 		}
-		testing.expectf(t, wrong == 0, "zoom %v: %v pixels off, the first at %v", zoom, wrong, first_wrong)
-		testing.expectf(t, drawn == (lit > 0), "zoom %v: %v line pixels expected, the grid is not where it should be", zoom, lit)
 	}
 }

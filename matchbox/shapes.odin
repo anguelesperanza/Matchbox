@@ -119,9 +119,9 @@ render_line :: proc(start, end:[3]f32, thickness:f32, color:[4]f32) {
 	the lines would merge into a solid fill.
 
 	render_grid is not this: it lies on the ground plane (XZ), which a 2D camera looking down -Z sees edge-on, as nothing,
-	and it covers a fixed patch rather than the view
+	and it covers a fixed patch rather than the view. render_grid_2d is the one with edges
 */
-render_grid_2d :: proc(camera:Camera, cell_size:[2]f32, color:[4]f32, layer:f32 = 0, minimum_cell_pixels:f32 = 4) {
+render_endless_grid_2d :: proc(camera:Camera, cell_size:[2]f32, color:[4]f32, layer:f32 = 0, minimum_cell_pixels:f32 = 4) {
 	if cell_size.x <= 0 || cell_size.y <= 0 do return
 	draw_size := get_draw_size()
 	if draw_size.y <= 0 do return
@@ -137,6 +137,41 @@ render_grid_2d :: proc(camera:Camera, cell_size:[2]f32, color:[4]f32, layer:f32 
 	for index in int(math.floor(low.y / cell_size.y)) ..= int(math.ceil(high.y / cell_size.y)) {
 		y := f32(index) * cell_size.y
 		render_line({low.x, y, layer}, {high.x, y, layer}, pixel, color)
+	}
+}
+
+/*
+	A grid `cells` across and up, each cell `cell_size`, border included, placed like render_rectangle: `pivot` is the point
+	of it that sits at `position` (z is the layer). Drawn the way render_endless_grid_2d is, through `camera`: lines one
+	screen pixel wide at any zoom, nothing once a cell is narrower than `minimum_cell_pixels`, and only the part `camera`
+	sees, so a large grid mostly off screen costs no more than the part on it
+*/
+render_grid_2d :: proc(camera:Camera, position:[3]f32, cells:[2]int, cell_size:[2]f32, color:[4]f32, pivot:[2]f32 = {0.5, 0.5}, minimum_cell_pixels:f32 = 4) {
+	if cells.x <= 0 || cells.y <= 0 || cell_size.x <= 0 || cell_size.y <= 0 do return
+	draw_size := get_draw_size()
+	if draw_size.y <= 0 do return
+	view_low, view_high := calculate_camera_visible_rectangle(camera, calculate_window_aspect())
+	pixel := calculate_camera_view_height(camera) / f32(draw_size.y)
+	if cell_size.x < pixel * minimum_cell_pixels || cell_size.y < pixel * minimum_cell_pixels do return
+
+	size := [2]f32{f32(cells.x), f32(cells.y)} * cell_size
+	corner := position.xy - pivot * size
+	// The grid's part of the view: lines run only that far, and only the lines inside it are drawn
+	low := linalg.max(corner, view_low)
+	high := linalg.min(corner + size, view_high)
+	if low.x > high.x || low.y > high.y do return
+
+	first_column := max(int(math.ceil((low.x - corner.x) / cell_size.x)), 0)
+	last_column := min(int(math.floor((high.x - corner.x) / cell_size.x)), cells.x)
+	for index in first_column ..= last_column {
+		x := corner.x + f32(index) * cell_size.x
+		render_line({x, low.y, position.z}, {x, high.y, position.z}, pixel, color)
+	}
+	first_row := max(int(math.ceil((low.y - corner.y) / cell_size.y)), 0)
+	last_row := min(int(math.floor((high.y - corner.y) / cell_size.y)), cells.y)
+	for index in first_row ..= last_row {
+		y := corner.y + f32(index) * cell_size.y
+		render_line({low.x, y, position.z}, {high.x, y, position.z}, pixel, color)
 	}
 }
 

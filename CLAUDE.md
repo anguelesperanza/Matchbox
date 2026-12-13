@@ -322,6 +322,18 @@ Vita:  vita_check.bat
        vita_build.bat examples\handheld-boot        -> MyGame.vpk; four boot: lines in Vita3K
 ```
 
+**Handheld-only examples.** Five examples read a handheld's own libraries, so `odin check` on PC fails for them and that
+is not a breakage: check them on their target instead. A build tag can't skip them on PC (every file excluded gives
+"Undefined entry point"). `examples/shader-language` holds only an `.mbs` and has nothing to check.
+
+```
+3ds_check.bat examples\render-check         (imports o3dx/ctru; on PC: "Redeclaration of foreign procedure 'socket'")
+3ds_check.bat examples\shader-3ds-all
+3ds_check.bat examples\shader-3ds-check
+vita_check.bat examples\vita-check          (imports vito; on PC: "size_of(IoDevInfo) == 0x18")
+vita_check.bat examples\shader-vita-check
+```
+
 The `.bat` files run from PowerShell only, as `cmd /c ".\3ds_check.bat
 examples\model-check"`, from the repository root:
 

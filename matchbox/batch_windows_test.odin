@@ -327,18 +327,19 @@ create_mesh_with_nothing_given_is_the_unit_cube :: proc(t:^testing.T) {
 }
 
 @(test)
-a_2d_camera_draws_from_just_in_front_of_itself_to_90_units_behind_the_origin :: proc(t:^testing.T) {
+a_2d_camera_draws_z_from_1000_down_to_minus_1000 :: proc(t:^testing.T) {
 	defer free_all(context.temp_allocator)
 	saved, ok := start_device()
 	defer stop_device(saved)
 	if !testing.expect(t, ok, "no D3D12 WARP device") do return
 
-	// create_camera_2d sits at z 10 looking down -z, near 0.1 and far 100: z from 9.9 down to -90 is drawn, the layer range
+	// create_camera_2d sits at z 10 looking down -z, near -990 and far 1010: z from 1000 down to -1000 is drawn, the layer range.
+	// 12 and -95 were past the old range, 9.9 to -90
 	Layer :: struct {
 		z:f32,
 		drawn:bool,
 	}
-	layers := [?]Layer{{0, true}, {9.85, true}, {9.95, false}, {12, false}, {-89.9, true}, {-90.1, false}}
+	layers := [?]Layer{{0, true}, {12, true}, {-95, true}, {999.9, true}, {1000.1, false}, {-999.9, true}, {-1000.1, false}}
 	for screen in ([2]bool{false, true}) {
 		for layer in layers {
 			target := create_render_target({width = SIZE, height = SIZE})

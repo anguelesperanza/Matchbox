@@ -70,8 +70,9 @@ calculate_camera_projection :: proc(camera:Camera, aspect:f32) -> matrix[4, 4]f3
 	A 2D camera: orthographic
 	view_height: is how many world unit (arbitruary number) the camera can see
 	If a view_height is not provided, it defaults to 0 which will set the view height to the height of the window 
-	It sits at z 10 looking down -z, with near 0.1 and far 100, so it draws z from 9.9 down to -90: keep sprite layers and
-	meshes in that range. A mesh reaching past z 9.9 puts the camera inside it, where only its culled back faces are
+	It draws z from 1000 down to -1000, the layers a sprite's z picks between. It sits at z 10 looking down -z, with a near
+	plane behind it (-990) and the far one at 1010, rather than 1000 units back: fog, specular and choosing the nearest
+	lights go by distance from the camera, and 10 keeps them as they were when the range was 9.9 to -90
 */
 create_camera_2d:: proc(view_height:f32 = 0) -> Camera {
 
@@ -84,8 +85,8 @@ create_camera_2d:: proc(view_height:f32 = 0) -> Camera {
 		target = {0, 0, 0},
 		up = {0, 1, 0},
 		view_height = vh,
-		near = 0.1,
-		far = 100,
+		near = -990,
+		far = 1010,
 		zoom = 1,
 		projection = .ORTHOGRAPHIC,
 	}
@@ -264,7 +265,7 @@ calculate_integer_zoom :: proc(design_height:f32, window_height:f32 = 0) -> f32 
 	return max(1, math.floor(height / design_height))
 }
 
-/*A HUD camera: like a 2D camera, `view_height` units tall, but drawn with depth off. It draws the same z range, 9.9 down to -90.
+/*A HUD camera: like a 2D camera, `view_height` units tall, but drawn with depth off. It draws the same z range, 1000 down to -1000.
 Use it through screen_start, or pass it to camera_start*/
 create_screen_camera :: proc(view_height:f32) -> Camera {
 	camera := create_camera_2d(view_height)

@@ -424,3 +424,23 @@ end_internal_frame :: proc() {
 	if covers == false do clear_screen([4]f32{0, 0, 0, 1})
 	render_upscaled_target(state.internal_target, state.internal.fit)
 }
+
+/*
+	The target's colours as linear values, four f32 a pixel (RGBA), `width * 4` a row, top row first, which the caller
+	deletes. An RGBA16F target's are as stored, above 1 included: what HDR drawing put there, for a tool or a game reading
+	brightness. Any other target's are its read_render_target_pixels decoded from sRGB, so 0..1 and the same numbers an
+	RGBA16F target cleared or drawn with the same colour holds, within a byte's rounding. The handhelds only have RGBA8
+	targets, so they always decode. Waits for the GPU, like read_render_target_pixels
+*/
+read_render_target_values :: proc(target:Render_Target, allocator := context.allocator) -> []f32 {
+	when ODIN_OS == .Windows {
+		if target.format == .RGBA16F do return read_gpu_render_target_values(target, allocator)
+	}
+	pixels := read_render_target_pixels(target, context.temp_allocator)
+	values := make([]f32, len(pixels), allocator)
+	for byte, index in pixels {
+		// Alpha is coverage, never encoded
+		values[index] = calculate_srgb_to_linear(byte) if index % 4 != 3 else f32(byte) / 255
+	}
+	return values
+}

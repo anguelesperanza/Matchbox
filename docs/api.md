@@ -263,6 +263,7 @@ calculate_post_settings :: proc(settings:Post_Settings) -> Post_Settings
 get_internal_resolution :: proc() -> [2]i32
 
 read_render_target_pixels :: proc(target:Render_Target, allocator := context.allocator) -> []u8
+read_render_target_values :: proc(target:Render_Target, allocator := context.allocator) -> []f32   // linear RGBA; an RGBA16F target's above 1 as stored
 
 // Each takes []u16 or []u32 indices (create_mesh_u16 / create_mesh_u32, and so on). u32 reaches past 65,536 vertices on PC; the
 // handhelds narrow u32 indices that fit and panic on any that do not. A literal like {0, 1, 2} is ambiguous: type it []u16{0, 1, 2}

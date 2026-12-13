@@ -67,7 +67,7 @@ read_pixel_at :: proc(target: Render_Target, x, y: int) -> [4]u8 {
 
 @(private = "file")
 read_value_at :: proc(target: Render_Target, x, y: int) -> [4]f32 {
-	values := read_gpu_render_target_values(target, context.temp_allocator)
+	values := read_render_target_values(target, context.temp_allocator)
 	at := (y * int(target.width) + x) * 4
 	return {values[at], values[at + 1], values[at + 2], values[at + 3]}
 }
@@ -272,6 +272,32 @@ a_depth_texture_holds_the_depth_the_camera_wrote :: proc(t: ^testing.T) {
 			// A half float has 11 bits: 0.88 is held to about 0.0005
 			testing.expectf(t, math.abs(drawn.r - expected) < 0.001, "%v, round %v: the depth where the quad is reads %v, wanted %v", name, round, drawn.r, expected)
 			testing.expectf(t, empty.r == 1, "%v, round %v: the depth where nothing was drawn reads %v, not the far plane's 1", name, round, empty.r)
+		}
+	})
+}
+
+@(test)
+an_rgba8_and_an_rgba16f_target_read_back_the_same_values :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	run_on_each_api(t, proc(t: ^testing.T, name: string) {
+		// The API's colours are sRGB: one cleared to this colour holds 0.5 sRGB, about 0.214 linear, in either format
+		color := [4]f32{0.5, 0.25, 1, 1}
+		values: [2][4]f32
+		for format, index in ([2]Render_Target_Format{.RGBA8, .RGBA16F}) {
+			target := create_render_target({width = 4, height = 4, no_depth = true, format = format})
+			defer destroy_render_target(&target)
+			render_target_start(&target, color)
+			render_target_end()
+			read := read_render_target_values(target, context.temp_allocator)
+			testing.expect_value(t, len(read), 4 * 4 * 4)
+			values[index] = {read[20], read[21], read[22], read[23]} // pixel (1, 1)
+		}
+		for channel in 0 ..< 4 {
+			want := calculate_srgb_to_linear(u8(color[channel] * 255 + 0.5)) if channel != 3 else 1
+			for value, index in values {
+				// A byte's rounding: 0.5 is byte 128 in RGBA8, which decodes to 0.2158 against 0.2140 from 0.5 exactly
+				testing.expectf(t, abs(value[channel] - want) < 0.004, "%v, %v, channel %v: %v, wanted about %v", name, index == 0 ? "RGBA8" : "RGBA16F", channel, value[channel], want)
+			}
 		}
 	})
 }

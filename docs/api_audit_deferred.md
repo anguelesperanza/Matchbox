@@ -8,7 +8,7 @@ These items were deliberately left, or were not verified. Each says why, so it c
 - **Instanced copies are not culled one by one.** `render_mesh_instanced` / `render_model_instanced` draw every copy;
   `render_mesh` does not cull per item either. Worth doing for big scattered instance sets (grass, debris), at least
   against an orthographic view as sprites are.
-- **No public float read-back for an RGBA16F target.** `read_render_target_pixels` clamps to 0..1 and sRGB-encodes, so
+- **No public float read-back for an RGBA16F target.** Done 2026-12-13 (#24): `read_render_target_values`. Was: `read_render_target_pixels` clamps to 0..1 and sRGB-encodes, so
   it returns what an RGBA8 target would. The raw version, `read_gpu_render_target_values`, exists but is private.
   Make it public (e.g. `read_render_target_values`) if a game or tool needs HDR values on the CPU.
 - **Dated plan documents keep the old names.** `parity_plan`, `render_plan`, the `g3`/`g5` plans and others under

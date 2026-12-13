@@ -5,6 +5,8 @@ package data_check
 	byte-order mark and CRLF line endings, a JSON file unmarshalled by the game, a file whose copy in
 	assets/<target>/data must win over the shared one, and a missing file that _checked must say no to.
 
+	Bare names find files in subfolders (Intro.txt, dup.txt, the image dot.png), the shorter path winning a tie.
+
 	The file is `dialogue/Intro.txt`, with a capital I. Asking for `dialogue/intro.txt` is reported,
 	not failed: PC finds it whatever the case, and this is where a console's answer is found out.
 
@@ -85,6 +87,18 @@ main :: proc() {
 	override := mb.load_data_text("override.txt")
 	defer mb.destroy(override)
 	check(&results, override == expected_target, fmt.tprintf("override %q, want %q", override, expected_target))
+
+	// A bare name finds the file in a subfolder; of two with one name, the shorter path, with a warning
+	nested := mb.load_data_text("Intro.txt")
+	defer mb.destroy(nested)
+	check(&results, nested == intro, "bare name finds dialogue/Intro.txt")
+	duplicate := mb.load_data_text("dup.txt")
+	defer mb.destroy(duplicate)
+	check(&results, duplicate == "short", fmt.tprintf("dup.txt %q, want the shorter path's %q", duplicate, "short"))
+	// An image too: on the 3DS the name searched for is the build's .t3x
+	dot, dot_ok := mb.load_texture_checked("dot.png")
+	defer if dot_ok do mb.destroy(dot)
+	check(&results, dot_ok && dot.width == 8, fmt.tprintf("bare name finds images/sprites/dot.png, %d wide", dot.width))
 
 	// A missing file is a no, not a stop
 	_, missing_ok := mb.load_data_bytes_checked("missing.txt")

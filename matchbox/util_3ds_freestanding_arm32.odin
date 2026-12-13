@@ -10,6 +10,7 @@ package matchbox
 */
 
 import "core:fmt"
+import "core:strings"
 
 import "o3dx/ctru"
 import "o3dx/o3dx"
@@ -91,11 +92,13 @@ when !VITA {
 	}
 
 	/*
-		Returns the romfs path for an asset. The build step has already chosen shared vs
+		The romfs path an asset is packed at, whether or not it is there (get_asset searches subfolders
+		when it is not). The build step has already chosen shared vs
 		3DS-specific. Subfolders are kept: 3ds_build.bat writes each image's .t3x at its path
 		under assets/images, so `filename` means the same file here as on PC (D4)
 	*/
-	get_asset :: proc(buffer: []u8, filename: string, asset_type: Asset_Type) -> (path: cstring, ok: bool) {
+	@(private)
+	get_packed_asset_path :: proc(buffer: []u8, filename: string, asset_type: Asset_Type) -> (path: cstring, ok: bool) {
 		switch asset_type {
 		case .IMAGE:
 			return build_path(buffer, mbi.asset_path, "gfx/", strip_extension(filename), ".t3x")
@@ -111,4 +114,39 @@ when !VITA {
 		}
 		return nil, false
 	}
+
+	/*The romfs folder a kind is packed in, under mbi.asset_path, as get_packed_asset_path builds it*/
+	@(private)
+	get_packed_asset_folder :: proc(asset_type: Asset_Type) -> string {
+		switch asset_type {
+		case .IMAGE: return "gfx/"
+		case .AUDIO: return "audio/"
+		case .MODEL: return "models/"
+		case .SHADER: return "shaders/"
+		case .DATA: return "data/"
+		}
+		return "gfx/"
+	}
+
+	/*PC's collect_asset_matches, through newlib's opendir, which reads the romfs*/
+	@(private)
+	collect_asset_matches :: proc(directory, prefix, wanted:string, matches:^[dynamic]string) {
+		buffer:[512]u8
+		path, fits := build_path(buffer[:], directory)
+		if fits == false do return
+		folder := ctru.opendir(path)
+		if folder == nil do return
+		defer ctru.closedir(folder)
+		for entry := ctru.readdir(folder); entry != nil; entry = ctru.readdir(folder) {
+			name := string(cstring(&entry.d_name[0]))
+			if name == "." || name == ".." do continue
+			relative := join_asset_path(prefix, name)
+			if entry.d_type == ctru.DT_DIR {
+				collect_asset_matches(strings.concatenate({directory, "/", name}, context.temp_allocator), relative, wanted, matches)
+			} else if is_asset_path_match(relative, wanted) {
+				append(matches, relative)
+			}
+		}
+	}
+
 }

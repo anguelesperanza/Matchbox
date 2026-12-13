@@ -70,3 +70,18 @@ has_asset_extension :: proc(name:string, extensions:[]string) -> bool {
 	}
 	return false
 }
+
+/*Adds to `matches` every file under `directory` (searched below too) whose path from there is_asset_path_match `wanted`, in the temp allocator*/
+@(private)
+collect_asset_matches :: proc(directory, prefix, wanted:string, matches:^[dynamic]string) {
+	entries, err := os.read_all_directory_by_path(directory, context.temp_allocator)
+	if err != nil do return
+	for entry in entries {
+		relative := join_asset_path(prefix, entry.name)
+		if entry.type == .Directory {
+			collect_asset_matches(strings.concatenate({directory, "/", entry.name}, context.temp_allocator), relative, wanted, matches)
+		} else if is_asset_path_match(relative, wanted) {
+			append(matches, relative)
+		}
+	}
+}

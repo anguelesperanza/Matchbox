@@ -74,23 +74,21 @@ read_file_bytes :: proc(path:string, allocator := context.allocator) -> (bytes:[
 	return data, err == nil
 }
 
-/*The same lookup as get_asset, but a file that is not there is `found` = false and not a stop*/
+/*
+	The same lookup as get_asset, but a file that is not there is `found` = false and not a stop. `filename` is a path under
+	the kind's folder; a bare name, or the end of a path, also finds a file in a subfolder (asset_search.odin)
+*/
 find_asset :: proc(filename:string, asset_type:Asset_Type) -> (path:string, found:bool) {
-
 	folder := get_asset_folder_name(asset_type)
-
-	// Target-specific first
-	dir := strings.concatenate({mbi.target_asset_path, folder})
-	file := strings.concatenate({dir, filename})
-	delete(dir)
-	if os.is_file(file) do return file, true
-	delete(file)
-
-	// Then shared
-	dir = strings.concatenate({mbi.asset_path, folder})
-	file = strings.concatenate({dir, filename})
-	delete(dir)
-	if os.is_file(file) do return file, true
-	delete(file)
+	// The PC's folder before the shared one, a subfolder's file included: the user's rule is that the target's copy wins
+	for root in ([2]string{mbi.target_asset_path, mbi.asset_path}) {
+		directory := strings.concatenate({root, folder}, context.temp_allocator)
+		file := strings.concatenate({directory, filename})
+		if os.is_file(file) do return file, true // the name as a path: one check, and never ambiguous
+		delete(file)
+		matches := make([dynamic]string, context.temp_allocator)
+		collect_asset_matches(directory, "", filename, &matches)
+		if relative, ok := choose_asset_match(matches[:], filename); ok do return strings.concatenate({directory, relative}), true
+	}
 	return "", false
 }

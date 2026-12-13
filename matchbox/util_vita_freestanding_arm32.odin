@@ -9,6 +9,7 @@ package matchbox
 */
 
 import "core:fmt"
+import "core:strings"
 
 import "vito/sce"
 import "vito/vito"
@@ -71,11 +72,13 @@ when VITA {
 	}
 
 	/*
-		Returns the app0: path for an asset. The build has already chosen shared vs Vita-only
+		The app0: path an asset is packed at, whether or not it is there (get_asset searches subfolders
+		when it is not). The build has already chosen shared vs Vita-only
 		(assets\vita wins) and packed the files as they are, so `filename` means the same file
 		here as on PC: no extension to change, unlike the 3DS's .t3x
 	*/
-	get_asset :: proc(buffer: []u8, filename: string, asset_type: Asset_Type) -> (path: cstring, ok: bool) {
+	@(private)
+	get_packed_asset_path :: proc(buffer: []u8, filename: string, asset_type: Asset_Type) -> (path: cstring, ok: bool) {
 		switch asset_type {
 		case .IMAGE:
 			return build_path(buffer, mbi.asset_path, "images/", filename)
@@ -104,4 +107,40 @@ when VITA {
 	read_terminated_file :: proc(path:cstring, allocator := context.allocator) -> (bytes:[]u8, ok:bool) {
 		return vito.read_entire_file(path, allocator)
 	}
+
+	/*The app0: folder a kind is packed in, under mbi.asset_path, as get_packed_asset_path builds it*/
+	@(private)
+	get_packed_asset_folder :: proc(asset_type: Asset_Type) -> string {
+		switch asset_type {
+		case .IMAGE: return "images/"
+		case .AUDIO: return "audio/"
+		case .MODEL: return "models/"
+		case .SHADER: return "shaders/"
+		case .DATA: return "data/"
+		}
+		return "images/"
+	}
+
+	/*PC's collect_asset_matches, through sceIoDopen*/
+	@(private)
+	collect_asset_matches :: proc(directory, prefix, wanted:string, matches:^[dynamic]string) {
+		buffer:[512]u8
+		path, fits := build_path(buffer[:], directory)
+		if fits == false do return
+		folder := sce.sceIoDopen(path)
+		if folder < 0 do return
+		defer sce.sceIoDclose(folder)
+		entry:sce.IoDirent
+		for sce.sceIoDread(folder, &entry) > 0 {
+			name := string(cstring(&entry.d_name[0]))
+			if name == "." || name == ".." do continue
+			relative := join_asset_path(prefix, name)
+			if sce.S_ISDIR(entry.d_stat.st_mode) {
+				collect_asset_matches(strings.concatenate({directory, "/", name}, context.temp_allocator), relative, wanted, matches)
+			} else if is_asset_path_match(relative, wanted) {
+				append(matches, relative)
+			}
+		}
+	}
+
 }

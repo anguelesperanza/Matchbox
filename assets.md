@@ -101,6 +101,16 @@ Using textures as an example
 
 `mb.load_texture("meme.png")` => Matchbox will take care of finding `meme.png` inside of the asset folders and grab the proper asset
 
+The file can be in a subfolder: `mb.load_texture("meme.png")` finds `assets/images/sprites/meme.png`, and so does
+`mb.load_texture("sprites/meme.png")`. Matchbox tries the name as a path first, then looks through the kind's folder
+for a file whose path ends in the name. The rules are the same on every target:
+
+- The target's folder (`assets/pc/images/`, ...) wins over the shared one, even when its copy is further down.
+- Two files with the same name in one folder: the shorter path is used, with a warning naming both. Give more of the
+  path (`"enemies/bat.png"`) to choose the other.
+- The search through subfolders compares names exactly, letter case included. The first try, the name as a path, goes
+  by the file system: PC and the Vita ignore case there, the 3DS does not, so spell names as the files are.
+
 
 # Data files
 

@@ -113,6 +113,34 @@ render_line :: proc(start, end:[3]f32, thickness:f32, color:[4]f32) {
 }
 
 /*
+	A grid in the XY plane with cells `cell_size` wide and tall and a line through the origin, drawn over just what `camera`
+	sees, so it never runs out however far the camera pans. Call it inside camera_start / camera_end with that same camera.
+	Lines are one screen pixel wide at any zoom. Once a cell is narrower than `minimum_cell_pixels` on screen nothing is drawn:
+	the lines would merge into a solid fill.
+
+	render_grid is not this: it lies on the ground plane (XZ), which a 2D camera looking down -Z sees edge-on, as nothing,
+	and it covers a fixed patch rather than the view
+*/
+render_grid_2d :: proc(camera:Camera, cell_size:[2]f32, color:[4]f32, layer:f32 = 0, minimum_cell_pixels:f32 = 4) {
+	if cell_size.x <= 0 || cell_size.y <= 0 do return
+	draw_size := get_draw_size()
+	if draw_size.y <= 0 do return
+	low, high := calculate_camera_visible_rectangle(camera, calculate_window_aspect())
+	pixel := calculate_camera_view_height(camera) / f32(draw_size.y)
+	if cell_size.x < pixel * minimum_cell_pixels || cell_size.y < pixel * minimum_cell_pixels do return
+
+	// Lines are counted by index and multiplied out, not stepped by adding cell_size, which drifts far from the origin
+	for index in int(math.floor(low.x / cell_size.x)) ..= int(math.ceil(high.x / cell_size.x)) {
+		x := f32(index) * cell_size.x
+		render_line({x, low.y, layer}, {x, high.y, layer}, pixel, color)
+	}
+	for index in int(math.floor(low.y / cell_size.y)) ..= int(math.ceil(high.y / cell_size.y)) {
+		y := f32(index) * cell_size.y
+		render_line({low.x, y, layer}, {high.x, y, layer}, pixel, color)
+	}
+}
+
+/*
 	A hollow rectangle, placed like render_rectangle: `pivot` is the point of it that sits at `position` and that `rotation`
 	(radians, counter-clockwise) turns about. Its sides are `thickness` world units wide, drawn inside the edges so the
 	outer edge is exactly the rectangle. A thickness of half the smaller side or more fills it.

@@ -325,3 +325,31 @@ create_mesh_with_nothing_given_is_the_unit_cube :: proc(t:^testing.T) {
 	middle := frames[0][centre:][:4]
 	testing.expectf(t, middle[0] != corner[0] || middle[1] != corner[1] || middle[2] != corner[2], "the cube covers the middle of the frame: %v, the background %v", middle, corner)
 }
+
+@(test)
+a_2d_camera_draws_from_just_in_front_of_itself_to_90_units_behind_the_origin :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device()
+	defer stop_device(saved)
+	if !testing.expect(t, ok, "no D3D12 WARP device") do return
+
+	// create_camera_2d sits at z 10 looking down -z, near 0.1 and far 100: z from 9.9 down to -90 is drawn, the layer range
+	Layer :: struct {
+		z:f32,
+		drawn:bool,
+	}
+	layers := [?]Layer{{0, true}, {9.85, true}, {9.95, false}, {12, false}, {-89.9, true}, {-90.1, false}}
+	for screen in ([2]bool{false, true}) {
+		for layer in layers {
+			target := create_render_target({width = SIZE, height = SIZE})
+			defer destroy_render_target(&target)
+			render_target_start(&target, [4]f32{0, 0, 0, 1})
+			camera_start(create_screen_camera(SIZE) if screen else create_camera_2d(SIZE))
+			render_rectangle({0, 0, layer.z}, {SIZE, SIZE}, {1, 1, 1, 1})
+			camera_end()
+			render_target_end()
+			centre := read_render_target_pixels(target, context.temp_allocator)[(SIZE / 2 * SIZE + SIZE / 2) * 4]
+			testing.expectf(t, (centre == 255) == layer.drawn, "%v camera, z %v: centre %v, drawn wanted %v", "screen" if screen else "2D", layer.z, centre, layer.drawn)
+		}
+	}
+}

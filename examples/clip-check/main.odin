@@ -188,7 +188,7 @@ describe :: proc(name: string, result: Result) -> string {
 
 main :: proc() {
 	mb.init("clip-check", 960, 544)
-	defer mb.cleanup()
+	defer mb.shutdown()
 
 	window := mb.get_window_size()
 	top_size := [2]int{int(window[0]), int(window[1])}

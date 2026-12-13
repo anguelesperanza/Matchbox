@@ -212,5 +212,5 @@ main :: proc() {
 	mb.destroy(scene.quad)
 	mb.destroy(scene.texture)
 	mb.destroy_font(font)
-	mb.cleanup()
+	mb.shutdown()
 }

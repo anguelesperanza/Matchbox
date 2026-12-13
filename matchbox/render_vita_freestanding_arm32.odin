@@ -197,7 +197,7 @@ when VITA {
 
 	/*GPU memory for this frame's batched lines and sprites: a block per display buffer, as a scene may still be drawing until gfx.swap has queued two more after it*/
 	Frame_Memory :: struct {
-		blocks:[gfx.DISPLAY_BUFFER_COUNT]rawptr, // made on the first frame that batches anything, freed by cleanup
+		blocks:[gfx.DISPLAY_BUFFER_COUNT]rawptr, // made on the first frame that batches anything, freed by shutdown
 		uids:[gfx.DISPLAY_BUFFER_COUNT]sce.UID,
 		size:int,
 		frame:int, // which block this frame hands out, moved on by render_start
@@ -611,7 +611,7 @@ when VITA {
 		gfx.unregister_program(&pipeline.vertex_shader)
 	}
 
-	/*The GPU must be idle (cleanup calls gfx.finish first)*/
+	/*The GPU must be idle (shutdown calls gfx.finish first)*/
 	@(private)
 	destroy_render_pipeline :: proc() {
 		gfx.destroy_texture(&mbi.pipeline.white_texture)

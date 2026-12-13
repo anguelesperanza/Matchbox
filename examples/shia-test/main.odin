@@ -742,6 +742,6 @@ main :: proc() {
 	}
 
 	matchbox.destroy_animation_clip(player.anim.sheet)
-	matchbox.cleanup()
+	matchbox.shutdown()
 
 }

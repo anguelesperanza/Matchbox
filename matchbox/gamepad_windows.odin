@@ -156,7 +156,7 @@ stop_finished_rumbles :: proc(time:f64) {
 	}
 }
 
-/*Called by cleanup: stops every rumble, which would otherwise outlast the game, and lets go of the pads*/
+/*Called by shutdown: stops every rumble, which would otherwise outlast the game, and lets go of the pads*/
 @(private)
 release_gamepads :: proc() {
 	for &pad in mbi.gamepads {

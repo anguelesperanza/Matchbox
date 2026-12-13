@@ -369,5 +369,5 @@ main :: proc() {
 	mb.destroy_font(font)
 	mb.destroy_sprite(marker)
 	mb.destroy_sprite(tree)
-	mb.cleanup()
+	mb.shutdown()
 }

@@ -327,5 +327,5 @@ main :: proc() {
 	mb.destroy_sprite(tree)
 	mb.destroy_sprite(marker)
 	mb.destroy_texture(coin_texture)
-	mb.cleanup()
+	mb.shutdown()
 }

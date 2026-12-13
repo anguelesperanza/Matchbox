@@ -484,5 +484,5 @@ get_asset :: proc(filename:string, asset_type:Asset_Type) -> string
 init :: proc(title:string, width:i32, height:i32)
 is_running :: proc() -> bool
 stop_running :: proc()
-cleanup :: proc()
+shutdown :: proc()
 ```

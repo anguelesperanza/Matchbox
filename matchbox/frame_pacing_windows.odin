@@ -82,7 +82,7 @@ read_performance_counter :: proc() -> u64 {
 	return u64(counter)
 }
 
-/*Called by cleanup*/
+/*Called by shutdown*/
 @(private)
 destroy_frame_timer :: proc() {
 	if mbi.frame_pacing.timer != nil do win.CloseHandle(mbi.frame_pacing.timer)

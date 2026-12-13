@@ -126,7 +126,7 @@ create_post_shaders :: proc() {
 	state.composite = create_built_in_shader("post_composite", #load("shaders/post_composite.pc.refl", string), composite[format - 1])
 }
 
-/*Frees the post pass's targets and shaders, before the device goes: cleanup and the tests' stop_test_gpu*/
+/*Frees the post pass's targets and shaders, before the device goes: shutdown and the tests' stop_test_gpu*/
 @(private)
 destroy_post_state :: proc() {
 	state := &mbi.post_state

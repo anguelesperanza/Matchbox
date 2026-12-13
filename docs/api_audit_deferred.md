@@ -13,7 +13,7 @@ These items were deliberately left, or were not verified. Each says why, so it c
   Make it public (e.g. `read_render_target_values`) if a game or tool needs HDR values on the CPU.
 - **Dated plan documents keep the old names.** `parity_plan`, `render_plan`, the `g3`/`g5` plans and others under
   `docs/` describe what was true when written. `stargate_requirements_plan.md` was updated.
-- **Private helpers with older names** (`shape_position`, `instance_key`) and `cleanup` were not renamed.
+- **Private helpers with older names** (`shape_position`, `instance_key`) and `cleanup` were renamed on 2026-12-13 (#25): `get_shape_position`, `get_instance_key`, and `shutdown`, which pairs with `init` as ui's `shutdown` does.
 - **The `Image` allocator choice** follows `main`: an Image keeps the allocator it was made with.
 - **PBR materials.** Lighting stays Blinn-Phong plus emissive and normal maps; glTF roughness/metallic are still
   converted to shininess rather than used.

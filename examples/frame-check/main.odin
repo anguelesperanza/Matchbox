@@ -52,5 +52,5 @@ main :: proc() {
 		mb.clear_background(color)
 		mb.render_end()
 	}
-	mb.cleanup()
+	mb.shutdown()
 }

@@ -93,7 +93,7 @@ when VITA {
 		Cleans up resources created by Matchbox. The GPU and the display queue have to be idle
 		before anything they read is freed, so both are waited on first
 	*/
-	cleanup :: proc() {
+	shutdown :: proc() {
 		gfx.finish()
 		sce.sceGxmDisplayQueueFinish()
 		destroy_mesh(mbi.triangle_mesh)

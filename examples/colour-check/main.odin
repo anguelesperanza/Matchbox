@@ -107,7 +107,7 @@ describe :: proc(result:Result) -> string {
 
 main :: proc() {
 	mb.init("colour-check", 960, 544)
-	defer mb.cleanup()
+	defer mb.shutdown()
 
 	window := mb.get_window_size()
 	size := [2]int{int(window[0]), int(window[1])}

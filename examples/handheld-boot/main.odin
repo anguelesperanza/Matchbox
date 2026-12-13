@@ -19,7 +19,7 @@ import mb "../../matchbox"
 
 main :: proc() {
 	mb.init("Handheld boot", 400, 240)
-	defer mb.cleanup()
+	defer mb.shutdown()
 
 	// fmt.tprintf uses the temp allocator and `append` the heap: on the 3DS both do nothing
 	// unless start_runtime set up the context, so these two lines are the runtime's test

@@ -260,5 +260,5 @@ main :: proc() {
 	mb.destroy(cylinder)
 	mb.destroy(floor)
 	mb.destroy_font(font)
-	mb.cleanup()
+	mb.shutdown()
 }

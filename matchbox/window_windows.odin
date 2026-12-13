@@ -126,7 +126,7 @@ stop_running :: proc() {
 }
 
 /*Cleans up resources created by Matchbox*/
-cleanup :: proc() {
+shutdown :: proc() {
 
 	// Win32
 	release_mouse_capture() // the clip and the hidden cursor outlive a program that exits holding them
@@ -135,7 +135,7 @@ cleanup :: proc() {
 	if mbi.window_icon != nil do win.DestroyIcon(mbi.window_icon)
 	mbi.window_icon = nil
 
-	// GameInput -- User may not have a controller so the values can be nil by cleanup call
+	// GameInput -- User may not have a controller so the values can be nil by shutdown call
 	release_gamepads()
 	if mbi.input != nil do mbi.input->Release() // -> Left commented out as something causes this to wait for 8 seconds and not sure what
 

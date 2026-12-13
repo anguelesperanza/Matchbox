@@ -39,11 +39,11 @@ Backend_State :: struct {
 	pressed_key: Maybe(Key), // the first key that went down this frame, for get_pressed_key
 	window_mode: Window_Mode, // set_window_mode
 	windowed_area: win.RECT, // the drawing area in desktop pixels from before FULLSCREEN, put back when the window leaves it
-	logger_made: bool, // init made mbi.logger (the game's context had none), so cleanup destroys it
+	logger_made: bool, // init made mbi.logger (the game's context had none), so shutdown destroys it
 	vsync_off: bool, // set_vsync(false); stored inverted so the zero value, before init and under odin test, is vsync on
 	window_status: Window_Status, // focus, minimised and resized, from the window's messages (window_windows.odin)
 	window_cloaked: bool, // init shows the window cloaked; the first present uncloaks it (show_window)
-	window_icon: win.HICON, // set_window_icon's, destroyed when replaced and at cleanup; nil for Windows' own
+	window_icon: win.HICON, // set_window_icon's, destroyed when replaced and at shutdown; nil for Windows' own
 	frame_pacing: Frame_Pacing, // set_target_frame_rate and the wait it makes poll_events do (frame_pacing_windows.odin)
 	frame_pacing_settings: Frame_Pacing_Settings,
 

@@ -59,7 +59,7 @@ calculate_shape_bounds :: proc(level: ^Level, handle: Entity_Handle) -> (low, hi
 	shape, has_shape := entity.shape.?
 	if !has_shape do return {}, {}, false
 
-	centre := shape_position(entity.world)
+	centre := get_shape_position(entity.world)
 
 	switch shape.kind {
 	case .POINT:
@@ -121,7 +121,7 @@ is_point_in_shape :: proc(level: ^Level, handle: Entity_Handle, point: [3]f32) -
 
 	case .SPHERE:
 		radius := shape.size.x * largest_scale(entity.world)
-		return linalg.length(point - shape_position(entity.world)) <= radius
+		return linalg.length(point - get_shape_position(entity.world)) <= radius
 
 	case .BOX:
 		if abs(linalg.determinant(entity.world)) < 1e-12 do return false
@@ -134,7 +134,7 @@ is_point_in_shape :: proc(level: ^Level, handle: Entity_Handle, point: [3]f32) -
 
 // Where a world matrix puts its origin.
 @(private)
-shape_position :: proc(world: matrix[4, 4]f32) -> [3]f32 {
+get_shape_position :: proc(world: matrix[4, 4]f32) -> [3]f32 {
 	return {world[0, 3], world[1, 3], world[2, 3]}
 }
 

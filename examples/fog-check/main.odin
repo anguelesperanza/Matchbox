@@ -200,7 +200,7 @@ set_phase_lighting :: proc(phase: Phase) {
 
 main :: proc() {
 	mb.init("fog-check", 960, 544)
-	defer mb.cleanup()
+	defer mb.shutdown()
 
 	window := mb.get_window_size()
 	size := [2]int{int(window[0]), int(window[1])}

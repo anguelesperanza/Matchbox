@@ -154,7 +154,7 @@ main :: proc() {
 	mb.destroy_animator(&right)
 	mb.destroy(model)
 	mb.destroy_font(font)
-	mb.cleanup()
+	mb.shutdown()
 }
 
 // One line: which clip, how far in, and whether it has finished (asked of the animator, not told by it)

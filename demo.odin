@@ -187,5 +187,5 @@ main :: proc() {
 	mb.destroy_font(font)
 	mb.destroy(jump_sound) // TODO: Audio not implemeted yet
 
-	mb.cleanup()
+	mb.shutdown()
 }

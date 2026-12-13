@@ -181,5 +181,5 @@ main :: proc() {
 	mb.destroy(board)
 	mb.destroy(board_texture)
 	mb.destroy_font(font)
-	mb.cleanup()
+	mb.shutdown()
 }

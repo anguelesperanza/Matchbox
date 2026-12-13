@@ -102,7 +102,7 @@ pack_instances :: proc(level: Level, allocator := context.temp_allocator) -> Lev
 	for entity in level.entities {
 		model, has_model := entity.model.?
 		if !has_model || model.unique do continue
-		shared[instance_key(model, allocator)] += 1
+		shared[get_instance_key(model, allocator)] += 1
 	}
 
 	// Which instance id a key was given, once it earns one.
@@ -120,7 +120,7 @@ pack_instances :: proc(level: Level, allocator := context.temp_allocator) -> Lev
 		kept.instance = 0
 
 		if model, has_model := entity.model.?; has_model && !model.unique {
-			key := instance_key(model, allocator)
+			key := get_instance_key(model, allocator)
 
 			if shared[key] > 1 {
 				id, already := ids[key]
@@ -221,7 +221,7 @@ expand_instances :: proc(level: ^Level, problems: ^[dynamic]string, allocator :=
 // loaded model (a pointer, never saved) and `unique` (folded components are
 // never unique, so it is always false here anyway).
 @(private)
-instance_key :: proc(model: Model_Component, allocator := context.temp_allocator) -> string {
+get_instance_key :: proc(model: Model_Component, allocator := context.temp_allocator) -> string {
 	key := model
 	key.model = nil
 	key.unique = false

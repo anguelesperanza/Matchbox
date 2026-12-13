@@ -39,7 +39,7 @@ is_row_drawn :: proc(row:int) -> bool {
 
 main :: proc() {
 	mb.init("text-check", 960, 544)
-	defer mb.cleanup()
+	defer mb.shutdown()
 
 	window := mb.get_window_size()
 	scale := f32(window[1]) / 240 // the layout is in 3DS top-screen pixels, scaled to the window's height

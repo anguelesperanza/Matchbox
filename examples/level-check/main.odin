@@ -88,5 +88,5 @@ main :: proc() {
 
 	level.destroy_level(&scene)
 	mb.destroy_font(font)
-	mb.cleanup()
+	mb.shutdown()
 }

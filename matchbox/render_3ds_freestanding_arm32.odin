@@ -52,7 +52,7 @@ when !VITA {
 
 	/*Linear memory this frame's batched lines and sprites are drawn from. One block is enough: C3D_FrameBegin waits for the GPU to finish the last frame before render_start hands it out again*/
 	Frame_Memory :: struct {
-		block:rawptr, // made on the first frame that batches anything, freed by cleanup
+		block:rawptr, // made on the first frame that batches anything, freed by shutdown
 		size:int,
 		used:int, // bytes handed out this frame
 	}

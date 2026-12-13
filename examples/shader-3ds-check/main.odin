@@ -43,7 +43,7 @@ distance_from_grey :: proc(pixel: [3]u8) -> int {
 
 main :: proc() {
 	mb.init("shader 3ds check", 400, 240)
-	defer mb.cleanup()
+	defer mb.shutdown()
 	mb.print("check: started (shader-3ds-check, S8-3)")
 
 	camera := mb.create_camera_2d(12)

@@ -689,7 +689,7 @@ evaluate :: proc(run: ^Run, page: Page) {
 
 main :: proc() {
 	mb.init("shader 3ds all", SCREEN_WIDTH, SCREEN_HEIGHT)
-	defer mb.cleanup()
+	defer mb.shutdown()
 	mb.print("check: started (shader-3ds-all, S8-5)")
 
 	run := new(Run)

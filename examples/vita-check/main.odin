@@ -337,5 +337,5 @@ main :: proc() {
 	mb.destroy(light_sphere)
 	mb.destroy(light_board)
 	mb.destroy(light_board_texture)
-	mb.cleanup()
+	mb.shutdown()
 }

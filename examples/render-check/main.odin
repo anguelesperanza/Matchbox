@@ -25,7 +25,7 @@ Probe :: struct {
 
 main :: proc() {
 	mb.init("render check", 400, 240)
-	defer mb.cleanup()
+	defer mb.shutdown()
 
 	camera := mb.create_camera_2d(12)
 

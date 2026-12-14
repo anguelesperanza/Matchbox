@@ -100,3 +100,41 @@ test_a_fade_is_kept_at_runtime_and_the_component_is_saved :: proc(t: ^testing.T)
 	_, second_fades := read.entities[1].fade.?
 	testing.expect(t, !second_fades, "an entity with no fade component came back with one")
 }
+
+@(test)
+test_a_hidden_entity_is_not_found_or_saved_and_shows_again :: proc(t: ^testing.T) {
+	level := create_level()
+	defer destroy_level(&level)
+	add_block(&level, 1, {0, 1.5, 5}, Fade_Component{mode = .WHEN_HIDING}) // in the way
+	add_block(&level, 2, {0, 1.5, 7}, Fade_Component{mode = .WHEN_HIDING, group = 3}) // in the way, group 3
+	add_block(&level, 3, {9, 5, -9}, Fade_Component{mode = .WHEN_HIDING, group = 3}) // group 3's roof, out of the way
+	update_level(&level)
+
+	first := Entity_Handle{index = 0, id = 1}
+	set_entity_hidden(&level, first, true)
+	set_entity_hidden(&level, {index = 2, id = 3}, true)
+	testing.expect(t, is_entity_hidden(&level, first))
+	testing.expect(t, !is_entity_hidden(&level, {index = 1, id = 2}))
+
+	// A hidden entity hides nothing, and is not brought along by its group
+	found := make([dynamic]Entity_Handle, context.temp_allocator)
+	find_hiding_entities(&level, CAMERA, CHEST, 0, &found)
+	testing.expect(t, !has_id(found[:], 1), "a hidden block was found")
+	testing.expect(t, has_id(found[:], 2), "a shown block in the way was not found")
+	testing.expect(t, !has_id(found[:], 3), "a hidden block came with its group")
+
+	// Never saved: the level read back has every entity shown
+	data, marshal_err := marshal_level(level, allocator = context.temp_allocator)
+	testing.expectf(t, marshal_err == nil, "marshal: %v", marshal_err)
+	testing.expect(t, !strings.contains(string(data), "hidden"), "the runtime flag was saved")
+	read, problems, unmarshal_err := unmarshal_level(data, context.temp_allocator)
+	defer destroy_problems(problems)
+	testing.expectf(t, unmarshal_err == nil, "unmarshal: %v", unmarshal_err)
+	testing.expect(t, !read.entities[0].hidden, "a hidden flag came back from the file")
+
+	// Cleared, it is found again
+	set_entity_hidden(&level, first, false)
+	clear(&found)
+	find_hiding_entities(&level, CAMERA, CHEST, 0, &found)
+	testing.expect(t, has_id(found[:], 1), "a block shown again was not found")
+}

@@ -163,7 +163,7 @@ get_level_lights :: proc(level: ^Level, allocator := context.allocator) -> [dyna
 }
 
 /*
-	Draws every model, and a `MISSING_MODEL_COLOR` box for every model component whose file could not be loaded. Call it
+	Draws every model not hidden (set_entity_hidden), and a `MISSING_MODEL_COLOR` box for every model component whose file could not be loaded. Call it
 	inside `camera_start`, after `update_level`.
 
 	A model's `casts_shadow` and `shadow_group` are passed on through `mb.set_shadow_casting` and `mb.set_shadow_group`, and a light's
@@ -176,7 +176,7 @@ get_level_lights :: proc(level: ^Level, allocator := context.allocator) -> [dyna
 render_level :: proc(level: ^Level) {
 	for entity in level.entities {
 		component, has_model := entity.model.?
-		if !has_model do continue
+		if !has_model || entity.hidden do continue
 
 		transform := calculate_transform_from_matrix(entity.world)
 

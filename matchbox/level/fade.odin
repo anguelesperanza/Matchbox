@@ -41,6 +41,19 @@ get_entity_fade :: proc(level: ^Level, handle: Entity_Handle) -> f32 {
 	return entity.fade_amount
 }
 
+// Stops the entity being drawn, shadow included, or starts it again; its children keep their own flag. Kept on the level, never saved
+set_entity_hidden :: proc(level: ^Level, handle: Entity_Handle, hidden: bool) {
+	entity := get_entity(level, handle)
+	if entity == nil do return
+	entity.hidden = hidden
+}
+
+is_entity_hidden :: proc(level: ^Level, handle: Entity_Handle) -> bool {
+	entity := get_entity(level, handle)
+	if entity == nil do return false
+	return entity.hidden
+}
+
 /*
 	Appends to `out` every WHEN_HIDING entity whose model's bounds cross the capsule from `from` to `to` of `radius`, and with
 	it every other WHEN_HIDING entity in its group, each once. A handle already in `out` is not added again, so two calls (to
@@ -56,6 +69,7 @@ get_entity_fade :: proc(level: ^Level, handle: Entity_Handle) -> f32 {
 find_hiding_entities :: proc(level: ^Level, from, to: [3]f32, radius: f32, out: ^[dynamic]Entity_Handle) {
 	groups := make(map[int]bool, context.temp_allocator)
 	for entity, index in level.entities {
+		if entity.hidden do continue // not drawn, so hides nothing
 		settings := entity.fade.? or_continue
 		if settings.mode != .WHEN_HIDING do continue
 		low, high := calculate_entity_model_bounds(entity) or_continue
@@ -70,7 +84,7 @@ find_hiding_entities :: proc(level: ^Level, from, to: [3]f32, radius: f32, out: 
 	if len(groups) == 0 do return
 	for entity, index in level.entities {
 		settings := entity.fade.? or_continue
-		if settings.mode == .WHEN_HIDING && settings.group != 0 && groups[settings.group] {
+		if !entity.hidden && settings.mode == .WHEN_HIDING && settings.group != 0 && groups[settings.group] {
 			append_handle_once(out, {index = index, id = entity.id})
 		}
 	}

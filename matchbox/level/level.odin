@@ -188,6 +188,10 @@ Entity :: struct {
 	// never saved: a level opened again starts whole
 	fade_amount: f32 `json:"-"`,
 
+	// Not drawn at all, its shadow included, and never found by find_hiding_entities (set_entity_hidden): a picked-up item.
+	// The game's state, never saved, like fade_amount. The model component stays, so destroy_level frees it as usual
+	hidden: bool `json:"-"`,
+
 	// Resolved once a frame and never saved -- nor could it be, since
 	// json.marshal rejects every matrix type outright.
 	world: matrix[4, 4]f32 `json:"-"`,

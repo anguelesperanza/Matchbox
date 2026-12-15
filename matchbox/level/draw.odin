@@ -171,7 +171,7 @@ get_level_lights :: proc(level: ^Level, allocator := context.allocator) -> [dyna
 	where it covers are `Lighting_Settings.shadow`, which the file does not carry: set them on `get_level_lighting`'s result.
 	The old `draw_level_shadow_casters` is gone.
 
-	The missing-model box is a solid cube and not the wire box `main` drew: no wire draw exists here (see `docs/the_game_port_plan.md`)
+	The missing-model box is a solid cube and not the wire box `main` drew: no wire draw exists here
 */
 render_level :: proc(level: ^Level) {
 	for entity in level.entities {

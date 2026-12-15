@@ -34,7 +34,7 @@ package matchbox
 	values set where `mbi` is declared, so they hold under `odin test` too
 */
 Screen_Settings :: struct {
-	default_height:f32, // HUD units tall until set_screen_height. A placeholder until the design aspect and fit policy are chosen (render_plan.md, B8)
+	default_height:f32, // HUD units tall until set_screen_height. A placeholder until the design aspect and fit policy are chosen
 	bottom_screen_aspect:f32, // the 3DS bottom screen's shape: 320 wide, 240 tall. The top screen is 400x240
 }
 

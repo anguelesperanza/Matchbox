@@ -12,7 +12,7 @@ package matchbox
 	procs are here and in the 3DS's file, because each answers them from its touch screen.
 
 	A finger on the front panel is the mouse's LEFT button, and where it touches is the mouse
-	position, as the 3DS's stylus is (render_plan.md, F3): a game written for the PC's mouse
+	position, as the 3DS's stylus is: a game written for the PC's mouse
 	works with no change. Only one finger counts, because a mouse has one pointer; the panel
 	reports up to six, and multi-touch would need an API of its own on every target.
 

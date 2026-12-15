@@ -6,7 +6,7 @@ package matchbox
 	Font baking -- 3DS
 	==================
 	The 3DS draws text with its own system font, the one in the console's shared memory that
-	the HOME menu uses, rather than the font the game passes (render_plan.md, F2: each target
+	the HOME menu uses, rather than the font the game passes (decided 2026-11-22: each target
 	uses its native text). `bytes` is ignored here, so a game written against create_font
 	runs unchanged, with the console's letters.
 

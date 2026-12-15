@@ -1,7 +1,7 @@
 package gate_check
 
 /*
-	The Phase B and C gate scene, which render_plan.md asked for and nothing had built: a textured cube that spins, and a half-transparent
+	The Phase B and C gate scene: a textured cube that spins, and a half-transparent
 	quad passing through it. Run from the repository root: `odin run examples/gate-check` on PC, or
 	`3ds_build.bat examples\gate-check` / `vita_build.bat examples\gate-check`.
 

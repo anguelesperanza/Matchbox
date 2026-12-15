@@ -7,7 +7,7 @@ package matchbox
 	Bakes a TTF into a texture atlas. Drawing with it lives in text.odin.
 
 	The baking is each target's `bake_font_atlas`, and each uses its native text
-	(render_plan.md, F2):
+	(decided 2026-11-22):
 	- PC: stb_truetype bakes the TTF given (vendor:stb/truetype, font_windows.odin).
 	- 3DS: the console's system font, copied out of its glyph sheets; the TTF is not read
 	  (font_3ds_freestanding_arm32.odin).

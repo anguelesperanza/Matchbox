@@ -6,7 +6,7 @@ package matchbox
 	Font baking -- Vita
 	===================
 	The Vita draws text with its own system font, through ScePvf (the scalable fonts the
-	system UI uses), rather than the font the game passes (render_plan.md, F2: each target
+	system UI uses), rather than the font the game passes (decided 2026-11-22: each target
 	uses its native text). `bytes` is ignored here, as on the 3DS, so a game written against
 	create_font runs unchanged, with the console's letters.
 

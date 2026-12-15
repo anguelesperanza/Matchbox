@@ -12,7 +12,7 @@ package matchbox
 
 	Drawing is queued: render_mesh (and render_sprite / the shapes) only record
 	a Render_Item between camera_start and camera_end. camera_end sorts the queue
-	and issues the draw calls. See render_plan.md.
+	and issues the draw calls.
 */
 
 import "core:mem"

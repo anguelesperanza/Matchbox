@@ -5,7 +5,7 @@ package matchbox
 	=================
 	The model format the 3DS and the Vita read. The build turns each glTF in assets/models into
 	one (tools/modelpack.odin), so the consoles never parse JSON: no parse time and no heap spike
-	at load, and a smaller file in romfs (render_plan.md, G1). The PC reads glTF directly
+	at load, and a smaller file in romfs. The PC reads glTF directly
 	(model_load_windows.odin); both arrive at the same Model_Data, so a model means the same on
 	every target.
 

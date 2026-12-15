@@ -64,7 +64,7 @@ Implementing 3D into Matchbox
 ## Shader language (planned)
 
 Matchbox will get its own shading language: one shader source, compiled to HLSL on PC, Cg on the PS Vita and
-PICA200 assembly on the 3DS. It is not written yet. The plan is Phase S in `render_plan.md`.
+PICA200 assembly on the 3DS. It is described in `docs/shader_language.md`.
 
 `examples/shader-language/hit_flash.shader` is a **fake** shading language, made up only as an example of what a shader
 in the future language might look like. It does nothing, nothing compiles it, and its syntax is a draft that will change.
@@ -76,7 +76,6 @@ This is due to api changes constently happnening and underlying functionality ch
 
 As such; what's listed here are major points of matchbox that were achieved.
 
-A more milestone like plan can be found in `render_plan.md`
 
 [x] POC
 

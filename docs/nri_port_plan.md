@@ -1,6 +1,6 @@
 # PC backend: D3D11 to NRI (plan)
 
-Written 2026-12-07. Status: **N0–N7 done 2026-12-07.** What is left, and how to pick it up: `docs/nri_remaining_work.md`.
+Written 2026-12-07. Status: **N0–N7 done 2026-12-07.** What is left is tracked in Billet: #14 (Intel GPU), #15 (a skinned model on NRI), #17 (ray tracing), #21 (Android).
 
 Rollback point: the tag `d3d11-backend` and the branch `d3d11-backend-snapshot` (both commit `38b9ddf`) are `full-rewrite` with the
 D3D11 backend complete, before any port work. `git checkout d3d11-backend -- matchbox/` brings the old files back into a working tree.
@@ -378,3 +378,13 @@ vendored NRI bindings; shia-test and the demo build; the 3DS and Vita checks are
   is made, but the first frame that draws something new will stall while its pipeline compiles.
 - **Ordering inside a frame.** D3D11 tracks hazards; NRI doesn't. A missing barrier works on one driver and corrupts on another, which is
   why N6 compares APIs against each other.
+
+## How N7 checked the picture (to repeat after big changes)
+
+- The D3D11 reference images are in `../nri-testing/d3d11-reference` (18 images plus msaa-check's printout; its README says how
+  they were taken).
+- Examples have no API switch. N7 patched `create_gpu` for the run to read `MATCHBOX_CAPTURE_API` (`d3d12`, `d3d11`, `vulkan`),
+  built every example, ran each three times through `tools/capture_window.ps1`, then removed the patch. PrintWindow can hang
+  (skybox-check): copy from the screen instead.
+- Expected to differ, so not mistaken for a bug: anything animated or timed, one-pixel lines on Vulkan, and msaa-check on Vulkan
+  (560/321 half-covered pixels against 568/324).

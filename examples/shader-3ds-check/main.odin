@@ -1,6 +1,6 @@
 package shader_3ds_check
 
-// Checks game shaders on the 3DS (S8-3 and S8-4 of docs/game_shaders_3ds_plan.md): load_shader reads
+// Checks game shaders on the 3DS: load_shader reads
 // hologram, shield, toon, lava and haze from romfs (3ds_build.bat copied them from assets\3ds\shaders),
 // and the frame is measured by reading the top screen's framebuffer back, as examples/render-check does.
 // 3DS only: 3ds_build.bat examples\shader-3ds-check, run it in Azahar, and the results print on the

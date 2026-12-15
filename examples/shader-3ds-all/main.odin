@@ -1,6 +1,6 @@
 package shader_3ds_all
 
-// S8-5 of docs/game_shaders_3ds_plan.md: every one of the user's test shaders (games/shaders/*) loaded from romfs and
+// Every one of the user's test shaders (games/shaders/*) loaded from romfs and
 // drawn on the 3DS, with the framebuffer read back and asserted on. 3DS only: 3ds_build.bat examples\shader-3ds-all, run
 // it in Azahar. Results print on the bottom screen (and to Azahar's log).
 //

@@ -1,6 +1,6 @@
 # Game shaders: opt-in, PC first (proposal)
 
-**Status: built 2026-11-27 on PC; since the same day the 3DS and the Vita load game shaders too (romfs/shaders and the .vpk's assets/shaders; see game_shaders_3ds_plan.md and game_shaders_vita_plan.md). The user approved the API and answered D1-D5 (below).** This is the "custom shaders in the engine"
+**Status: built 2026-11-27 on PC; since the same day the 3DS and the Vita load game shaders too (romfs/shaders and the .vpk's assets/shaders). The user approved the API and answered D1-D5 (below).** This is the "custom shaders in the engine"
 item of Phase S, brought forward because a game that wants the PSX look must not carry it when it does not.
 
 ## What exists today (read from the code)

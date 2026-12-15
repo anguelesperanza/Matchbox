@@ -1,7 +1,7 @@
 package shader_vita_check
 
 /*
-	Game shaders on the Vita (V4 and V5 of docs/game_shaders_vita_plan.md): loads shaders by name from the .vpk, draws a lit sphere
+	Game shaders on the Vita: loads shaders by name from the .vpk, draws a lit sphere
 	and a sprite with each, and checks what the engine can answer: a missing shader is `ok` = false, a loaded one draws for
 	FRAMES frames, destroying the current shader clears it. The loader prints what it found in each program (inputs kept, game
 	uniforms found, textures, lights) to ux0:data/matchbox.log, which is the evidence for the parts of a draw nothing can read

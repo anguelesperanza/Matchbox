@@ -28,10 +28,10 @@ import "core:math/linalg"
 MAX_LIGHTS :: 8
 
 /*
-	PC has more: the light limit is a hardware limit, one of the few differences parity_plan.md
-	P-D1 lets stand while everything else is done on all three. MAX_PC_LIGHTS exists only in a
+	PC has more: the light limit is a hardware limit, one of the few differences allowed
+	to stand while everything else is done on all three. MAX_PC_LIGHTS exists only in a
 	Windows build, so a game that names it does not compile for the 3DS or the Vita, and choosing
-	PC-only is visible in its code (P-D2). A game that merely passes more than 8 lights still
+	PC-only is visible in its code. A game that merely passes more than 8 lights still
 	compiles there, and each camera is lit by the nearest 8, with one warning (set_lights).
 
 	LIGHT_SLOT_COUNT is this target's number, which sizes the arrays below. It must equal what
@@ -387,7 +387,7 @@ create_area_disk_light :: proc(position, direction:[3]f32, radius:f32, color:[4]
 /*
 	set_lights replaces the scene's lights with `lights`. Call it again whenever they change;
 	the camera_end after it uses them. More than get_max_lights() (8, or MAX_PC_LIGHTS on PC)
-	lights each camera with the nearest of them, suns first, and logs once (parity_plan.md P-D2).
+	lights each camera with the nearest of them, suns first, and logs once.
 	What this target cannot draw, an area light or a shadow on the handhelds, logs once and
 	draws the nearest thing.
 
@@ -400,8 +400,8 @@ set_lights :: proc(lights:[]Light) {
 	}
 	when ODIN_OS != .Windows {
 		for light in lights {
-			if light.kind == .AREA_RECTANGLE || light.kind == .AREA_DISK do warn_target_gap(.AREA_LIGHTS, "Area lights are point lights at their centre on this target (parity_plan.md section 4)")
-			if light.casts_shadow do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed (parity_plan.md section 4)")
+			if light.kind == .AREA_RECTANGLE || light.kind == .AREA_DISK do warn_target_gap(.AREA_LIGHTS, "Area lights are point lights at their centre on this target")
+			if light.casts_shadow do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed")
 		}
 	}
 	mbi.lighting.lights = {}
@@ -428,7 +428,7 @@ set_lighting :: proc(settings := Lighting_Settings{enabled = true, ambient = {0.
 */
 set_shadow_casting :: proc(enabled:bool) {
 	when ODIN_OS != .Windows {
-		if enabled do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed (parity_plan.md section 4)")
+		if enabled do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed")
 	}
 	mbi.lighting.casting = enabled
 }
@@ -649,7 +649,7 @@ sort_lights_block_by_kind :: proc(block:^Lights_Block) {
 	block^ = sorted
 }
 
-// calculate_block_color is a light colour as this target's lighting maths takes it: PC's is linear, the handhelds' writes its sums straight out (P-D3 (a))
+// calculate_block_color is a light colour as this target's lighting maths takes it: PC's is linear, the handhelds' writes its sums straight out
 @(private)
 calculate_block_color :: proc(color:[4]f32) -> [4]f32 {
 	when ODIN_OS == .Windows {

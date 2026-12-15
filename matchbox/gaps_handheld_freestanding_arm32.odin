@@ -4,7 +4,7 @@ package matchbox
 
 import "core:strings"
 
-/*What the handhelds cannot do yet: each is declared, does the nearest thing and logs one warning on its first use (parity_plan.md P-D2)*/
+/*What the handhelds cannot do yet: each is declared, does the nearest thing and logs one warning on its first use, so a game written against the API always compiles and no gap is silent*/
 @(private)
 Target_Gap :: enum {
 	SKYBOX,      // P6 draws one; until then the checked loaders answer not-ok
@@ -13,8 +13,8 @@ Target_Gap :: enum {
 	AMBIENT_VOLUMES, // PC only for now: the handhelds' blocks end before the volumes
 	AMBIENT_OCCLUSION, // PC only for now: it needs a depth prepass and two screen passes, a cost not yet measured on either handheld
 	MODEL_PATH,  // the build packs only assets/models, so a model elsewhere was never put on the console
-	AREA_LIGHTS, // a point light at the centre: the 3DS's light unit has none; the Vita could in shader code, which waits on a hardware cost measurement (parity_plan.md section 4)
-	SHADOWS,     // drawn unshadowed: an open hardware-cost question on the Vita, hard on the 3DS (parity_plan.md section 4)
+	AREA_LIGHTS, // a point light at the centre: the 3DS's light unit has none; the Vita could in shader code, which waits on a hardware cost measurement
+	SHADOWS,     // drawn unshadowed: an open hardware-cost question on the Vita, hard on the 3DS
 	TONEMAP,     // the 3DS: clamped, as NONE; its TexEnv stages have no curve, only sums and products of bytes
 	FOG,         // the 3DS: its fog unit reads depth along the view, not distance from the eye, and blends colours as written rather than decoded
 	HEMISPHERE,  // the 3DS per pixel: the hemisphere's middle, as its lighting unit has one ambient; per vertex has the hemisphere
@@ -37,7 +37,7 @@ warn_target_gap :: proc(gap:Target_Gap, message:string) {
 
 /*Empty, and warns once: P7 lists romfs on the 3DS and app0: on the Vita. The same signature as PC's*/
 get_asset_names :: proc(asset_type:Asset_Type, extensions:[]string = {}, allocator := context.temp_allocator) -> []string {
-	warn_target_gap(.ASSET_NAMES, "get_asset_names lists nothing on this target yet (parity_plan.md P7)")
+	warn_target_gap(.ASSET_NAMES, "get_asset_names lists nothing on this target yet")
 	return {}
 }
 

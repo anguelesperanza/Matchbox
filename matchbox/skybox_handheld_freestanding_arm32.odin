@@ -30,15 +30,15 @@ load_skybox_panorama :: proc(filename:string) -> (skybox:Skybox) {
 	panic("A skybox is PC only for now")
 }
 
-/*Not-ok and warns once, without stopping, so a level falls back to its background colour (parity_plan.md P-D2; P6 draws a sky)*/
+/*Not-ok and warns once, without stopping, so a level falls back to its background colour*/
 load_skybox_cubemap_checked :: proc(filename:string) -> (skybox:Skybox, ok:bool) {
-	warn_target_gap(.SKYBOX, "A skybox does not draw on this target yet; the background colour shows instead (parity_plan.md P6)")
+	warn_target_gap(.SKYBOX, "A skybox does not draw on this target yet; the background colour shows instead")
 	return {}, false
 }
 
 /*Not-ok and warns once, as load_skybox_cubemap_checked*/
 load_skybox_panorama_checked :: proc(filename:string) -> (skybox:Skybox, ok:bool) {
-	warn_target_gap(.SKYBOX, "A skybox does not draw on this target yet; the background colour shows instead (parity_plan.md P6)")
+	warn_target_gap(.SKYBOX, "A skybox does not draw on this target yet; the background colour shows instead")
 	return {}, false
 }
 

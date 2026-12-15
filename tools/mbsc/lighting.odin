@@ -644,7 +644,7 @@ LIGHT_VOLUMETRIC_FUNCTIONS_END :: `        for (int i = 0; i < total; i++) {
 }
 `
 
-// The Vita's finish: its colours are sRGB as written (P-D3 (a)), so the curve and the fog blend run decoded by a 2.2 power, as PC's run in linear; the engine sends the fog colour decoded and the exposure to the 1 / 2.2
+// The Vita's finish: its colours are sRGB as written, so the curve and the fog blend run decoded by a 2.2 power, as PC's run in linear; the engine sends the fog colour decoded and the exposure to the 1 / 2.2
 CG_LIGHT_FINISH :: `
 float4 mbs_light_finish(float4 color, float3 view) {
     float3 rgb = color.rgb * lights_fog_range.z;

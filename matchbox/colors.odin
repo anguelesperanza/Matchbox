@@ -28,7 +28,7 @@ LIGHT_GRAY      :: [4]f32{0.78, 0.78, 0.78, 1}
 PURPLE          :: [4]f32{0.78, 0.48, 1.00, 1}
 SKY_BLUE        :: [4]f32{0.40, 0.75, 1.00, 1}
 
-// API colours are sRGB (P-D3 (a)) and PC lights in linear, so it decodes them with the exact piecewise sRGB curve, not a 2.2 power; alpha is coverage and stays
+// API colours are sRGB and PC lights in linear, so it decodes them with the exact piecewise sRGB curve, not a 2.2 power; alpha is coverage and stays
 @(private)
 calculate_linear_color :: proc(color:[4]f32) -> [4]f32 {
 	decode :: proc(value:f32) -> f32 {

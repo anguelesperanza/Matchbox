@@ -208,7 +208,7 @@ main :: proc() {
 	when ODIN_OS == .Windows do context.logger = log.create_console_logger() // the handhelds' is installed already
 	context.logger = wrap_logger(context.logger)
 
-	// P-D2's lighting gaps, set twice so the log shows each warns once: an area light and a shadow (the handhelds), and one light more than this target's slots
+	// The lighting gaps, set twice so the log shows each warns once: an area light and a shadow (the handhelds), and one light more than this target's slots
 	gaps := make([]mb.Light, mb.get_max_lights() + 1)
 	defer delete(gaps)
 	gaps[0] = mb.create_area_rectangle_light({0, 2, -3}, {0, -1, 0}, {1, 0, 0}, 1, 1)

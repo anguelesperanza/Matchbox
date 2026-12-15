@@ -2,7 +2,7 @@
 package colour_check
 
 /*
-	The API's colours are sRGB (docs/parity_plan.md, P-D3 (a)): PC decodes them to linear for its sRGB swapchain, the handhelds
+	The API's colours are sRGB: PC decodes them to linear for its sRGB swapchain, the handhelds
 	write them as they are, so a 0.5 grey must read 128 everywhere. Drawn on a 0.5 grey clear: six black panels, five of them with
 	a 0.5 grey thing on top (a rectangle, a thick line, text, a vertex-coloured mesh, a model whose part colour is 0.5, lighting
 	off), and the clear itself probed outside them. Two more panels hold assets/models/colour_check_grey.gltf, whose quads are a

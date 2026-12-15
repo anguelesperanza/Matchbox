@@ -1,7 +1,7 @@
 package level_check
 
 /*
-	P1's check: a level file with models loads and draws on every target (docs/parity_plan.md). Run from the repository
+	Checks that a level file with models loads and draws on every target. Run from the repository
 	root: `odin run examples/level-check` on PC, or `3ds_build.bat examples\level-check` / `vita_build.bat
 	examples\level-check`.
 

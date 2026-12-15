@@ -4,7 +4,7 @@ package level
 /*
 	Saving, on PC only
 	------------------
-	Stargate writes levels and the games on every target only read them (parity_plan.md P-D6), so `core:os` is imported
+	Stargate writes levels and the games on every target only read them, so `core:os` is imported
 	here and nowhere the handheld build reaches.
 */
 

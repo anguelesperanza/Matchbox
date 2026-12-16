@@ -29,7 +29,7 @@ Platform_State :: struct {
 PLATFORM_DEFAULTS :: Platform_State{}
 
 /*
-	What a PC game may call that a phone has nothing for yet. Each is declared and does the nearest thing, logging one
+	What a PC game may call that a phone has nothing for. Each is declared and does the nearest thing, logging one
 	warning on first use, so a game written against the PC's API compiles and no gap is silent (the handhelds'
 	Target_Gap does the same)
 */
@@ -37,9 +37,7 @@ PLATFORM_DEFAULTS :: Platform_State{}
 Android_Gap :: enum {
 	WINDOW, // the window's mode, size, position, title and icon: an app is given the screen
 	CURSOR, // no pointer to shape, hide, move or lock
-	CLIPBOARD, // reaching ClipboardManager needs JNI calls not written yet
-	SHELL, // opening a link needs an Intent through JNI, not written yet
-	RUMBLE, // a pad's vibrator needs JNI, not written yet
+	SHELL, // open_folder: a phone has no file browser
 }
 
 @(private)

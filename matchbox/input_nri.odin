@@ -11,6 +11,7 @@ package matchbox
 */
 
 import "base:runtime"
+import "core:unicode/utf8"
 
 Button :: enum u32 {
 	// Misc.
@@ -275,6 +276,16 @@ is_key_repeated :: proc(key:Key) -> bool {
 */
 get_typed_text :: proc() -> string {
 	return string(mbi.typed_text[:mbi.typed_text_length])
+}
+
+/*Adds one character to this frame's typed text, from WM_CHAR on PC and a key's character on Android*/
+@(private)
+add_typed_rune :: proc(character:rune) {
+	encoded, width := utf8.encode_rune(character)
+	// A character that does not fit is dropped whole, never cut in the middle
+	if mbi.typed_text_length + width > MAX_TEXT_INPUT do return
+	copy(mbi.typed_text[mbi.typed_text_length:], encoded[:width])
+	mbi.typed_text_length += width
 }
 
 /*

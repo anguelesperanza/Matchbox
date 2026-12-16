@@ -11,7 +11,7 @@ package matchbox
 import win "core:sys/windows"
 import "base:runtime"
 import "core:reflect"
-import "core:unicode/utf8"
+
 
 /*The window callback procedure for processing events (a win32 requirement)*/
 @(private)
@@ -288,11 +288,7 @@ add_typed_unit :: proc(unit: u16) {
 		character = rune(unit)
 	}
 
-	encoded, width := utf8.encode_rune(character)
-	// A character that does not fit is dropped whole, never cut in the middle
-	if mbi.typed_text_length + width > MAX_TEXT_INPUT do return
-	copy(mbi.typed_text[mbi.typed_text_length:], encoded[:width])
-	mbi.typed_text_length += width
+	add_typed_rune(character)
 }
 
 /*Process the events sent to the window (events/inputs/etc)*/

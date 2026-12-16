@@ -47,10 +47,12 @@ if exist assets (
 )
 :: OdinActivity is Odin's NativeActivity; lib_name is the .so below. configChanges keeps a
 :: turned phone or a plugged-in keyboard from restarting the activity: the window is
-:: resized instead, which Matchbox follows
+:: resized instead, which Matchbox follows. VIBRATE is for set_gamepad_rumble: a pad's vibrator
+:: answers only an app holding it, and Android grants it at install without asking
 (
 echo ^<?xml version="1.0" encoding="utf-8"?^>
 echo ^<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="%PACKAGE%"^>
+echo 	^<uses-permission android:name="android.permission.VIBRATE"/^>
 echo 	^<application android:label="Matchbox %NAME%" android:hasCode="true"^>
 echo 		^<activity
 echo 			android:name="org.odin_lang.OdinActivity"

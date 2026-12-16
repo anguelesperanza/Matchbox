@@ -105,28 +105,16 @@ on_app_command :: proc(app:^glue.android_app, command:i32) {
 */
 @(private)
 hide_system_bars :: proc() {
-	if java.push_local_frame() != nil do return
-	// main's thread never returns to Java, so its local references are freed here, not by the JVM
-	defer java.pop_local_frame_all()
+	run_on_ui_thread(hide_system_bars_now, nil, "hiding the system bars")
+}
 
-	run_on_ui_thread :: proc(data:rawptr, method:^java.Method, args:^java.Array(java.Object)) -> (result:^java.Object, exception:^java.Throwable) {
-		activity := (^java.Activity)(data)
-		window := java.Activity_getWindow(activity) or_return
-		decor := java.Window_getDecorView(window) or_return
-		exception = java.View_setSystemUiVisibility(decor, {.IMMERSIVE_STICKY, .FULLSCREEN, .HIDE_NAVIGATION, .LAYOUT_STABLE, .LAYOUT_FULLSCREEN, .LAYOUT_HIDE_NAVIGATION})
-		return
-	}
-
-	// The activity is a global reference the glue holds for the app's life, so the UI thread can use it later
-	activity := (^java.Activity)(mbi.app.activity.clazz)
-	runnable_class, exception := java.find_class("java/lang/Runnable")
-	runnable:^java.Object
-	if exception == nil do runnable, exception = java.proxy_new({runnable_class}, run_on_ui_thread, activity)
-	if exception == nil do exception = java.Activity_runOnUiThread(activity, (^java.Runnable)(runnable))
-	if exception != nil {
-		message := java.exception_message(exception, context.temp_allocator)
-		log_message(.Warning, "matchbox: could not hide Android's system bars: %v", message)
-	}
+@(private = "file")
+hide_system_bars_now :: proc(data:rawptr) {
+	window, exception := java.Activity_getWindow(get_java_activity())
+	decor:^java.View
+	if exception == nil do decor, exception = java.Window_getDecorView(window)
+	if exception == nil do exception = java.View_setSystemUiVisibility(decor, {.IMMERSIVE_STICKY, .FULLSCREEN, .HIDE_NAVIGATION, .LAYOUT_STABLE, .LAYOUT_FULLSCREEN, .LAYOUT_HIDE_NAVIGATION})
+	if exception != nil do log_java_exception("hiding the system bars", exception)
 }
 
 /*

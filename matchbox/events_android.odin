@@ -18,6 +18,7 @@ package matchbox
 import "core:c"
 import "core:sys/android"
 import glue "core:sys/android/native_app_glue"
+import java "vendor:android/java"
 
 /*
 	Called once at the start of every frame. Drains the looper; while Android has the window, sleeps in it until the
@@ -82,8 +83,16 @@ on_input_event :: proc(app:^glue.android_app, event:^android.AInputEvent) -> i32
 
 @(private = "file")
 handle_key_event :: proc(event:^android.AInputEvent) -> i32 {
+	// The character first, and for every key: the soft keyboard's "@" or "," has no Key of its own but is still typed
+	typed := false
+	if android.AKeyEvent_getAction(event) == .DOWN {
+		if character, has_character := get_key_character(event); has_character {
+			add_typed_rune(character)
+			typed = true
+		}
+	}
 	key, known := get_key_from_android(android.AKeyEvent_getKeyCode(event))
-	if !known do return 0
+	if !known do return 1 if typed else 0
 	#partial switch android.AKeyEvent_getAction(event) {
 	case .DOWN:
 		if _, has := mbi.pressed_key.?; !has do mbi.pressed_key = key
@@ -94,6 +103,35 @@ handle_key_event :: proc(event:^android.AInputEvent) -> i32 {
 		if side, has_side := get_either_side_key(key); has_side do release_key(side)
 	}
 	return 1
+}
+
+/*
+	The character a key event types, from the device's key map with the event's Shift and Alt. A native event carries only
+	the key code, and the map that turns it into a character is Java's (KeyCharacterMap), so this is a Java call a key
+	press; a person types a few a second. Text the soft keyboard sends whole (an emoji, a word from its suggestions) comes
+	as one event with no key code and does not arrive: NativeActivity's view has no editor for it to write into
+*/
+@(private = "file")
+get_key_character :: proc(event:^android.AInputEvent) -> (character:rune, ok:bool) {
+	if java.push_local_frame() != nil do return
+	defer java.pop_local_frame_all()
+	key_map, exception := java.KeyCharacterMap_load(android.AInputEvent_getDeviceId(event))
+	value:i32
+	if exception == nil {
+		code := java.KeyEvent_KeyCode(android.AKeyEvent_getKeyCode(event))
+		meta := transmute(java.KeyEvent_MetaState)android.AKeyEvent_getMetaState(event)
+		value, exception = java.KeyCharacterMap_get(key_map, code, meta)
+	}
+	if exception != nil {
+		log_java_exception("reading a key's character", exception)
+		return
+	}
+	// 0 is a key with no character, and a negative value an accent waiting for the next key: neither is text yet
+	if value <= 0 do return
+	character = rune(value)
+	// Enter, Tab and Backspace are read as keys, the same as the PC's WM_CHAR skips them
+	if character < 0x20 || character == 0x7F do return
+	return character, true
 }
 
 /*Android names each side of Shift, Ctrl and Alt; the PC's SHIFT, CONTROL and MENU answer for either, so they go down too*/

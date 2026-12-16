@@ -73,6 +73,12 @@ is_cursor_over_window :: proc() -> bool {
 }
 
 /*
+	Shows or hides the on-screen keyboard, for a text field taking or losing focus (matchbox/ui does this by itself).
+	Does nothing on PC, which has a keyboard of its own
+*/
+set_soft_keyboard_visible :: proc(visible:bool) {}
+
+/*
 	Sets the picture the pointer has over the window, and keeps it until it is set again (set .ARROW to put it back). Only
 	over the window's own area: the title bar and borders are Windows'. Leaves a locked mouse (set_mouse_capture) that has
 	hidden the pointer alone

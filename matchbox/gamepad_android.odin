@@ -13,6 +13,7 @@ package matchbox
 
 import "core:c"
 import "core:sys/android"
+import java "vendor:android/java"
 
 // How many pads are told apart: a fixed array bound, so a constant. The same four as the PC
 MAX_GAMEPADS :: 4
@@ -45,9 +46,37 @@ is_gamepad_connected :: proc(id:i32 = 0) -> bool {
 	return pad != nil && pad.connected
 }
 
-/*Does nothing on Android yet, and warns once: a pad's vibrator is reached through JNI, which is not written*/
+/*
+	Shakes pad `id` for `duration` seconds, or until the next call with a duration of 0. Android drives a pad's motors as one
+	vibrator, so the stronger of `low_frequency` and `high_frequency` (each 0..1) is its strength; zero strengths stop it.
+	Does nothing for a pad Android has no vibrator for, or an id with no pad
+*/
 set_gamepad_rumble :: proc(low_frequency, high_frequency:f32, duration:f32, id:i32 = 0) {
-	warn_android_gap(.RUMBLE, "set_gamepad_rumble does nothing on Android yet")
+	pad := get_gamepad_state(id)
+	if pad == nil || !pad.connected do return
+	if java.push_local_frame() != nil do return
+	defer java.pop_local_frame_all()
+	exception := vibrate_gamepad(pad.device_id, max(low_frequency, high_frequency), duration)
+	if exception != nil do log_java_exception("rumbling a pad", exception)
+}
+
+@(private = "file")
+vibrate_gamepad :: proc(device_id:i32, strength:f32, duration:f32) -> (exception:^java.Throwable) {
+	// The PC's "never stops" for a duration of 0. A one-shot needs a length, and an hour outlasts any rumble a game means
+	FOREVER_MILLISECONDS :: 60 * 60 * 1000
+
+	device := java.InputDevice_getDevice(device_id) or_return
+	if device == nil do return // unplugged since it was last heard from
+	vibrator := java.InputDevice_getVibrator(device) or_return
+	has_vibrator := java.Vibrator_hasVibrator(vibrator) or_return
+	if !has_vibrator do return
+
+	strength := clamp(strength, 0, 1)
+	if strength == 0 do return java.Vibrator_cancel(vibrator)
+	milliseconds := i64(duration * 1000) if duration > 0 else FOREVER_MILLISECONDS
+	// Android's amplitudes run 1..255; 0 would mean off, which a small but non-zero strength must not round to
+	effect := java.VibrationEffect_createOneShot(max(milliseconds, 1), i32(max(strength * 255, 1))) or_return
+	return java.Vibrator_vibrate_VibrationEffect(vibrator, effect)
 }
 
 /*Called by poll_events after the events: this frame's presses and releases from what the events left down*/

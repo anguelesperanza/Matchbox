@@ -1,4 +1,4 @@
-#+build windows
+#+build windows, linux:android
 
 package ui
 
@@ -8,7 +8,8 @@ package ui
 	A toolkit for tools: the pointer and the keyboard as widgets see them, text, flat drawing with a clip that nests, and the
 	widgets a level editor is built from (button, toggle, text field, number field, scroll view, dropdown, context menu,
 	modal, status line). `import "matchbox/ui"` beside `import "matchbox"`, the way `matchbox/level` is imported, so a game
-	that only draws sprites does not carry it. PC only: it needs a mouse and the clip.
+	that only draws sprites does not carry it. PC and Android: a finger on a phone is Matchbox's left mouse button, and a
+	text field brings up the phone's keyboard while it has focus.
 
 	**Screen units, +Y up.** Everything is measured in the units of Matchbox's screen pass (set_screen_height), the origin
 	at the middle of the window. frame_start sets the screen height to the window's height divided by the UI scale, so at a
@@ -62,6 +63,13 @@ UI_State :: struct {
 
 	cursor_wanted: mb.Cursor_Shape,
 	cursor_shown:  mb.Cursor_Shape,
+
+	// The on-screen keyboard, settled the way the pointer shape is: a focused text field wants it this frame, and frame_end
+	// shows or hides it when that changes. Asked again when a focused field is tapped, because a person can put the
+	// keyboard away with Back while the field keeps its focus, and the tap is how they would bring it back
+	keyboard_wanted:      bool,
+	keyboard_shown:       bool,
+	keyboard_asked_again: bool,
 }
 
 ui_state := UI_State {
@@ -84,13 +92,19 @@ frame_start :: proc() {
 	mb.set_screen_height(f32(mb.get_window_size()[1]) / get_scale())
 	read_input(&ui_state.input)
 	ui_state.cursor_wanted = .ARROW
+	ui_state.keyboard_wanted = false
+	ui_state.keyboard_asked_again = false
 }
 
-/*Ends a frame: shows the pointer shape asked for. After everything that might ask for one, so the last widget to ask wins: the edge being dragged rather than the panel under it*/
+/*Ends a frame: shows the pointer shape asked for, and the on-screen keyboard while a text field has focus. After everything that might ask for one, so the last widget to ask wins: the edge being dragged rather than the panel under it*/
 frame_end :: proc() {
 	if ui_state.cursor_wanted != ui_state.cursor_shown {
 		mb.set_cursor_shape(ui_state.cursor_wanted)
 		ui_state.cursor_shown = ui_state.cursor_wanted
+	}
+	if ui_state.keyboard_wanted != ui_state.keyboard_shown || (ui_state.keyboard_wanted && ui_state.keyboard_asked_again) {
+		mb.set_soft_keyboard_visible(ui_state.keyboard_wanted)
+		ui_state.keyboard_shown = ui_state.keyboard_wanted
 	}
 }
 

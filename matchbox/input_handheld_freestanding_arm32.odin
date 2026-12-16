@@ -188,6 +188,12 @@ get_mouse_wheel_horizontal_value :: proc() -> i16 {
 	return 0
 }
 
+/*
+	Shows or hides the on-screen keyboard, for a text field taking or losing focus (matchbox/ui does this by itself).
+	Does nothing on the handhelds: their keyboards are the system's own text-entry screens, which take over the game and are not this
+*/
+set_soft_keyboard_visible :: proc(visible:bool) {}
+
 /*Does nothing on the handhelds: there is no pointer to change*/
 set_cursor_shape :: proc(shape:Cursor_Shape) {
 }

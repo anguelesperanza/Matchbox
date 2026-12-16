@@ -309,7 +309,7 @@ PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the ve
        odin test matchbox                           (416 pass)
        odin test tools/mbsc                         (150 pass)
        odin test matchbox/level                     (71 pass)
-       odin test matchbox/ui -define:ODIN_TEST_THREADS=1   (13 pass)
+       odin test matchbox/ui -define:ODIN_TEST_THREADS=1   (14 pass)
        odin build examples/shia-test ; odin check demo.odin -file
 3DS:   3ds_check.bat                                (the demo at the root)
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local
@@ -323,6 +323,7 @@ Vita:  vita_check.bat
        vita_build.bat examples\handheld-boot        -> MyGame.vpk; four boot: lines in Vita3K
 Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:android -minimum-os-version:29   (ODIN_ANDROID_NDK set)
        android_build.bat examples\android-check     -> androidcheck.apk; add `install` to put it on the phone adb has
+       android_build.bat examples\android-ui        -> androidui.apk; matchbox/ui, the soft keyboard, clipboard, a link, rumble
 ```
 
 **PC and Android share the NRI code.** A file that is NRI or plain Odin is `<name>_nri.odin` with

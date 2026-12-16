@@ -32,6 +32,8 @@ pointer :: proc(at: [2]f32, pressed := false, held := false) {
 	ui_state.input.buttons[.LEFT] = {pressed = pressed, pressing = held || pressed}
 	ui_state.input.buttons[.RIGHT] = {}
 	ui_state.input.text_length = 0
+	ui_state.keyboard_wanted = false // what frame_start forgets each frame
+	ui_state.keyboard_asked_again = false
 }
 
 @(private = "file")
@@ -40,6 +42,7 @@ reset :: proc() {
 	ui_state.clip = {}
 	ui_state.scale = 1
 	ui_state.time = 0
+	ui_state.keyboard_shown = false
 }
 
 @(test)
@@ -357,4 +360,34 @@ dragging_the_scroll_thumb_down_scrolls_the_content_up :: proc(t: ^testing.T) {
 	scroll_end(&view)
 	testing.expect_value(t, view.offset, 200)
 	testing.expect_value(t, calculate_scrollbar_thumb(&view).min.y, track.min.y)
+}
+
+@(test)
+the_on_screen_keyboard_follows_a_text_fields_focus :: proc(t: ^testing.T) {
+	reset()
+	defer destroy_fonts(&ui_state.fonts) // fonts are made with this test's allocator, which is gone when it ends
+	field: Text_Field
+	defer destroy_text_field(&field)
+	field.rectangle = create_rectangle({0, 0}, {100, 30})
+
+	pointer({50, -15}, pressed = true)
+	update_text_field(&field)
+	frame_end()
+	testing.expect(t, ui_state.keyboard_shown, "focusing the field did not show the keyboard")
+
+	// Kept up while the field has focus, and asked for again when the focused field is tapped (after Back put it away)
+	pointer({50, -15})
+	update_text_field(&field)
+	testing.expect(t, ui_state.keyboard_wanted && !ui_state.keyboard_asked_again, "an untouched focused field asked again")
+	frame_end()
+	pointer({50, -15}, pressed = true)
+	update_text_field(&field)
+	testing.expect(t, ui_state.keyboard_asked_again, "tapping the focused field did not ask for the keyboard again")
+	frame_end()
+
+	pointer({300, 300}, pressed = true)
+	update_text_field(&field)
+	frame_end()
+	testing.expect(t, !field.focused && !ui_state.keyboard_shown, "a click elsewhere kept the keyboard up")
+	end_text_input()
 }

@@ -1,4 +1,4 @@
-#+build windows
+#+build windows, linux:android
 
 package ui
 
@@ -64,10 +64,12 @@ update_text_field :: proc(field: ^Text_Field) {
 	if is_button_pressed(.LEFT) && !is_pointer_claimed() {
 		field.focused = is_pointer_over_rectangle(field.rectangle)
 		if field.focused do field.blink_from = ui_state.time
+		ui_state.keyboard_asked_again |= field.focused
 	}
 
 	if !field.focused do return
 	start_text_input()
+	ui_state.keyboard_wanted = true
 
 	edited := false
 	defer if edited do field.blink_from = ui_state.time

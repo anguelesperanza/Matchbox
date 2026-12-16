@@ -121,6 +121,15 @@ Gpu_Instance_Stream :: struct {
 @(private)
 create_gpu_draw_state :: proc() {
 	gpu := &mbi.gpu
+	// Every constant block is a root descriptor, which Vulkan makes a push descriptor. A GPU without
+	// VK_KHR_push_descriptor (the Android emulator's, host or SwiftShader) reports 0 here, and NRI would call a null
+	// vkCmdPushDescriptorSet at the first draw: stopping here says why instead of crashing there. Logged first, as a
+	// panic's message goes to stderr, which is logcat on Android and not the log file
+	if gpu.core.GetDeviceDesc(gpu.device).pipelineLayout.rootDescriptorMaxNum < len(Block_Kind) {
+		message :: "This GPU cannot draw with Matchbox: its Vulkan has no VK_KHR_push_descriptor (NRI's root descriptors)"
+		log_message(.Error, message)
+		panic(message)
+	}
 	stages := nri.StageBits{.VERTEX_SHADER, .FRAGMENT_SHADER}
 	root_descriptors: [Block_Kind]nri.RootDescriptorDesc
 	for &root, kind in root_descriptors do root = {registerIndex = u32(kind), descriptorType = .CONSTANT_BUFFER, shaderStages = stages}

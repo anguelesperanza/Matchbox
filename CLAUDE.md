@@ -412,7 +412,10 @@ CRLF (the worktree checks them out LF, which cmd can't run). The other tools
   Cross is `X`.
 - PC: `powershell -NoProfile -File tools/capture_window.ps1 -exe build/<x>.exe -out shot.png [-keys l]`,
   then read pixels with Python/PIL. **The PC framebuffer is sRGB**; the handhelds are linear.
-- Android: no emulator is installed; the user's phone, over wireless adb (`adb mdns services`, then `adb connect`).
+- Android: the emulator is `C:\Users\King-\other-tools\android\sdk\emulator\emulator.exe -avd matchbox_api35 -gpu host`
+  (Android 35, x86_64, runs arm64 apps through ARM translation; `adb root` works, so `/data/tombstones` can be read).
+  Its Vulkan has no VK_KHR_push_descriptor, so Matchbox stops at init there (#73); handheld-boot ran before that check.
+  The user's phone is over wireless adb (`adb mdns services`, then `adb connect`).
   Its logcat is unreadable, so Matchbox writes `print` and its log to
   `adb shell cat /sdcard/Android/data/org.matchbox.<name>/files/matchbox_log.txt`.
 

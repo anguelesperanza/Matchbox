@@ -16,6 +16,11 @@ package matchbox
 	big it is
 */
 
+import "base:runtime"
+import "core:fmt"
+import "core:log"
+import "core:os"
+import "core:strings"
 import "core:sys/android"
 import glue "core:sys/android/native_app_glue"
 
@@ -23,6 +28,8 @@ import nri "nri"
 
 /*Starts Matchbox on the window Android gives the app. `title`, `width` and `height` are for the PC's window and are not used*/
 init :: proc(title:string, width:i32, height:i32) {
+	mbi.app = glue.app()
+	open_log_file()
 	use_or_create_logger()
 	context.logger = mbi.logger
 
@@ -32,8 +39,7 @@ init :: proc(title:string, width:i32, height:i32) {
 	mbi.screen_height = mbi.screen_settings.default_height
 	mbi.window_status.focused = true
 
-	app := glue.app()
-	mbi.app = app
+	app := mbi.app
 	app.onAppCmd = on_app_command
 	app.onInputEvent = on_input_event
 	for mbi.window == nil && app.destroyRequested == 0 do process_looper_events(wait = true)
@@ -53,6 +59,11 @@ shutdown :: proc() {
 	stop_input_script()
 	destroy_engine_state()
 	mbi.window = nil
+	// Still open when the game brought its own logger, so destroy_engine_logger never ran
+	if mbi.log_file != nil {
+		os.close(mbi.log_file)
+		mbi.log_file = nil
+	}
 }
 
 /*Takes the app's commands. Runs inside process_looper_events, so between frames: no frame is being recorded*/
@@ -62,6 +73,7 @@ on_app_command :: proc(app:^glue.android_app, command:i32) {
 	case glue.APP_CMD_INIT_WINDOW:
 		mbi.window = app.window
 		mbi.window_status.minimized = false
+		log_message(.Info, "matchbox: Android gave the window, %v x %v", android.ANativeWindow_getWidth(app.window), android.ANativeWindow_getHeight(app.window))
 		mbi.did_resize = true // render_start makes the swapchain on it
 	case glue.APP_CMD_TERM_WINDOW:
 		if mbi.gpu.device != nil {
@@ -70,6 +82,7 @@ on_app_command :: proc(app:^glue.android_app, command:i32) {
 		}
 		mbi.window = nil
 		mbi.window_status.minimized = true
+		log_message(.Info, "matchbox: Android took the window back after %v frames", mbi.clock.frame_count)
 	case glue.APP_CMD_GAINED_FOCUS:
 		mbi.window_status.focused = true
 	case glue.APP_CMD_LOST_FOCUS:
@@ -162,4 +175,44 @@ set_window_icon :: proc(image:Image) {
 @(private = "file")
 warn_window_gap :: proc() {
 	warn_android_gap(.WINDOW, "set_window_mode, set_window_size, set_window_position, set_window_title and set_window_icon do nothing on Android")
+}
+
+/*
+	Makes matchbox_log.txt in the app's external files folder, empty, for print and the logger. A file rather than logcat
+	alone: some phones give adb nothing from logcat (the test phone reports every buffer as 0 bytes readable), and
+	`adb shell cat /sdcard/Android/data/<package>/files/matchbox_log.txt` reads this one without root
+*/
+@(private = "file")
+open_log_file :: proc() {
+	if mbi.app == nil || mbi.app.activity == nil || mbi.app.activity.externalDataPath == nil do return
+	folder := string(mbi.app.activity.externalDataPath)
+	os.make_directory_all(folder) // Android makes the folder only when something asks for it through Java
+	path := strings.concatenate({folder, "/matchbox_log.txt"}, context.temp_allocator)
+	file, error := os.open(path, {.Write, .Create, .Trunc}, os.Permissions_Default_File)
+	if error == nil do mbi.log_file = file
+}
+
+/*One print line in the log file; a no-op before init has opened it*/
+@(private)
+write_log_file_line :: proc(args:..any) {
+	if mbi.log_file == nil do return
+	fmt.fprintln(mbi.log_file, ..args)
+}
+
+/*The logger init makes when the game has none (use_or_create_logger): the log file, or the console (logcat) without one*/
+@(private)
+create_engine_logger :: proc(lowest:log.Level) -> log.Logger {
+	if mbi.log_file != nil do return log.create_file_logger(mbi.log_file, lowest, allocator = runtime.heap_allocator())
+	return log.create_console_logger(lowest, allocator = runtime.heap_allocator())
+}
+
+/*Lets go of the logger, and the log file with it: destroy_file_logger closes the file*/
+@(private)
+destroy_engine_logger :: proc(logger:log.Logger) {
+	if mbi.log_file != nil {
+		log.destroy_file_logger(logger, runtime.heap_allocator())
+		mbi.log_file = nil
+	} else {
+		log.destroy_console_logger(logger, runtime.heap_allocator())
+	}
 }

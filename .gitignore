@@ -25,6 +25,9 @@ odin_asm/
 *.smdh
 *.3dsx
 *.vpk
+# android_build.bat packs build/android/ into <name>.apk, and apksigner writes the .idsig beside it
+*.apk
+*.idsig
 
 # console_deploy.local.ini holds anything private (a password) that the committed
 # tools/console_deploy.ini must not.

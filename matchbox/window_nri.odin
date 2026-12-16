@@ -21,9 +21,10 @@ stop_running :: proc() {
 }
 
 /*
-	mbi.logger: the game's own when its context has one, so Matchbox's messages go where the game's do; otherwise core:log's
-	console logger, from Info up (Debug up in a -debug build). Odin's default logger writes nothing, which is why a game
-	that never thought about logging used to miss everything init said, the graphics API it picked included
+	mbi.logger: the game's own when its context has one, so Matchbox's messages go where the game's do; otherwise the
+	platform's (create_engine_logger: core:log's console logger on PC, a log file on Android), from Info up (Debug up in a
+	-debug build). Odin's default logger writes nothing, which is why a game that never thought about logging used to miss
+	everything init said, the graphics API it picked included
 */
 @(private)
 use_or_create_logger :: proc() {
@@ -32,7 +33,7 @@ use_or_create_logger :: proc() {
 		return
 	}
 	lowest := log.Level.Debug when ODIN_DEBUG else log.Level.Info
-	mbi.logger = log.create_console_logger(lowest, allocator = runtime.heap_allocator())
+	mbi.logger = create_engine_logger(lowest)
 	mbi.logger_made = true
 }
 
@@ -146,7 +147,7 @@ destroy_engine_state :: proc() {
 	delete(mbi.shader_values.snapshots)
 
 	if mbi.logger_made {
-		log.destroy_console_logger(mbi.logger, runtime.heap_allocator())
+		destroy_engine_logger(mbi.logger)
 		mbi.logger = {}
 		mbi.logger_made = false
 	}

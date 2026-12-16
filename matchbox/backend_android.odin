@@ -8,6 +8,7 @@ package matchbox
 	Drawing is NRI's Vulkan backend through the same files as the PC (*_nri.odin)
 */
 
+import "core:os"
 import "core:sys/android"
 import glue "core:sys/android/native_app_glue"
 
@@ -21,6 +22,7 @@ Platform_State :: struct {
 	frame_pacing:Frame_Pacing, // set_target_frame_rate (frame_pacing_android.odin)
 	gamepads:[MAX_GAMEPADS]Gamepad_State, // by id (gamepad_android.odin)
 	warned_gaps:bit_set[Android_Gap], // warn_android_gap's, so each gap is logged once a run
+	log_file:^os.File, // matchbox_log.txt in the app's external files folder: print's lines and the logger's (window_android.odin)
 }
 
 /*Platform_State's initial values, part of BACKEND_DEFAULTS*/

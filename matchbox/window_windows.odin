@@ -11,6 +11,8 @@ package matchbox
 */
 
 // Core
+import "base:runtime"
+import "core:log"
 import win "core:sys/windows"
 
 // Vendor
@@ -302,4 +304,15 @@ get_client_size :: proc() -> [2]u32 {
 @(private)
 get_swapchain_window :: proc() -> nri.Window {
 	return {windows = {hwnd = mbi.window}}
+}
+
+/*The logger init makes when the game has none (use_or_create_logger): core:log's console logger*/
+@(private)
+create_engine_logger :: proc(lowest:log.Level) -> log.Logger {
+	return log.create_console_logger(lowest, allocator = runtime.heap_allocator())
+}
+
+@(private)
+destroy_engine_logger :: proc(logger:log.Logger) {
+	log.destroy_console_logger(logger, runtime.heap_allocator())
 }

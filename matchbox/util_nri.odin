@@ -25,10 +25,12 @@ Asset_Type :: enum {
 /*
 	prints a line to the console
 		- Needed as fmt does not work on freestanding
-	On windows, called fmt.println()
+	On PC, fmt.println. On Android the line also goes to the log file (window_android.odin), as stdout there is logcat,
+	which some phones will not let adb read
 */
 print :: proc(args: ..any) {
 	fmt.println(..args)
+	when ODIN_PLATFORM_SUBTARGET == .Android do write_log_file_line(..args)
 }
 
 /*

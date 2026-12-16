@@ -2,12 +2,13 @@
 > grouping data in structs, no callbacks, constants and globals, comments that explain why, and verifying by measuring
 > apply here unchanged. Parts of the text describe `main`'s setup and do not describe `full-rewrite`: SDL3 and `stb` as
 > dependencies, the four packages (`matchbox`), `build_shaders.bat` with committed `.spv` / `.dxil`,
-> and `refactor.md`. This branch targets PC (Windows, through NRI: D3D12, Vulkan or D3D11), the New 3DS LL and the PS Vita;
+> and `refactor.md`. This branch targets PC (Windows, through NRI: D3D12, Vulkan or D3D11), the New 3DS LL, the PS Vita and Android (NRI's Vulkan);
 > its build and check commands are at the end of "Practical notes", under "Building and checking `full-rewrite`". The body below is left as it was on `main`, except
 > for the rules changed here on 2026-11-21: procedure names read action then thing, one verb per action (`render_`),
 > full words rather than shorthand, the wider `get_` and the new `calculate_` prefix, settings structs in `mbi`, and
 > how tests share `mbi`; on 2026-11-29 that build section was added and the `main`-only cheatsheet note dropped; and on
-> 2026-12-07 the build section was brought up to date for NRI; on 2026-12-13 the logging note in "Practical notes" changed.
+> 2026-12-07 the build section was brought up to date for NRI; on 2026-12-13 the logging note in "Practical notes" changed;
+> on 2026-12-16 Android (NRI's Vulkan, sharing the PC's `*_nri.odin` files) joined the build section.
 
 # Working in Matchbox
 
@@ -296,18 +297,18 @@ is a useful sentence.
 ### Building and checking `full-rewrite`
 
 The notes above describe `main`'s packages and shader build. These are this
-branch's, for PC, the 3DS and the Vita. They lived in the session handoff and in
+branch's, for PC, the 3DS, the Vita and Android. They lived in the session handoff and in
 the G2 brief until 2026-11-29; they are kept here because the handoff is now
 rewritten for each session and would lose them.
 
-**Check everything.** Run these after any change, on all three targets. The
-counts are from 2026-12-09.
+**Check everything.** Run these after any change, on every target. The
+counts are from 2026-12-09, the PC's from 2026-12-16.
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (393 pass)
+       odin test matchbox                           (416 pass)
        odin test tools/mbsc                         (150 pass)
-       odin test matchbox/level                     (70 pass)
+       odin test matchbox/level                     (71 pass)
        odin test matchbox/ui -define:ODIN_TEST_THREADS=1   (13 pass)
        odin build examples/shia-test ; odin check demo.odin -file
 3DS:   3ds_check.bat                                (the demo at the root)
@@ -320,7 +321,15 @@ Vita:  vita_check.bat
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local -define:MATCHBOX_VITA=true
        vita_check.bat examples\handheld-boot
        vita_build.bat examples\handheld-boot        -> MyGame.vpk; four boot: lines in Vita3K
+Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:android -minimum-os-version:29   (ODIN_ANDROID_NDK set)
+       android_build.bat examples\android-check     -> androidcheck.apk; add `install` to put it on the phone adb has
 ```
+
+**PC and Android share the NRI code.** A file that is NRI or plain Odin is `<name>_nri.odin` with
+`#+build windows, linux:android`; what only one OS has is `_windows.odin` or `_android.odin` (with
+`#+build linux:android`: `_android` is not a file-name tag). `Backend_State` (backend_nri.odin) embeds each
+one's `Platform_State`. In shared untagged files, `when NRI_TARGET` (target.odin) is the PC-and-Android branch.
+The Android check needs Odin's stb built once per Odin install (`vendor\stb\src\build_stb_android.bat`).
 
 **Handheld-only examples.** Five examples read a handheld's own libraries, so `odin check` on PC fails for them and that
 is not a breakage: check them on their target instead. A build tag can't skip them on PC (every file excluded gives
@@ -403,6 +412,9 @@ CRLF (the worktree checks them out LF, which cmd can't run). The other tools
   Cross is `X`.
 - PC: `powershell -NoProfile -File tools/capture_window.ps1 -exe build/<x>.exe -out shot.png [-keys l]`,
   then read pixels with Python/PIL. **The PC framebuffer is sRGB**; the handhelds are linear.
+- Android: no emulator is installed; the user's phone, over wireless adb (`adb mdns services`, then `adb connect`).
+  Its logcat is unreadable, so Matchbox writes `print` and its log to
+  `adb shell cat /sdcard/Android/data/org.matchbox.<name>/files/matchbox_log.txt`.
 
 **Reading the prints:**
 - **Vita3K** logs `sceClibPrintf` as it is.

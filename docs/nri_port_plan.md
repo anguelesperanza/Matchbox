@@ -20,16 +20,16 @@ assets) has no D3D11 in it and is out of scope.
 
 | File | Lines | What uses D3D11 |
 |---|---|---|
-| `render_windows.odin` | 857 | meshes (immutable buffers), the per-draw path (`render_item`), state objects, constant buffers, frame start and end, swapchain resize, `set_window_samples`, runtime HLSL compile, pipelines and input layouts, `camera_start` / `camera_end` |
-| `skybox_windows.odin` | 297 | cubemap and panorama textures, its own hand-written `skybox.pc.hlsl` (three entry points), its draw |
-| `render_target_windows.odin` | 213 | targets with optional MSAA, `ResolveSubresource`, viewports, read-back through a staging texture (`read_render_target_pixels`, `read_window_pixels`) |
+| `render_nri.odin` | 857 | meshes (immutable buffers), the per-draw path (`render_item`), state objects, constant buffers, frame start and end, swapchain resize, `set_window_samples`, runtime HLSL compile, pipelines and input layouts, `camera_start` / `camera_end` |
+| `skybox_nri.odin` | 297 | cubemap and panorama textures, its own hand-written `skybox.pc.hlsl` (three entry points), its draw |
+| `render_target_nri.odin` | 213 | targets with optional MSAA, `ResolveSubresource`, viewports, read-back through a staging texture (`read_render_target_pixels`, `read_window_pixels`) |
 | `window_windows.odin` | 266 | device and swapchain creation in `init` (the rest is Win32) |
 | `backend_windows.odin` | 163 | `Backend_State`'s D3D11 fields, `Backend_Render_Target`, `Backend_Texture` |
-| `shadow_windows.odin` | 158 | the shadow map texture and pass |
-| `texture_windows.odin` | 149 | texture upload and views |
-| `shader_windows.odin` | 198 | game shaders: reads `<name>.pc.hlsl` + `.pc.refl` at run time and compiles them |
-| `reflection_windows.odin` | 421 | parses `.pc.refl`; only `dxgi.FORMAT` in `Vertex_Attribute` ties it to D3D |
-| `clip_windows.odin` | 15 | `RSSetScissorRects` |
+| `shadow_nri.odin` | 158 | the shadow map texture and pass |
+| `texture_nri.odin` | 149 | texture upload and views |
+| `shader_nri.odin` | 198 | game shaders: reads `<name>.pc.hlsl` + `.pc.refl` at run time and compiles them |
+| `reflection_nri.odin` | 421 | parses `.pc.refl`; only `dxgi.FORMAT` in `Vertex_Attribute` ties it to D3D |
+| `clip_nri.odin` | 15 | `RSSetScissorRects` |
 
 About 2,700 lines in these files, not all of them D3D11. Tests that make their own D3D11 device on WARP and read pixels back:
 `render_target_windows_test.odin` (33), `screen_pass_windows_test.odin` (29), `shader_windows_test.odin` (25), `skybox_windows_test.odin` (14),
@@ -181,7 +181,7 @@ able only to clear until N4, against "each phase leaves the PC drawing". So NRI 
   user's call, so a game can force any API NRI has on Windows. Left alone, D3D12, falling back to D3D11; a forced API that
   will not start stops `init` instead of falling back. `MATCHBOX_NRI` is in `target.odin` and goes in N7, with the D3D11 code.
 - **The code.**
-  - `gpu_windows.odin` has the device (D3D12, then D3D11, never WARP), the swapchain, two frames in flight and the frame
+  - `gpu_nri.odin` has the device (D3D12, then D3D11, never WARP), the swapchain, two frames in flight and the frame
     target from decision 5: `RGBA8_SRGB` plus `D32_SFLOAT`, multisampled when `set_window_samples` asks, and resolved at the
     end.
   - The last step is a copy rather than a shader pass: the frame target matches the swapchain's size and channel order, and
@@ -208,7 +208,7 @@ able only to clear until N4, against "each phase leaves the PC drawing". So NRI 
   validation.
 
 **Done 2026-12-07.**
-- **The code.** `gpu_resource_windows.odin`, called by `create_mesh`, `create_texture_from_pixels` (so `load_texture`),
+- **The code.** `gpu_resource_nri.odin`, called by `create_mesh`, `create_texture_from_pixels` (so `load_texture`),
   `destroy_mesh` and `destroy_texture` under the switch. `Mesh` and `Backend_Texture` hold NRI handles beside the D3D11 ones
   until N7.
   - Buffers and textures are placed with no memory given, so NRI places them through VMA on D3D12 and Vulkan and makes them
@@ -237,14 +237,14 @@ able only to clear until N4, against "each phase leaves the PC drawing". So NRI 
 - The pipeline cache: key = shader pipeline + depth mode + blend + cull + topology + colour format + depth format + samples. The input
   layout comes from the reflection as now (`find_vertex_attribute`); `Vertex_Attribute.format` becomes an NRI format.
 - `render_item` binds descriptor sets for the blocks and textures the reflection lists, the per-draw constant slice, and draws.
-  `set_render_state` picks the pipeline instead of setting states. Scissor (`clip_windows.odin`) maps over directly.
-- Game shaders: `shader_windows.odin` loads bytecode per decision 4.
+  `set_render_state` picks the pipeline instead of setting states. Scissor (`clip_nri.odin`) maps over directly.
+- Game shaders: `shader_nri.odin` loads bytecode per decision 4.
 - Done when: `model-check`, `line-check`, `clip-check`, `colour-check`, `text-check`, `ui-check` and `shia-test` match their reference images
   on D3D12 (N7 does the full comparison).
 
 **Done 2026-12-07, with two changes to the list.** `line-check` and `colour-check` read the window back for their probes, so
 `read_window_pixels` came forward from N5; `clip-check` and `ui-check` draw into render targets, so they moved to N5's list.
-- **Binding** (`gpu_draw_windows.odin`). One pipeline layout for every shader:
+- **Binding** (`gpu_draw_nri.odin`). One pipeline layout for every shader:
   - Constant blocks are root descriptors, index = `Block_Kind` = the `b` register (checked as a shader loads). Each draw's
     blocks are written into the frame's upload memory and bound by offset; each chunk has one constant-buffer view, and is
     64 KB longer than it hands out, so Vulkan's range never runs past the end.
@@ -279,7 +279,7 @@ able only to clear until N4, against "each phase leaves the PC drawing". So NRI 
   skinned models match (`clip-check` and `ui-check` moved here from N4: they draw into render targets).
 
 **N5 done (2026-12-07).** What was built:
-- `gpu_target_windows.odin`: what is drawn into is a `Gpu_Pass` (the frame target, a render target or the shadow map), and
+- `gpu_target_nri.odin`: what is drawn into is a `Gpu_Pass` (the frame target, a render target or the shadow map), and
   switching ends one and begins the next. Pipelines take their formats and sample count from the pass. A texture keeps one
   layout between passes (a target's colour and the shadow map rest as SHADER_RESOURCE), so no barrier needs a record of
   what happened before.

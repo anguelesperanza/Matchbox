@@ -12,7 +12,7 @@ import "core:testing"
 	Retargeting, against numbers that did not come from this code. Two kinds:
 
 	- A pair of rigs built by hand, small enough to check on paper, with expected values from numpy using rotation *matrices*
-	  where retarget_windows.odin uses quaternions (the snippet is in the comment on `retarget_a_hand_built_pair`).
+	  where retarget_nri.odin uses quaternions (the snippet is in the comment on `retarget_a_hand_built_pair`).
 	- The game's own files (psx_humanoid_male.glb, retargeted_animations.glb and the rest pose), with expected world positions from
 	  tools/verify_retarget.py, which parses the glTF itself. Those files are not in this repository, so the test runs only
 	  when MATCHBOX_THE_GAME_CHARACTERS names the folder holding them and otherwise says so and passes

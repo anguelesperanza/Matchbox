@@ -5,7 +5,7 @@ package matchbox
 /*
 	Game shaders (3DS)
 	==================
-	The same model as PC (shader.odin, shader_windows.odin): `load_shader("toon")` reads `toon.3ds.shbin`, `.3ds.tev` and
+	The same model as PC (shader.odin, shader_nri.odin): `load_shader("toon")` reads `toon.3ds.shbin`, `.3ds.tev` and
 	`.3ds.refl` (all written by tools/mbsc and picasso, copied into romfs/shaders by 3ds_build.bat), and optionally the
 	`toon_skinned.*` three beside them. The files are read at run time, not `#load`ed, so a game that names no shader carries
 	none of them. A shader is one or two Render_Pipelines, built by the same code as the built-ins

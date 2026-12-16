@@ -16,7 +16,7 @@ package modelpack
 	the console's load_model loads them with load_texture. 3ds_build.bat and vita_build.bat run
 	this for every model in assets\models before they convert images.
 
-	The glTF is read by Matchbox's own reader (read_gltf_model, model_load_windows.odin), the one
+	The glTF is read by Matchbox's own reader (read_gltf_model, model_load_nri.odin), the one
 	the PC's load_model uses, so a model can't mean one thing on PC and another on a console.
 	Every image is decoded and written again as a PNG, whatever the glTF held (PNG or JPEG):
 	tritex and the Vita's libpng then only ever see PNGs

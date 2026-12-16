@@ -8,7 +8,7 @@ package matchbox
 
 	The baking is each target's `bake_font_atlas`, and each uses its native text
 	(decided 2026-11-22):
-	- PC: stb_truetype bakes the TTF given (vendor:stb/truetype, font_windows.odin).
+	- PC: stb_truetype bakes the TTF given (vendor:stb/truetype, font_nri.odin).
 	- 3DS: the console's system font, copied out of its glyph sheets; the TTF is not read
 	  (font_3ds_freestanding_arm32.odin).
 	- Vita: the system font through ScePvf; the TTF is not read (font_vita_freestanding_arm32.odin).
@@ -42,7 +42,7 @@ Font_Settings :: struct {
 
 /*
 	One glyph's place in the atlas and how it sits on the baseline, in atlas pixels. The same
-	layout as stb's `bakedchar`, so the PC's baker writes these directly; font_windows.odin
+	layout as stb's `bakedchar`, so the PC's baker writes these directly; font_nri.odin
 	asserts that, so a change on either side fails to compile rather than garbling text
 */
 Baked_Glyph :: struct {

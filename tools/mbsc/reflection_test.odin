@@ -100,7 +100,7 @@ the_committed_mesh_reflection_is_what_mbsc_writes_now :: proc(t: ^testing.T) {
 the_engine_blocks_have_the_sizes_of_the_engines_structs :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 
-	// Frame_Constants and Render_Constants in render_windows.odin are 144 and 144 bytes (112 on the handhelds, which lack `emissive` and `fade`), and the engine checks its own
+	// Frame_Constants and Render_Constants in render_nri.odin are 144 and 144 bytes (112 on the handhelds, which lack `emissive` and `fade`), and the engine checks its own
 	// offsets against this file when it starts. `view` starts a new row after `time`, at 80
 	text := reflect(t, no_carriage_returns(#load("testdata/mesh.mbs", string)))
 	testing.expect(t, strings.contains(text, "block frame 0 144\n"), text)

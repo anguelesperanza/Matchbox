@@ -154,7 +154,7 @@ The engine fills these. A shader declares them with exactly this shape so every 
 ```
 
 A shader may declare any subset of the fields, in any order. A field name the engine doesn't have is `MBS-E18`.
-The engine's current `Frame_Constants` and `Render_Constants` (in `render_windows.odin`) are the reference; `time`
+The engine's current `Frame_Constants` and `Render_Constants` (in `render_nri.odin`) are the reference; `time`
 is new and comes with S3.
 
 The scene's lights are a third block (G2 L5), filled by `set_lights` and `set_lighting` once per camera:

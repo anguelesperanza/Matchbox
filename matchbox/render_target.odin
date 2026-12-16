@@ -230,7 +230,7 @@ create_render_target :: proc(settings := Render_Target_Settings{}) -> (target:Re
 	target.format = settings.format
 	target.depth_texture = settings.depth_texture
 	ensure(!settings.depth_texture || target.has_depth, "A render target with depth_texture needs its depth buffer: leave no_depth off")
-	when ODIN_OS != .Windows {
+	when !NRI_TARGET {
 		if settings.format != .RGBA8 do warn_target_gap(.RENDER_TARGET_FORMAT, "Render target formats past RGBA8 are PC only: this target draws RGBA8")
 		if settings.depth_texture do warn_target_gap(.DEPTH_TEXTURE, "A render target's depth texture is PC only: Render_Target.depth stays empty on this target")
 		target.format = .RGBA8
@@ -433,7 +433,7 @@ end_internal_frame :: proc() {
 	targets, so they always decode. Waits for the GPU, like read_render_target_pixels
 */
 read_render_target_values :: proc(target:Render_Target, allocator := context.allocator) -> []f32 {
-	when ODIN_OS == .Windows {
+	when NRI_TARGET {
 		if target.format == .RGBA16F do return read_gpu_render_target_values(target, allocator)
 	}
 	pixels := read_render_target_pixels(target, context.temp_allocator)

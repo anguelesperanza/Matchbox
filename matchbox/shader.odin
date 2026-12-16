@@ -37,7 +37,7 @@ Block_Kind :: enum {
 	SKIN, // a skinned draw's joint palette: three row arrays of `mbi.skin_settings.joint_limit` rows (skin.odin)
 }
 
-// Zero is the built-in. What it points to differs per target (shader_windows.odin)
+// Zero is the built-in. What it points to differs per target (shader_nri.odin)
 Shader :: struct {
 	data: rawptr,
 }

@@ -190,12 +190,6 @@ update_pointer_capture :: proc(window: win.HWND) {
 	}
 }
 
-// One wheel step is 120; the sum of a frame's steps stays inside an i16 by stopping at its ends
-@(private)
-add_wheel_delta :: proc(total: i16, delta: i16) -> i16 {
-	return i16(clamp(i32(total) + i32(delta), i32(min(i16)), i32(max(i16))))
-}
-
 /*Reads the files of a drop into this frame's list, with the window position they landed at, and gives the drop back to the shell*/
 @(private)
 add_dropped_files :: proc(drop: win.HDROP) {
@@ -217,13 +211,6 @@ add_dropped_files :: proc(drop: win.HDROP) {
 	}
 }
 
-@(private)
-clear_dropped_files :: proc() {
-	heap := runtime.heap_allocator()
-	for file in mbi.dropped_files do delete(file.path, heap)
-	clear(&mbi.dropped_files)
-}
-
 /*
 	The Key a key message is for. Windows' virtual keys are what Key is made of, so most pass straight through; the keypad's
 	Enter is the one a virtual key cannot tell from the main Enter, and is told by the extended-key bit (lParam bit 24).
@@ -234,21 +221,6 @@ get_key_from_message :: proc(wParam: win.WPARAM, lParam: win.LPARAM) -> (key: Ke
 	if wParam == win.VK_RETURN && (lParam & (1 << 24)) != 0 do return .KEYPAD_ENTER, true
 	key = Key(wParam)
 	return key, reflect.enum_value_has_name(key)
-}
-
-/*Marks a key down this frame. A repeat is the keyboard's auto-repeat, which is not a new press*/
-@(private)
-press_key :: proc(key: Key, is_repeat: bool) {
-	if is_repeat == false do mbi.keys_pressed[key] = true
-	mbi.keys_repeated[key] = true
-	mbi.keys_held[key] = true
-}
-
-@(private)
-release_key :: proc(key: Key) {
-	if mbi.keys_held[key] == false && mbi.keys_released[key] do return
-	mbi.keys_held[key] = false
-	mbi.keys_released[key] = true
 }
 
 /*

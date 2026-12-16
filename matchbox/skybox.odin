@@ -6,7 +6,7 @@ import "core:math"
 	Skybox
 	======
 	The sky: drawn as whatever direction each pixel looks in, so it is infinitely far and moving the camera never moves
-	it. Shared by every target for the types and the maths; PC alone draws it (skybox_windows.odin), and the handhelds
+	it. Shared by every target for the types and the maths; PC alone draws it (skybox_nri.odin), and the handhelds
 	declare the same names that stop with a message (skybox_handheld_freestanding_arm32.odin), so a game that uses a sky
 	builds everywhere and says so at run time where it can't have one yet.
 

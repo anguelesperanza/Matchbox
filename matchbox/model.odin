@@ -273,7 +273,7 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 			alpha_cutoff = part.alpha_cutoff,
 			cull = part.cull,
 		}
-		when ODIN_OS == .Windows {
+		when NRI_TARGET {
 			// glTF gives the base colour factor and COLOR_0 as linear: the part colour is a public field a game may set, so it is stored as the API's sRGB, and the vertices skip the decode a game's go through
 			model.parts[index].color = calculate_srgb_color(part.color)
 			if len(part.skinned_vertices) > 0 {

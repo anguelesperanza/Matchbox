@@ -6,7 +6,7 @@ import "core:math"
 	Clipping the screen pass (the HUD) to a rectangle
 	=================================================
 	The types, shared by every target so a Render_Item can carry its clip. The stack is shared too; each backend's
-	camera_end turns an item's pixels into its GPU's scissor (clip_windows.odin, render_3ds_ and render_vita_freestanding_arm32.odin)
+	camera_end turns an item's pixels into its GPU's scissor (clip_nri.odin, render_3ds_ and render_vita_freestanding_arm32.odin)
 
 		mb.screen_start()
 		mb.clip_start({-4, -3}, {4, 3})      // the list's area, in HUD units: min bottom left, max top right

@@ -1,4 +1,4 @@
-#+build windows
+#+build windows, linux:android
 
 package matchbox
 
@@ -7,7 +7,7 @@ package matchbox
 	===================================================
 	The part of read_gltf_model that only a character uses: the node hierarchy and its rest pose, each
 	skin's joint list and inverse bind matrices, the clips, and a skinned primitive's joints and weights.
-	Kept beside model_load_windows.odin because the two answer different questions. That file turns
+	Kept beside model_load_nri.odin because the two answer different questions. That file turns
 	primitives into vertex buffers; this one reads what a skeleton adds. A model with no skin pays for none
 	of it: build_gltf_skeleton returns an empty one.
 

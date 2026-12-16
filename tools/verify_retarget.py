@@ -1,5 +1,5 @@
 """
-Independent check of matchbox/retarget_windows.odin, numpy only.
+Independent check of matchbox/retarget_nri.odin, numpy only.
 
 Reads the same glTF files the game uses and works out what a ROTATION_ONLY retarget must give for the game's clips
 (Idle_Subtle, Walk, Walk_Backwards, Run_Female), with rotation *matrices* (the Odin code uses quaternions), then

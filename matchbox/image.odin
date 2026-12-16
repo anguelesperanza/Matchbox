@@ -21,7 +21,7 @@ package matchbox
 	window, so a see-through shape looks the same drawn here as drawn there. An opaque colour is written as given.
 
 	The shapes are plain Odin and work on every target. Text and PNG files use stb, which only the PC links for now
-	(image_windows.odin); the handhelds stop with a message. So does load_image, whose decoder is the PC's too
+	(image_nri.odin); the handhelds stop with a message. So does load_image, whose decoder is the PC's too
 
 		sheet := mb.load_image("tiles.png")                         // PC
 		tile := mb.crop_image(sheet, {16, 0}, {16, 16})              // a new image; the sheet is untouched
@@ -224,7 +224,7 @@ render_image_onto :: proc(destination:^Image, source:Image, position:[2]i32) {
 	one size, with the glyphs' pixels gone from the CPU, which cannot draw a sheet's several sizes. `destroy(&font)` frees it
 */
 Image_Font :: struct {
-	using backend:Backend_Image_Font, // stb's view of the file on PC (image_windows.odin)
+	using backend:Backend_Image_Font, // stb's view of the file on PC (image_nri.odin)
 	bytes:[]u8, // the font file, copied: stb reads it for every glyph
 }
 

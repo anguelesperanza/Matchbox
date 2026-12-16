@@ -1,0 +1,165 @@
+#+build linux:android
+
+package matchbox
+
+/*
+	Window (Android)
+	================
+	An app does not make a window: Android lends it one, a little after `main` starts, and takes it back whenever the app
+	leaves the screen (another app, the home button, the screen turning off). Everything here follows from that:
+	- init waits in the looper until the first window arrives, then starts the GPU on it
+	- APP_CMD_TERM_WINDOW destroys the swapchain there and then, while the window is still valid; a swapchain outliving
+	  its window is a lost surface at the next present
+	- APP_CMD_INIT_WINDOW marks the swapchain for remaking, which render_start does as it would after a resize
+	- while there is no window poll_events sleeps in the looper (events_android.odin), so a backgrounded game costs nothing
+	The game's width and height are a request a phone cannot meet: the window is the screen, and get_window_size says how
+	big it is
+*/
+
+import "core:sys/android"
+import glue "core:sys/android/native_app_glue"
+
+import nri "nri"
+
+/*Starts Matchbox on the window Android gives the app. `title`, `width` and `height` are for the PC's window and are not used*/
+init :: proc(title:string, width:i32, height:i32) {
+	use_or_create_logger()
+	context.logger = mbi.logger
+
+	mbi.is_running = true
+	mbi.left_trigger_as_button_value = 0.2
+	mbi.right_trigger_as_button_value = 0.2
+	mbi.screen_height = mbi.screen_settings.default_height
+	mbi.window_status.focused = true
+
+	app := glue.app()
+	mbi.app = app
+	app.onAppCmd = on_app_command
+	app.onInputEvent = on_input_event
+	for mbi.window == nil && app.destroyRequested == 0 do process_looper_events(wait = true)
+	if mbi.window == nil {
+		stop_running() // closed before it was ever shown
+		return
+	}
+	mbi.window_size = get_android_window_size()
+
+	create_gpu()
+	create_built_in_meshes()
+	start_clock(&mbi.clock, read_performance_counter(), PERFORMANCE_COUNTER_FREQUENCY)
+}
+
+/*Cleans up what Matchbox made. Returning from `main` after this finishes the activity (native_app_glue)*/
+shutdown :: proc() {
+	stop_input_script()
+	destroy_engine_state()
+	mbi.window = nil
+}
+
+/*Takes the app's commands. Runs inside process_looper_events, so between frames: no frame is being recorded*/
+@(private)
+on_app_command :: proc(app:^glue.android_app, command:i32) {
+	switch command {
+	case glue.APP_CMD_INIT_WINDOW:
+		mbi.window = app.window
+		mbi.window_status.minimized = false
+		mbi.did_resize = true // render_start makes the swapchain on it
+	case glue.APP_CMD_TERM_WINDOW:
+		if mbi.gpu.device != nil {
+			mbi.gpu.core.QueueWaitIdle(mbi.gpu.queue)
+			destroy_gpu_swapchain()
+		}
+		mbi.window = nil
+		mbi.window_status.minimized = true
+	case glue.APP_CMD_GAINED_FOCUS:
+		mbi.window_status.focused = true
+	case glue.APP_CMD_LOST_FOCUS:
+		mbi.window_status.focused = false
+		release_all_input() // a finger or key lifted while another app had focus never reaches this one
+	case glue.APP_CMD_DESTROY:
+		stop_running()
+	}
+}
+
+/*
+	Handles what is waiting on the app's looper: commands and input. With `wait`, sleeps until at least one thing arrives
+	first; without, returns at once when there is nothing
+*/
+@(private)
+process_looper_events :: proc(wait:bool) {
+	timeout:i32 = -1 if wait else 0
+	source:^glue.android_poll_source
+	for android.ALooper_pollOnce(timeout, nil, nil, (^rawptr)(&source)) >= 0 {
+		if source != nil do source.process(mbi.app, source)
+		if mbi.app.destroyRequested != 0 do return
+		timeout = 0 // drain the rest, but do not wait again
+		source = nil
+	}
+}
+
+/*The window's size in pixels, or 0, 0 while there is none*/
+@(private)
+get_android_window_size :: proc() -> [2]i32 {
+	if mbi.window == nil do return {}
+	return {android.ANativeWindow_getWidth(mbi.window), android.ANativeWindow_getHeight(mbi.window)}
+}
+
+/*The drawing area's size in pixels, which the swapchain and the frame target are made at; 0, 0 skips the frame*/
+@(private)
+get_client_size :: proc() -> [2]u32 {
+	size := get_android_window_size()
+	return {u32(max(size.x, 0)), u32(max(size.y, 0))}
+}
+
+/*What NRI makes the swapchain on (create_gpu_swapchain)*/
+@(private)
+get_swapchain_window :: proc() -> nri.Window {
+	return {android = {nativeWindow = mbi.window}}
+}
+
+/*The PC uncloaks its window after the first frame; Android shows the window itself*/
+@(private)
+show_window :: proc() {}
+
+// The window's mode, size, position, title and icon are the PC's: Android gives an app the whole screen and puts its name
+// and icon in the launcher from the manifest. Each warns once and does nothing
+
+set_window_mode :: proc(mode:Window_Mode) {
+	warn_window_gap()
+	mbi.window_mode = mode
+}
+
+set_window_size :: proc(width:i32, height:i32) {
+	warn_window_gap()
+}
+
+set_window_position :: proc(position:[2]i32) {
+	warn_window_gap()
+}
+
+/*Always 0, 0: the window is the screen*/
+get_window_position :: proc() -> [2]i32 {
+	return {}
+}
+
+/*The screen's size in pixels, which on a phone is the window's*/
+get_monitor_size :: proc() -> [2]i32 {
+	return get_android_window_size()
+}
+
+/*0, as the PC answers when Windows does not say: the display's rate needs AChoreographer or JNI, not read yet*/
+get_monitor_refresh_rate :: proc() -> i32 {
+	return 0
+}
+
+set_window_title :: proc(title:string) {
+	warn_window_gap()
+}
+
+set_window_icon :: proc(image:Image) {
+	warn_window_gap()
+}
+
+@(private = "file")
+warn_window_gap :: proc() {
+	warn_android_gap(.WINDOW, "set_window_mode, set_window_size, set_window_position, set_window_title and set_window_icon do nothing on Android")
+}

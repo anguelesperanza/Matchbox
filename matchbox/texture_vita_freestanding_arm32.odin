@@ -7,7 +7,7 @@ package matchbox
 	===============
 	Loads the game's PNGs as they are: vita_build.bat packs assets\images into app0:/assets/
 	images unchanged, and libpng (gfx.load_png) decodes them on the console. Same procedures as
-	texture_windows.odin and texture_3ds_freestanding_arm32.odin.
+	texture_nri.odin and texture_3ds_freestanding_arm32.odin.
 
 	A GXM linear texture is the image's rows top first, each padded to a multiple of 8 pixels,
 	so unlike the 3DS there is no canvas and no flip: the shared 0..1, v-down coordinates are

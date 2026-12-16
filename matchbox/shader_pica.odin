@@ -122,7 +122,7 @@ is_engine_uniform :: proc(name: string) -> bool {
 
 // ---- which shader draws a mesh ----------------------------------------------------------------------------------
 
-// What a loaded game shader can draw. One copy of the rule, for PC (shader_windows.odin) and the 3DS
+// What a loaded game shader can draw. One copy of the rule, for PC (shader_nri.odin) and the 3DS
 @(private)
 Shader_Facts :: struct {
 	has_plain:    bool, // name: Vertex and Lit_Vertex meshes

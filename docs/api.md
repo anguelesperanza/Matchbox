@@ -40,7 +40,7 @@ load_skybox_panorama :: proc(filename:string) -> (skybox:Skybox)
 render_skybox :: proc(skybox:Skybox)
 destroy_skybox :: proc(skybox:Skybox)
 
-// Runtime humanoid retargeting. PC only (humanoid_windows.odin, retarget_windows.odin): not compiled for the handhelds, and not in the `destroy` group
+// Runtime humanoid retargeting. PC only (humanoid_nri.odin, retarget_nri.odin): not compiled for the handhelds, and not in the `destroy` group
 // Types: Humanoid_Bone, Humanoid_Map, Humanoid_Bone_Name, Animation_Source, Retarget_Options{names, fit}, Retarget_Fit{PROPORTIONS, ROTATION_ONLY}
 // Name tables: UNITY_BONE_NAMES (a character's usual), UNREAL_BONE_NAMES (Mesh2Motion and Quaternius clip libraries; the default source)
 map_humanoid_bones :: proc(model:Model, names:[]Humanoid_Bone_Name = UNITY_BONE_NAMES) -> (humanoid:Humanoid_Map, mapped:int)
@@ -99,7 +99,7 @@ calculate_walk_direction :: proc(yaw:f32, input:[2]f32) -> [3]f32
 turn_angle_toward :: proc(angle:^f32, target:f32, speed:f32, delta_time:f32)
 
 // Input scripts (PC): keys and mouse buttons played from a text file on numbered frames, for automated checks of a game's
-// own build; `-input-script:<path>` on the command line plays one from init. The format is in input_script_windows.odin
+// own build; `-input-script:<path>` on the command line plays one from init. The format is in input_script_nri.odin
 play_input_script :: proc(path:string) -> bool
 stop_input_script :: proc()
 is_input_script_playing :: proc() -> bool

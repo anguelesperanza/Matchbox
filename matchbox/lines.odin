@@ -7,7 +7,7 @@ package matchbox
 	render_line is not that: it is a flat quad in the XY plane, so a line along Z or seen edge-on vanishes.
 
 	render_grid and render_bounds_wires are made of render_line_3d calls, and are the same on every target. How one line is
-	drawn is the target's: PC draws a line list (lines_windows.odin), the handhelds a quad turned to face the camera, one
+	drawn is the target's: PC draws a line list (lines_nri.odin), the handhelds a quad turned to face the camera, one
 	pixel wide, all of a pass's lines in one draw (lines_handheld_freestanding_arm32.odin)
 */
 

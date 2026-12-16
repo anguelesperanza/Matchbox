@@ -1,6 +1,6 @@
 // HAND-WRITTEN, PC only, like skybox.pc.hlsl: there is no .mbs. The shader language reads textures through a sampler and has
 // no Load, and both passes here read exact pixels of a depth map, where a filtered read would blend a near surface into a far
-// one. ambient_occlusion_windows.odin compiles it at start up and binds it by fixed registers, not a reflection file.
+// one. ambient_occlusion_nri.odin compiles it at start up and binds it by fixed registers, not a reflection file.
 //
 // Two screen passes over the camera's depth (drawn by a depth-only pass of its opaque things):
 //   fragment_occlusion: per pixel, the point's position and normal from the depth, then 16 points in the hemisphere over it,

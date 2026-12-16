@@ -102,7 +102,7 @@ Render_Item :: struct {
 	shadow_group:int, // set_shadow_group's, as it was when this was queued: a light whose skip_shadow_group it is leaves it out of its tiles
 	depth_mode:Maybe(Depth_Mode), // set_depth_mode's, as it was when this was queued; nil leaves it to camera_end
 	stencil:Stencil_Settings, // set_stencil's, as it was when this was queued
-	instance_offset:int, // render_mesh_instanced's copies on PC: where they start in mbi.instances (instancing_windows.odin)
+	instance_offset:int, // render_mesh_instanced's copies on PC: where they start in mbi.instances (instancing_nri.odin)
 	instance_count:int, // 0 for an item that is one copy, which is every item on the handhelds
 	shader_textures:int, // set_shader_texture's textures as they were when this was queued (PC): 1 + where they are in mbi.shader_texture_sets, 0 for none
 	shader_values:int, // set_shader_value's uniforms as they were when this was queued (PC): 1 + their snapshot in mbi.shader_values, 0 for none
@@ -146,7 +146,7 @@ finish_render_statistics :: proc() {
 	`blend`), until it is called again; nil hands the choice back. The handhelds take NONE and ALPHA only
 */
 set_blend_mode :: proc(mode:Maybe(Blend_Mode)) {
-	when ODIN_OS != .Windows {
+	when !NRI_TARGET {
 		if forced, is_forced := mode.?; is_forced && forced > .ALPHA do panic("Blend modes past ALPHA are PC only for now")
 	}
 	mbi.draw_state.blend = mode
@@ -158,7 +158,7 @@ set_blend_mode :: proc(mode:Maybe(Blend_Mode)) {
 	see-through ones. PC only for now
 */
 set_depth_mode :: proc(mode:Maybe(Depth_Mode)) {
-	when ODIN_OS != .Windows {
+	when !NRI_TARGET {
 		if mode != nil do panic("set_depth_mode is PC only for now")
 	}
 	mbi.draw_state.depth = mode
@@ -166,7 +166,7 @@ set_depth_mode :: proc(mode:Maybe(Depth_Mode)) {
 
 /*Makes everything queued from now on test and write the stencil as `settings` says, until it is called again; the zero value turns it off. PC only for now*/
 set_stencil :: proc(settings:Stencil_Settings) {
-	when ODIN_OS != .Windows {
+	when !NRI_TARGET {
 		if settings != {} do panic("set_stencil is PC only for now")
 	}
 	mbi.draw_state.stencil = settings
@@ -200,7 +200,7 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 	ensure(mbi.camera_active == true, "Drawing must happen between camera_start and camera_end")
 	blend := blend
 	if forced, is_forced := mbi.draw_state.blend.?; is_forced do blend = forced
-	when ODIN_OS != .Windows {
+	when !NRI_TARGET {
 		ensure(blend <= .ALPHA, "Blend modes past ALPHA are PC only for now")
 		if normal_texture.texture != nil do warn_target_gap(.NORMAL_MAP, "Normal maps are PC only for now: the mesh is lit by its own normals")
 		if fade > 0 do warn_target_gap(.FADE, "Fading a model is PC only for now: it is drawn whole")
@@ -219,7 +219,7 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 	item.shadow_group = mbi.lighting.shadow_group
 	item.depth_mode = mbi.draw_state.depth
 	item.stencil = mbi.draw_state.stencil
-	when ODIN_OS == .Windows {
+	when NRI_TARGET {
 		item.shader_textures = record_shader_textures(shader)
 		item.shader_values = record_shader_values(shader)
 	}
@@ -242,7 +242,7 @@ queue_render :: proc(mesh:Mesh, model:matrix[4,4]f32, tint:[4]f32, blend:Blend_M
 /*A colour as the GPU multiplies it in: decoded to linear light on PC, which blends in linear, and as it is on the handhelds*/
 @(private)
 calculate_queued_tint :: proc(tint:[4]f32, blend:Blend_Mode) -> [4]f32 {
-	when ODIN_OS == .Windows {
+	when NRI_TARGET {
 		// A premultiplied colour's red, green and blue are already times its alpha: decoded as they stand, {a, a, a, a} would
 		// darken twice. Divided out, decoded, and multiplied back, so the fade stays linear in alpha
 		if blend == .PREMULTIPLIED && tint.a > 0 {

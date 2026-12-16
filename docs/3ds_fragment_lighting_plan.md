@@ -232,7 +232,7 @@ unbinds it for unlit ones (sprites, text, the HUD). Done when: a model check lit
       PREVIOUS FRAGMENT_SECONDARY`, the D0 table on N.H, highlights clamped, one-sided, `secondary_alpha_zero`.
     - `frame.view` is in mbsc's `FRAME_FIELDS` after `time`, at offset 80 (HLSL starts a matrix on a new row), so the
       block is 144 bytes and nothing before it moved. PC's `Frame_Constants` has it and `camera_start` fills it; the
-      startup layout check (`reflection_windows.odin`) knows it. The 3DS and the Vita find uniforms by name and fill
+      startup layout check (`reflection_nri.odin`) knows it. The 3DS and the Vita find uniforms by name and fill
       `frame_view` in L4-5. The unlit `mesh` outputs gained the declaration only: its `.gxp` programs are unchanged
       (psp2cgc does not reproduce a `.gxp` byte for byte, even from the old Cg; the 4 bytes that differ are the same
       header ones), so they were not rebuilt.

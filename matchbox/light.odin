@@ -37,7 +37,7 @@ MAX_LIGHTS :: 8
 	LIGHT_SLOT_COUNT is this target's number, which sizes the arrays below. It must equal what
 	mbsc's get_max_lights says for the target, since mbsc writes the block the engine fills.
 */
-when ODIN_OS == .Windows {
+when NRI_TARGET {
 	MAX_PC_LIGHTS :: 64
 	@(private)
 	LIGHT_SLOT_COUNT :: MAX_PC_LIGHTS
@@ -336,7 +336,7 @@ Lights_Block :: struct {
 	tile_depth:[MAX_SHADOW_TILES]Pc_Row,
 }
 
-when ODIN_OS == .Windows || VITA {
+when NRI_TARGET || VITA {
 	@(private)
 	Scene_Row :: [4]f32
 } else {
@@ -344,7 +344,7 @@ when ODIN_OS == .Windows || VITA {
 	Scene_Row :: struct {}
 }
 
-when ODIN_OS == .Windows {
+when NRI_TARGET {
 	@(private)
 	Pc_Row :: [4]f32
 } else {
@@ -398,7 +398,7 @@ set_lights :: proc(lights:[]Light) {
 		mbi.lighting.warned_light_limit = true
 		log_message(.Warning, "set_lights: %d lights given; this target lights each camera with the nearest %d (of the first %d)", len(lights), LIGHT_SLOT_COUNT, LIGHT_STORE_COUNT)
 	}
-	when ODIN_OS != .Windows {
+	when !NRI_TARGET {
 		for light in lights {
 			if light.kind == .AREA_RECTANGLE || light.kind == .AREA_DISK do warn_target_gap(.AREA_LIGHTS, "Area lights are point lights at their centre on this target")
 			if light.casts_shadow do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed")
@@ -414,7 +414,7 @@ set_lights :: proc(lights:[]Light) {
 	The whole struct is replaced each call, like set_lights replaces the whole list.
 */
 set_lighting :: proc(settings := Lighting_Settings{enabled = true, ambient = {0.2, 0.2, 0.2, 1}}) {
-	when ODIN_OS != .Windows {
+	when !NRI_TARGET {
 		if settings.ambient_occlusion.enabled do warn_target_gap(.AMBIENT_OCCLUSION, "Ambient occlusion is PC only: this target draws without it")
 		if settings.volumetric.enabled do warn_target_gap(.VOLUMETRIC, "Volumetric fog is PC only: this target draws without it")
 	}
@@ -427,7 +427,7 @@ set_lighting :: proc(settings := Lighting_Settings{enabled = true, ambient = {0.
 	model casts in the pose it is drawn in; a see-through one casts none, whatever this says
 */
 set_shadow_casting :: proc(enabled:bool) {
-	when ODIN_OS != .Windows {
+	when !NRI_TARGET {
 		if enabled do warn_target_gap(.SHADOWS, "Shadows are PC only: this target draws unshadowed")
 	}
 	mbi.lighting.casting = enabled
@@ -448,7 +448,7 @@ set_shadow_group :: proc(group:int) {
 	scene's ambient alone and warn once
 */
 set_ambient_volumes :: proc(volumes:[]Ambient_Volume) {
-	when ODIN_OS != .Windows {
+	when !NRI_TARGET {
 		if len(volumes) > 0 do warn_target_gap(.AMBIENT_VOLUMES, "Ambient volumes are PC only: this target lights with the scene's ambient alone")
 	}
 	if len(volumes) > MAX_AMBIENT_VOLUMES && !mbi.lighting.warned_volume_limit {
@@ -479,7 +479,7 @@ calculate_shadow_settings :: proc(settings:Shadow_Settings) -> Shadow_Settings {
 	return filled
 }
 
-when ODIN_OS == .Windows {
+when NRI_TARGET {
 	/*
 		Which tiles of the shadow atlas each light has this camera, and what each tile sees. Worked out the same way twice a camera, for the
 		lights block and for the pass that draws the atlas, from the same lights, so the two agree
@@ -588,7 +588,7 @@ when ODIN_OS == .Windows {
 	around `center`, set back `radius` along its direction so the box holds everything that can fall on it; a spot through a cone as wide as its
 	outer angle. The same matrix draws the map and, at the end of the chain, looks it up
 */
-when ODIN_OS == .Windows {
+when NRI_TARGET {
 	calculate_shadow_matrix :: proc(light:Light, settings:Shadow_Settings) -> matrix[4,4]f32 {
 		shadow := calculate_shadow_settings(settings)
 		direction := calculate_unit_direction(light.direction).xyz
@@ -652,7 +652,7 @@ sort_lights_block_by_kind :: proc(block:^Lights_Block) {
 // calculate_block_color is a light colour as this target's lighting maths takes it: PC's is linear, the handhelds' writes its sums straight out
 @(private)
 calculate_block_color :: proc(color:[4]f32) -> [4]f32 {
-	when ODIN_OS == .Windows {
+	when NRI_TARGET {
 		return calculate_linear_color(color)
 	} else {
 		return color
@@ -662,7 +662,7 @@ calculate_block_color :: proc(color:[4]f32) -> [4]f32 {
 // calculate_finish_color is a scene colour as the finish blends it: linear on PC, and on the Vita decoded by the 2.2 power its shaders encode back with (mbsc's CG_LIGHT_FINISH)
 @(private)
 calculate_finish_color :: proc(color:[4]f32) -> [4]f32 {
-	when ODIN_OS == .Windows {
+	when NRI_TARGET {
 		return calculate_linear_color(color)
 	} else {
 		return {math.pow(max(color.r, 0), 2.2), math.pow(max(color.g, 0), 2.2), math.pow(max(color.b, 0), 2.2), color.a}
@@ -672,7 +672,7 @@ calculate_finish_color :: proc(color:[4]f32) -> [4]f32 {
 // calculate_finish_exposure is the exposure as the shader multiplies by it: as given on PC, and its 1 / 2.2 power on the handhelds, whose sums are encoded, so scaling them scales the light they decode to by the exposure
 @(private)
 calculate_finish_exposure :: proc(exposure:f32) -> f32 {
-	when ODIN_OS == .Windows {
+	when NRI_TARGET {
 		return exposure
 	} else {
 		return math.pow(exposure, 1 / 2.2)
@@ -785,14 +785,14 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			declares the shared rows only and is compiled for all three targets, and this row reaches it without changing any layout
 		*/
 		block.specular[slot].w = 0
-		when ODIN_OS == .Windows {
+		when NRI_TARGET {
 			if light.range > 0 && light.kind != .DIRECTIONAL do block.specular[slot].w = 1 / light.range
 		} else {
 			if light.range > 0 do warn_target_gap(.LIGHT_RANGE, "Light.range is PC only for now: this target fades every light by the fixed curve")
 		}
 		// The handhelds' lighting has no area lights: the point light at the centre is the nearest it can do
 		effective := light.kind
-		when ODIN_OS != .Windows {
+		when !NRI_TARGET {
 			if effective == .AREA_RECTANGLE || effective == .AREA_DISK do effective = .POINT
 		}
 		kind := f32(int(effective))
@@ -824,7 +824,7 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			}
 		}
 	}
-	when ODIN_OS == .Windows || VITA {
+	when NRI_TARGET || VITA {
 		settings := lighting.settings
 		block.ground = calculate_finish_color(settings.ambient_ground)
 		up := view * [4]f32{0, 1, 0, 0}
@@ -836,10 +836,10 @@ calculate_lights_block :: proc(lighting:Lighting_State, view:matrix[4,4]f32) -> 
 			settings.fog.start,
 			1 / max(settings.fog.end - settings.fog.start, 1e-6),
 			calculate_finish_exposure(exposure),
-			f32(int(settings.tonemap if ODIN_OS == .Windows || settings.tonemap != .POST else Tonemap.NONE)), // the Vita's curves have no POST
+			f32(int(settings.tonemap if NRI_TARGET || settings.tonemap != .POST else Tonemap.NONE)), // the Vita's curves have no POST
 		}
 	}
-	when ODIN_OS == .Windows {
+	when NRI_TARGET {
 		shadow := calculate_shadow_settings(settings.shadow)
 		block.shadow_parameters = {0, 1 / f32(shadow.resolution), shadow.depth_bias, shadow.normal_offset}
 		plan := calculate_shadow_plan(lighting, chosen, chosen_count)

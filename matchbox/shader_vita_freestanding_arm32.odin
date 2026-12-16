@@ -10,7 +10,7 @@ package matchbox
 	mbsc and psp2cgc), and, if they are there, the same three for `<name>_skinned`. They are read at run time rather than
 	`#load`ed so a game that names no shader carries none of them in its binary, as on PC.
 
-	The shader is up to two pipelines, as on PC (shader_windows.odin): `plain` draws Vertex and Lit_Vertex meshes, `skinned`
+	The shader is up to two pipelines, as on PC (shader_nri.odin): `plain` draws Vertex and Lit_Vertex meshes, `skinned`
 	draws Skinned_Vertex ones. Which of them draws an item is `choose_shader_variant` (shader_pica.odin), shared with PC and the
 	3DS. The game's uniforms are one CPU copy (shader_vita.odin, Vita_Game_Uniforms) that `set_shader_value` writes, and that
 	every draw writes into the draw's own uniform buffers (render_vita_freestanding_arm32.odin, render_game_item).

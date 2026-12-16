@@ -121,7 +121,7 @@ draw_comparison_frame :: proc(size:i32) -> []u8 {
 	render_mesh(floor)
 	set_shadow_casting(true)
 	render_mesh(cube, linalg.matrix4_translate_f32({0, 0.6, 0}))
-	// Instanced copies, read from a second vertex stream that each API binds its own way (instancing_windows.odin)
+	// Instanced copies, read from a second vertex stream that each API binds its own way (instancing_nri.odin)
 	render_mesh_instanced(cube, {linalg.matrix4_translate_f32({-1.5, 0.3, 1}) * linalg.matrix4_scale_f32(0.5), linalg.matrix4_translate_f32({1.5, 0.3, -1}) * linalg.matrix4_scale_f32(0.5)}, tints = {{1, 0.3, 0.3, 1}, {0.3, 0.3, 1, 1}})
 	set_shadow_casting(false)
 	camera_end()

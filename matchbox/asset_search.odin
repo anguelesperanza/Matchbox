@@ -7,7 +7,7 @@ package matchbox
 	walk the kind's folder for a file whose path ends in the name, so `load_texture("meme.png")` finds
 	assets/images/sprites/meme.png. On PC the target's folder is tried both ways before the shared one, so the target's
 	copy wins even from further down; the handhelds' builds have already merged the two. The rules are here, shared, so the three targets choose the same file; each target walks
-	its own file system (assets_windows.odin, util_3ds and util_vita).
+	its own file system (assets_nri.odin, util_3ds and util_vita).
 
 	The walk happens at each load that misses, not from an index made at init. An index goes stale when a game writes an
 	asset at run time (write_image_png, a saved level) and when the asset folders change, as the tests change them;

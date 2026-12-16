@@ -11,7 +11,7 @@ vertex shader with a small bone limit; measure before choosing"). The plan forma
 |---|---|---|
 | `matchbox/animation.odin` | **Sprite animation only**: `Animation_Clip`, `Animated_Sprite`, `switch_animation`, `queue_animation`, `update_animation(&sprite, dt)`, `render_animated_sprite`. Nothing skeletal | the same file, plus `animation3d.odin` |
 | Skeleton, clips, animator | none. `Model` is `{parts, textures, bounds_min, bounds_max}`; `Model_Part` is `{mesh, material, texture, color, blend, alpha_cutoff, cull}` | `Skeleton`, `Model_Skin`, `Model_Animation`, `Animation_Track`, `Animator`, `Animation_Blend`, `Animation_Pose`, `Animation_Playback`, `Animation_Layer` (1265 lines in `animation3d.odin`, loader in `model_skin_load.odin`) |
-| glTF reading | `matchbox/gltf2` **already parses** `skins`, `animations`, node `skin`, and `JOINTS_0` / `WEIGHTS_0` (the vendored package is whole). `load_model` skips them on purpose (`model_load_windows.odin`: "Skipped rather than failed on: skins and animations (G6)") | `model_skin_load.odin` builds the skeleton and clips; `model_load.odin` reads joints and weights |
+| glTF reading | `matchbox/gltf2` **already parses** `skins`, `animations`, node `skin`, and `JOINTS_0` / `WEIGHTS_0` (the vendored package is whole). `load_model` skips them on purpose (`model_load_nri.odin`: "Skipped rather than failed on: skins and animations (G6)") | `model_skin_load.odin` builds the skeleton and clips; `model_load.odin` reads joints and weights |
 | Vertices | `Vertex` (36 B), `Lit_Vertex` (48 B, `Vertex` + normal). A `Mesh` holds `u16` indices | `Vertex3D_Skinned` (64 B: joints as `[4]u32`, weights as `[4]f32`) |
 | Shaders | `mesh`, `mesh_lit`, `mesh_lit_opaque`, `mesh_vertex_lit` (`.mbs`, compiled by `mbsc` to HLSL, PICA + `.tev`, Cg) | `mesh_skinned.vert.hlsl` over a `StructuredBuffer<float4x4>` joint palette (`joint_offset` push constant) |
 | Model file for the handhelds | `.mbm` version 2 (`model_file.odin`): `Lit_Vertex` per vertex, no skeleton | n/a (SDL3 reads glTF everywhere) |
@@ -238,7 +238,7 @@ this is the one place the 3DS differs, written in the doc comment of `Lighting_M
 
 ## Loading
 
-- **PC** (`model_load_windows.odin` + new `model_skin_load.odin`): reads `skins`, node hierarchy, `animations`, `JOINTS_0`, `WEIGHTS_0`. A glTF file's rest pose is not its bind pose (a CLAUDE.md
+- **PC** (`model_load_nri.odin` + new `model_skin_load.odin`): reads `skins`, node hierarchy, `animations`, `JOINTS_0`, `WEIGHTS_0`. A glTF file's rest pose is not its bind pose (a CLAUDE.md
   gotcha); the skeleton keeps both: `Skeleton.rest` is the node's own TRS, `Model_Skin.inverse_bind` is what takes a joint back to the pose the mesh was modelled in.
   `main`'s loader also divides out the mesh node's transform (glTF: a skinned mesh ignores its node's transform): ported.
 - **Handhelds**: `.mbm` **version 3**. It adds, per model: the skeleton (parents, rest TRS, names, skins with inverse binds), the clips (tracks of times and values; `CUBIC` stored as given), and per part:

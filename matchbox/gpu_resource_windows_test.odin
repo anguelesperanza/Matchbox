@@ -3,7 +3,7 @@
 package matchbox
 
 /*
-	The NRI resource layer (gpu_resource_windows.odin) on a real device: D3D12 on WARP, with NRI's validation on, so a
+	The NRI resource layer (gpu_resource_nri.odin) on a real device: D3D12 on WARP, with NRI's validation on, so a
 	misuse it catches is logged as an error and fails the test. They call the GPU procs directly, below the public ones,
 	on their own device. What a buffer or texture holds is read back from the GPU
 	and compared byte for byte with what went up

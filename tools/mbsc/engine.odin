@@ -3,7 +3,7 @@ package mbsc
 import "core:strings"
 
 // What the engine provides to every shader. The reference is docs/shader_language.md, sections 4 and 5, and
-// the engine's own Frame_Constants and Render_Constants in render_windows.odin.
+// the engine's own Frame_Constants and Render_Constants in render_nri.odin.
 
 Engine_Field :: struct {
 	name: string,

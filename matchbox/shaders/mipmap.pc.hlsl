@@ -1,5 +1,5 @@
 // HAND-WRITTEN, PC only, like skybox.pc.hlsl: a render target's mipmaps are remade on the GPU at render_target_end
-// (gpu_target_windows.odin), and there is nothing a game would change in it, so it has no .mbs.
+// (gpu_target_nri.odin), and there is nothing a game would change in it, so it has no .mbs.
 //
 // Each level is drawn from the one above it, bound alone as t0 through a view of that one level. One linear sample in
 // the middle of each 2x2 block averages the four, and the sRGB view decodes them before the average and the sRGB

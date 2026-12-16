@@ -3,7 +3,7 @@ package matchbox
 /*
 	Instanced drawing
 	=================
-	Many copies of one mesh or model in one call. PC draws each mesh's copies in one draw (instancing_windows.odin); the
+	Many copies of one mesh or model in one call. PC draws each mesh's copies in one draw (instancing_nri.odin); the
 	handhelds queue them one at a time for now, which draws the same picture at a draw a copy.
 */
 

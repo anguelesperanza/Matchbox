@@ -35,7 +35,7 @@ mbs_to_hlsl :: proc(source: string) -> (text: string, message: string) {
 @(private = "file")
 IDENTITY :: [16]f32{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}
 
-// The engine's constant buffers, field by field (Frame_Constants and Render_Constants in render_windows.odin).
+// The engine's constant buffers, field by field (Frame_Constants and Render_Constants in render_nri.odin).
 @(private = "file")
 frame_constants :: proc() -> []f32 {
 	// view_projection scales by 0.9, as a camera might; Odin lays a matrix out by columns

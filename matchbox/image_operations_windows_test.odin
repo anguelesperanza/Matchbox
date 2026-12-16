@@ -3,7 +3,7 @@
 package matchbox
 
 /*
-	Making, reading and reshaping images (image.odin) and loading them (image_windows.odin), pixel by pixel. The bilinear
+	Making, reading and reshaping images (image.odin) and loading them (image_nri.odin), pixel by pixel. The bilinear
 	values were worked out apart from the code, in Python with the sRGB formulas: a quarter of white in linear light is 137,
 	three quarters 225
 */

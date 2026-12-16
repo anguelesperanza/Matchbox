@@ -167,7 +167,7 @@ a_tilemap_draws_its_tiles_in_their_cells_and_queues_only_the_visible_ones :: pro
 	draws = mbi.draw_count - draws
 	render_target_end()
 	testing.expect_value(t, queued, 17 * 17 - 2)
-	testing.expect_value(t, draws, 1) // every visible tile in one batched draw (batch_windows.odin)
+	testing.expect_value(t, draws, 1) // every visible tile in one batched draw (batch_nri.odin)
 
 	pixels := read_render_target_pixels(target, context.temp_allocator)
 	wrong := 0

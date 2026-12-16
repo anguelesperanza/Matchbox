@@ -11,7 +11,7 @@ Every target has exactly one thing to draw into per screen, set up once at `init
 
 | | Frame start | What `camera_start` sizes the view by | What `camera_end` draws into | Depth buffer |
 |---|---|---|---|---|
-| PC (`render_windows.odin`) | `render_start` binds `mbi.framebuffer_view` and `mbi.depth_view`, sets one viewport of `mbi.window_size`, clears depth | `mbi.window_size[0..1]` | the bound framebuffer | a `D32_FLOAT` texture the size of the swapchain, remade on resize |
+| PC (`render_nri.odin`) | `render_start` binds `mbi.framebuffer_view` and `mbi.depth_view`, sets one viewport of `mbi.window_size`, clears depth | `mbi.window_size[0..1]` | the bound framebuffer | a `D32_FLOAT` texture the size of the swapchain, remade on resize |
 | 3DS (`render_3ds_...`, `bottom_screen_3ds_...`, `window_3ds_...`) | `C3D_FrameBegin`, `C3D_FrameDrawOn(mbi.top_screen)` | `window_size[0..1]` (400x240), or `[2..3]` (320x240) while `drawing_bottom_screen` | the citro3d target last passed to `C3D_FrameDrawOn`; `bottom_screen_target_start/_end` switch it | citro3d's, made with each screen target; both screens are `RenderTargetCreate` objects linked to the LCDs by `C3D_RenderTargetSetOutput` |
 | Vita (`render_vita_...`, `vito/gfx`) | `gfx.begin_frame` = `sceGxmBeginScene` on the display surface straight away | `window_size[0..1]` (960x544) | the one scene | `gfx`'s depth surface; the screen is not multisampled in Matchbox (`gfx.init()` with no config) |
 
@@ -52,7 +52,7 @@ Port: the type, the create/destroy pair, begin/end, the "no nesting, no auto-res
 ## Proposed public API (needs the user's approval)
 
 New files: `matchbox/render_target.odin` (shared: types, settings, the maths, the draw-into rules; no GPU code) plus
-`render_target_windows.odin`, `render_target_3ds_freestanding_arm32.odin`, `render_target_vita_freestanding_arm32.odin` and
+`render_target_nri.odin`, `render_target_3ds_freestanding_arm32.odin`, `render_target_vita_freestanding_arm32.odin` and
 `render_target_test.odin`. `Backend_Render_Target` joins each `backend_<target>.odin`.
 
 ```odin

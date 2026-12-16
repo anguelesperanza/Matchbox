@@ -3,7 +3,7 @@
 package matchbox
 
 /*
-	update_texture, update_mesh and u32 indices (texture_windows.odin, render_windows.odin), drawn on D3D12 on WARP into a 16x16
+	update_texture, update_mesh and u32 indices (texture_nri.odin, render_nri.odin), drawn on D3D12 on WARP into a 16x16
 	target through a screen camera 16 units tall, one unit a pixel, and read back
 */
 

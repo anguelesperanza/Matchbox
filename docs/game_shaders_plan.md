@@ -6,7 +6,7 @@ item of Phase S, brought forward because a game that wants the PSX look must not
 ## What exists today (read from the code)
 
 - Five built-in pipelines (unlit, per-pixel lit, per-vertex lit, skinned, skinned lit), all `#load`ed and created in `create_pipeline`
-  (`render_windows.odin`), so every game has them. The skybox's pipeline is created there too.
+  (`render_nri.odin`), so every game has them. The skybox's pipeline is created there too.
 - `render_item` picks the pipeline per draw from the mesh (`item.mesh.skinned`, `item.mesh.lit`) and the lighting mode. A game cannot
   choose.
 - `set_shader_value(name, value)` writes the uniforms declared in `mesh.mbs` only. No second texture per draw. `render_upscaled_target`

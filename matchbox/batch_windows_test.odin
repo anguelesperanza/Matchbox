@@ -3,7 +3,7 @@
 package matchbox
 
 /*
-	Batching (batch_windows.odin) and instancing (instancing_windows.odin) on WARP: a frame drawn with batching on is the
+	Batching (batch_nri.odin) and instancing (instancing_nri.odin) on WARP: a frame drawn with batching on is the
 	frame drawn with it off, byte for byte, in fewer draws; and render_mesh_instanced draws what a render_mesh a copy draws
 */
 

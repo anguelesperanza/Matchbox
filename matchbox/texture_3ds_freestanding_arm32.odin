@@ -6,7 +6,7 @@ package matchbox
 	Texture -- 3DS
 	==============
 	Loads the `.t3x` files 3ds_build.bat makes from the game's images (tools/tritex.odin), and
-	the `.meta` the build copies next to each one. Same procedures as texture_windows.odin.
+	the `.meta` the build copies next to each one. Same procedures as texture_nri.odin.
 
 	The PICA200 only takes textures whose sides are powers of two from 8 to 1024, stored in
 	8 x 8 tiles in Morton order, with the image's top row at v = 1. tritex pads the image into

@@ -23,6 +23,7 @@ import "core:os"
 import "core:strings"
 import "core:sys/android"
 import glue "core:sys/android/native_app_glue"
+import java "vendor:android/java"
 
 import nri "nri"
 
@@ -42,6 +43,7 @@ init :: proc(title:string, width:i32, height:i32) {
 	app := mbi.app
 	app.onAppCmd = on_app_command
 	app.onInputEvent = on_input_event
+	hide_system_bars()
 	for mbi.window == nil && app.destroyRequested == 0 do process_looper_events(wait = true)
 	if mbi.window == nil {
 		stop_running() // closed before it was ever shown
@@ -85,11 +87,45 @@ on_app_command :: proc(app:^glue.android_app, command:i32) {
 		log_message(.Info, "matchbox: Android took the window back after %v frames", mbi.clock.frame_count)
 	case glue.APP_CMD_GAINED_FOCUS:
 		mbi.window_status.focused = true
+		hide_system_bars() // Android can bring the bars back while another app is in front: a dialog, the recents screen
 	case glue.APP_CMD_LOST_FOCUS:
 		mbi.window_status.focused = false
 		release_all_input() // a finger or key lifted while another app had focus never reaches this one
 	case glue.APP_CMD_DESTROY:
 		stop_running()
+	}
+}
+
+/*
+	Hides the status and navigation bars, so the game has the whole screen and nothing of Android's draws over it.
+	Only the UI thread may change them, and `main` runs on the glue's own thread, so this posts the change to the UI
+	thread and returns. IMMERSIVE_STICKY lets a swipe from the edge show the bars for a moment and hide them again,
+	without the game losing that touch. setSystemUiVisibility is deprecated from API 30 for WindowInsetsController, but
+	it still works on 36, and it is the one call that covers API 29 as well, so one path serves every phone Matchbox runs on
+*/
+@(private)
+hide_system_bars :: proc() {
+	if java.push_local_frame() != nil do return
+	// main's thread never returns to Java, so its local references are freed here, not by the JVM
+	defer java.pop_local_frame_all()
+
+	run_on_ui_thread :: proc(data:rawptr, method:^java.Method, args:^java.Array(java.Object)) -> (result:^java.Object, exception:^java.Throwable) {
+		activity := (^java.Activity)(data)
+		window := java.Activity_getWindow(activity) or_return
+		decor := java.Window_getDecorView(window) or_return
+		exception = java.View_setSystemUiVisibility(decor, {.IMMERSIVE_STICKY, .FULLSCREEN, .HIDE_NAVIGATION, .LAYOUT_STABLE, .LAYOUT_FULLSCREEN, .LAYOUT_HIDE_NAVIGATION})
+		return
+	}
+
+	// The activity is a global reference the glue holds for the app's life, so the UI thread can use it later
+	activity := (^java.Activity)(mbi.app.activity.clazz)
+	runnable_class, exception := java.find_class("java/lang/Runnable")
+	runnable:^java.Object
+	if exception == nil do runnable, exception = java.proxy_new({runnable_class}, run_on_ui_thread, activity)
+	if exception == nil do exception = java.Activity_runOnUiThread(activity, (^java.Runnable)(runnable))
+	if exception != nil {
+		message := java.exception_message(exception, context.temp_allocator)
+		log_message(.Warning, "matchbox: could not hide Android's system bars: %v", message)
 	}
 }
 

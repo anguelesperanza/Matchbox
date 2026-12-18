@@ -51,6 +51,7 @@ window_event_proc :: proc "stdcall" (window: win.HWND, message: win.UINT, wParam
 			mbi.mouse_pressed = {}
 			mbi.mouse_released = {}
 			mbi.mouse_held = {}
+			release_all_touches()
 
 		case win.WM_GETMINMAXINFO:
 			if mbi.minimum_window_size[0] > 0 || mbi.minimum_window_size[1] > 0 {
@@ -101,6 +102,12 @@ window_event_proc :: proc "stdcall" (window: win.HWND, message: win.UINT, wParam
 
 		case win.WM_MOUSEMOVE:
 			mbi.mouse_position = {win.GET_X_LPARAM(lParam),win.GET_Y_LPARAM(lParam)}
+			if !is_mouse_message_from_touch() do set_touch_inactive()
+
+		// A touch screen's fingers (touch.odin). Carried over from main and untested: the user has no touch screen to check
+		// them on. Not returned from: DefWindowProc still turns the first finger into the mouse messages above
+		case win.WM_POINTERDOWN, win.WM_POINTERUPDATE, win.WM_POINTERUP, win.WM_POINTERCAPTURECHANGED:
+			update_touch_from_pointer(window, message, wParam)
 			
 		// Added, not assigned: two wheel messages in one frame are both the player's, and the sum saturates rather than wraps
 		case win.WM_MOUSEWHEEL:
@@ -314,6 +321,7 @@ poll_events :: proc() {
 	mbi.mouse_wheel_value = 0
 	mbi.mouse_wheel_horizontal_value = 0
 	clear_dropped_files()
+	start_touch_frame()
 
 	event_message:win.MSG
 
@@ -332,4 +340,44 @@ poll_events :: proc() {
 
 	update_gamepads()
 	update_input_script() // last: a script's holds are set again over what the messages said
+}
+
+/*
+	One WM_POINTER message into the touches, for a finger only: a pen or a touchpad is left to the mouse messages
+	Windows makes of it. Positions come in screen pixels and go to the window's, as WM_MOUSEMOVE's are. Pressure stays 0:
+	it needs GetPointerTouchInfo, which Odin's bindings lack. Carried over from main's SDL3 version and untested
+*/
+@(private = "file")
+update_touch_from_pointer :: proc(window:win.HWND, message:win.UINT, wParam:win.WPARAM) {
+	pointer_id := win.UINT(win.LOWORD(wParam))
+	// Capture lost means the pointer is gone, so GetPointerInfo may have nothing to say: lift it where it last was
+	if message == win.WM_POINTERCAPTURECHANGED {
+		if slot := find_touch_slot(i64(pointer_id)); slot >= 0 do release_touch(i64(pointer_id), mbi.touch_input.touches[slot].position)
+		return
+	}
+	info:win.POINTER_INFO
+	if !win.GetPointerInfo(pointer_id, &info) || info.pointerType != .PT_TOUCH do return
+
+	point := info.ptPixelLocation
+	win.ScreenToClient(window, &point)
+	position := [2]f32{f32(point.x), f32(point.y)}
+	id := i64(pointer_id)
+	switch message {
+	case win.WM_POINTERDOWN:
+		press_touch(id, position)
+	case win.WM_POINTERUPDATE:
+		move_touch(id, position)
+	case win.WM_POINTERUP:
+		release_touch(id, position)
+	}
+}
+
+/*
+	Whether the mouse message being handled was made by Windows from a touch or a pen, which marks it with this signature
+	in GetMessageExtraInfo. Such a move is a finger, not a real mouse, and must not clear is_touch_active
+*/
+@(private = "file")
+is_mouse_message_from_touch :: proc() -> bool {
+	extra := u32(uintptr(win.GetMessageExtraInfo()))
+	return extra & 0xFFFFFF00 == 0xFF515700
 }

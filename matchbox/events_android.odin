@@ -8,8 +8,9 @@ package matchbox
 	Android's input arrives on the app's looper, and native_app_glue hands each event to on_input_event while
 	poll_events drains the looper. The answers land in the same fields the PC's messages fill (input_nri.odin), so
 	is_key_pressed and get_mouse_position mean the same on both:
-	- a touch is the mouse's LEFT, at the first finger down, as on the 3DS and the Vita. A second finger is ignored
-	  until the first lifts: a game polling one pointer would otherwise see it jump between fingers
+	- every finger is a Touch (touch.odin), and the first finger down is also the mouse's LEFT, as on the 3DS and the
+	  Vita. The mouse ignores a second finger until the first lifts: a game polling one pointer would otherwise see it
+	  jump between fingers
 	- a mouse (a phone takes one over USB or Bluetooth) is the mouse, its buttons and its wheel
 	- a keyboard's keys map onto Key (the PC's virtual-key values); Back is ESCAPE
 	- a pad's buttons and sticks are the pad's (gamepad_android.odin)
@@ -40,6 +41,7 @@ poll_events :: proc() {
 	mbi.mouse_wheel_value = 0
 	mbi.mouse_wheel_horizontal_value = 0
 	clear_dropped_files()
+	start_touch_frame()
 
 	process_looper_events(wait = false)
 	if mbi.window == nil && mbi.app.destroyRequested == 0 {
@@ -146,11 +148,14 @@ get_either_side_key :: proc(key:Key) -> (either:Key, ok:bool) {
 }
 
 /*
-	The finger first down is the mouse's LEFT until it lifts. Positions are the window's pixels, top left, as the PC's.
-	CANCEL is Android taking the gesture (a system swipe): the press ends as a release, so nothing stays held
+	Every finger goes to the touches; the finger first down is also the mouse's LEFT until it lifts. Positions are the
+	window's pixels, top left, as the PC's. CANCEL is Android taking the gesture (a system swipe): every press ends as a
+	release, so nothing stays held
 */
 @(private = "file")
 handle_touch :: proc(event:^android.AInputEvent) -> i32 {
+	update_touches_from_event(event)
+
 	packed := android.AMotionEvent_getAction(event)
 	index := c.size_t(packed.pointer_index)
 	id := android.AMotionEvent_getPointerId(event, index)
@@ -180,9 +185,41 @@ handle_touch :: proc(event:^android.AInputEvent) -> i32 {
 	return 1
 }
 
+/*
+	One motion event into the touches. DOWN and POINTER_DOWN name the finger that landed, UP and POINTER_UP the one that
+	lifted, by `pointer_index`; every other finger in the event is where it is now, so each is moved as well, MOVE
+	carrying only positions. Pressure is Android's own, which a phone can report above 1, so it is clamped
+*/
+@(private = "file")
+update_touches_from_event :: proc(event:^android.AInputEvent) {
+	packed := android.AMotionEvent_getAction(event)
+	if packed.action == .CANCEL {
+		release_all_touches()
+		return
+	}
+	changed := c.size_t(packed.pointer_index)
+	for i in 0 ..< android.AMotionEvent_getPointerCount(event) {
+		id := i64(android.AMotionEvent_getPointerId(event, i))
+		position := [2]f32{android.AMotionEvent_getX(event, i), android.AMotionEvent_getY(event, i)}
+		pressure := clamp(android.AMotionEvent_getPressure(event, i), 0, 1)
+		is_changed := i == changed
+		#partial switch packed.action {
+		case .DOWN, .POINTER_DOWN:
+			if is_changed do press_touch(id, position, pressure)
+			else do move_touch(id, position, pressure)
+		case .UP, .POINTER_UP:
+			if is_changed do release_touch(id, position)
+			else do move_touch(id, position, pressure)
+		case .MOVE:
+			move_touch(id, position, pressure)
+		}
+	}
+}
+
 /*A mouse: the pointer, its buttons as the PC's, and the wheel in the PC's steps of 120*/
 @(private = "file")
 handle_mouse_motion :: proc(event:^android.AInputEvent) -> i32 {
+	set_touch_inactive()
 	packed := android.AMotionEvent_getAction(event)
 	set_mouse_position_from_event(event, 0)
 	if packed.action == .SCROLL {
@@ -223,6 +260,7 @@ release_all_input :: proc() {
 	mbi.mouse_released = {}
 	mbi.mouse_held = {}
 	mbi.touch_pointer = nil
+	release_all_touches()
 	for &pad in mbi.gamepads {
 		pad.current = {}
 		pad.pressed = {}

@@ -302,11 +302,11 @@ the G2 brief until 2026-11-29; they are kept here because the handoff is now
 rewritten for each session and would lose them.
 
 **Check everything.** Run these after any change, on every target. The
-counts are from 2026-12-09, the PC's from 2026-12-16.
+counts are from 2026-12-09, the PC's from 2026-12-18.
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (416 pass)
+       odin test matchbox                           (425 pass)
        odin test tools/mbsc                         (150 pass)
        odin test matchbox/level                     (71 pass)
        odin test matchbox/ui -define:ODIN_TEST_THREADS=1   (14 pass)
@@ -324,6 +324,7 @@ Vita:  vita_check.bat
 Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:android -minimum-os-version:29   (ODIN_ANDROID_NDK set)
        android_build.bat examples\android-check     -> androidcheck.apk; add `install` to put it on the phone adb has
        android_build.bat examples\android-ui        -> androidui.apk; matchbox/ui, the soft keyboard, clipboard, a link, rumble
+       android_build.bat examples\touch-check       -> touchcheck.apk; every finger (touch.odin): a ring a finger, the pinch
 ```
 
 **PC and Android share the NRI code.** A file that is NRI or plain Odin is `<name>_nri.odin` with

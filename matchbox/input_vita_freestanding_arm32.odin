@@ -13,8 +13,8 @@ package matchbox
 
 	A finger on the front panel is the mouse's LEFT button, and where it touches is the mouse
 	position, as the 3DS's stylus is: a game written for the PC's mouse
-	works with no change. Only one finger counts, because a mouse has one pointer; the panel
-	reports up to six, and multi-touch would need an API of its own on every target.
+	works with no change. Only one finger counts here, because a mouse has one pointer; every
+	finger the panel reports (up to six) is in the touches (touch.odin).
 
 	Inside `when VITA` for the reason in backend_vita_freestanding_arm32.odin
 */

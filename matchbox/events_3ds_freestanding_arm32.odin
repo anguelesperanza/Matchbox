@@ -44,6 +44,7 @@ when !VITA {
 			mbi.touch_position = {f32(touch.px), f32(touch.py)}
 		}
 		update_mouse_motion(&mbi.mouse_motion, mbi.touch_position, mbi.gamepad_held & ctru.KEY_TOUCH != 0)
+		update_stylus_touch(mbi.gamepad_held & ctru.KEY_TOUCH != 0)
 
 		/*
 			Circle Pad and CStick / Circle Pad Pro
@@ -62,5 +63,19 @@ when !VITA {
 		// After the clamp, so the dead zone is a circle of the same size on every side
 		mbi.left_thumbstick_axis = calculate_thumbstick_dead_zone(mbi.left_thumbstick_axis)
 		mbi.right_thumbstick_axis = calculate_thumbstick_dead_zone(mbi.right_thumbstick_axis)
+	}
+
+	/*
+		The stylus into the touches (touch.odin): one point, always slot 0, in the bottom screen's pixels as the mouse is.
+		The screen is resistive, so it sees one point and no pressure
+	*/
+	@(private = "file")
+	update_stylus_touch :: proc(touching:bool) {
+		start_touch_frame()
+		stylus_id :: 0
+		held := find_touch_slot(stylus_id) >= 0
+		if touching && held do move_touch(stylus_id, mbi.touch_position)
+		else if touching do press_touch(stylus_id, mbi.touch_position)
+		else if held do release_touch(stylus_id, mbi.touch_position)
 	}
 }

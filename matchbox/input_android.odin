@@ -52,7 +52,7 @@ set_clipboard_text :: proc(text:string) -> bool {
 }
 
 /*
-	Shows or hides the on-screen keyboard, for a text field taking or losing focus (matchbox/ui does this by itself). What
+	Shows or hides the on-screen keyboard, for a text field taking or losing focus (a Text_Field does this by itself, at ui_frame_end). What
 	is typed on it arrives as keys and as get_typed_text, as a hardware keyboard's would.
 
 	Not ANativeActivity_showSoftInput: that asks for NativeActivity's own content view, and Android serves the keyboard to

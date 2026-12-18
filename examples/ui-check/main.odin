@@ -1,7 +1,7 @@
 package ui_check
 
 /*
-	A window to see matchbox/ui and the 3D editor pieces working together. Run from the repository root:
+	A window to see Matchbox's UI and the 3D editor pieces working together. Run from the repository root:
 	`odin run examples/ui-check`. Escape quits.
 
 	What should show: a dark window. On the left a panel with a button, a ticked toggle, a text field (click it and type), a number
@@ -15,16 +15,15 @@ package ui_check
 import "core:fmt"
 
 import mb "../../matchbox"
-import ui "../../matchbox/ui"
 
 State :: struct {
 	toggle_value:  bool,
 	number_value:  f32,
-	number_field:  ui.Number_Field,
-	text_field:    ui.Text_Field,
-	dropdown:      ui.Dropdown,
-	scroll:        ui.Scroll_View,
-	status:        ui.Status_Line,
+	number_field:  mb.Number_Field,
+	text_field:    mb.Text_Field,
+	dropdown:      mb.Dropdown,
+	scroll:        mb.Scroll_View,
+	status:        mb.Status_Line,
 	hit:           [3]f32,
 	hit_valid:     bool,
 }
@@ -33,12 +32,11 @@ OPTIONS := []string{"Move", "Rotate", "Scale"}
 
 main :: proc() {
 	mb.init("ui check", 1280, 720)
-	defer ui.shutdown()
 
 	state := State{toggle_value = true, number_value = 1.5}
 	state.text_field.placeholder = "name"
 	state.text_field.label = "Name"
-	ui.set_status(&state.status, "Ready", .GOOD)
+	mb.set_status(&state.status, "Ready", .GOOD)
 
 	viewport_size := [2]f32{560, 420}
 	target := mb.create_render_target({width = i32(viewport_size.x), height = i32(viewport_size.y)})
@@ -48,14 +46,14 @@ main :: proc() {
 		mb.poll_events()
 		if mb.is_key_pressed(.ESCAPE) do mb.stop_running()
 
-		ui.frame_start()
-		screen := ui.get_screen_rectangle()
+		mb.ui_frame_start()
+		screen := mb.get_screen_rectangle()
 
 		// The 3D view
-		viewport := ui.create_rectangle({screen.max.x - viewport_size.x - 20, screen.max.y - 60}, viewport_size)
-		ray := mb.calculate_ray_from_screen(camera, ui.get_pointer_position(), viewport.min, viewport.max)
+		viewport := mb.create_rectangle({screen.max.x - viewport_size.x - 20, screen.max.y - 60}, viewport_size)
+		ray := mb.calculate_ray_from_screen(camera, mb.get_pointer_position(), viewport.min, viewport.max)
 		distance, hit := mb.calculate_ray_plane(ray, {0, 0, 0}, {0, 1, 0})
-		state.hit_valid = hit && ui.is_point_in_rectangle(ui.get_pointer_position(), viewport)
+		state.hit_valid = hit && mb.is_point_in_rectangle(mb.get_pointer_position(), viewport.min, viewport.max)
 		if state.hit_valid do state.hit = mb.calculate_ray_point(ray, distance)
 
 		mb.render_start()
@@ -73,54 +71,54 @@ main :: proc() {
 		// The widgets, down the left from a top edge
 		x := screen.min.x + 20
 		top := screen.max.y - 60
-		ui.render_text(ui.get_default_font(), "matchbox/ui check", {x, screen.max.y - 40}, ui.WHITE)
+		mb.render_text(mb.get_default_ui_font()^, "Matchbox UI check", {x, screen.max.y - 40, 0}, mb.WHITE)
 
-		if ui.button(ui.create_rectangle({x, top}, {160, 32}), "Click me") {
-			ui.set_status(&state.status, "Button clicked", .INFO, 3)
+		if mb.button(mb.create_rectangle({x, top}, {160, 32}), "Click me") {
+			mb.set_status(&state.status, "Button clicked", .INFO, 3)
 		}
 		top -= 44
-		if ui.toggle(ui.create_rectangle({x, top}, {200, 24}), &state.toggle_value, "A toggle") {
-			ui.set_status(&state.status, fmt.tprintf("Toggle is %v", state.toggle_value), .WARN, 3)
+		if mb.toggle(mb.create_rectangle({x, top}, {200, 24}), &state.toggle_value, "A toggle") {
+			mb.set_status(&state.status, fmt.tprintf("Toggle is %v", state.toggle_value), .WARN, 3)
 		}
 		top -= 40
 
-		ui.place_text_field(&state.text_field, {x, top}, {240, 30})
-		ui.update_text_field(&state.text_field)
-		ui.render_text_field(&state.text_field)
-		top -= ui.calculate_text_field_height(&state.text_field, 30) + 12
+		mb.place_text_field(&state.text_field, {x, top}, {240, 30})
+		mb.update_text_field(&state.text_field)
+		mb.render_text_field(&state.text_field)
+		top -= mb.calculate_text_field_height(&state.text_field, 30) + 12
 
-		ui.number_field(&state.number_field, ui.create_rectangle({x, top}, {240, 30}), &state.number_value)
+		mb.number_field(&state.number_field, mb.create_rectangle({x, top}, {240, 30}), &state.number_value)
 		top -= 42
 
-		ui.dropdown(&state.dropdown, ui.create_rectangle({x, top}, {240, 30}), OPTIONS)
+		mb.dropdown(&state.dropdown, mb.create_rectangle({x, top}, {240, 30}), OPTIONS)
 		top -= 46
 
 		// A scroll view of rows, clipped to its panel
-		panel := ui.create_rectangle({x, top}, {300, 220})
-		ui.render_rectangle(panel, {0.14, 0.14, 0.18, 1})
-		origin := ui.scroll_start(&state.scroll, panel, 40 * 28)
+		panel := mb.create_rectangle({x, top}, {300, 220})
+		mb.render_rectangle({panel.min.x, panel.min.y, 0}, mb.calculate_rectangle_size(panel), {0.14, 0.14, 0.18, 1}, pivot = {0, 0})
+		origin := mb.scroll_start(&state.scroll, panel, 40 * 28)
 		for row in 0 ..< 40 {
-			row_rectangle := ui.create_rectangle({origin.x, origin.y - f32(row) * 28}, {280, 26})
-			ui.render_rectangle(row_rectangle, {0.2, 0.22, 0.3, 1} if row % 2 == 0 else {0.17, 0.18, 0.25, 1})
-			ui.render_text(ui.get_default_font(), fmt.tprintf("Row %d", row), {row_rectangle.min.x + 8, ui.calculate_baseline_centred(ui.get_default_font(), row_rectangle)}, ui.WHITE)
+			row_rectangle := mb.create_rectangle({origin.x, origin.y - f32(row) * 28}, {280, 26})
+			mb.render_rectangle({row_rectangle.min.x, row_rectangle.min.y, 0}, mb.calculate_rectangle_size(row_rectangle), {0.2, 0.22, 0.3, 1} if row % 2 == 0 else {0.17, 0.18, 0.25, 1}, pivot = {0, 0})
+			mb.render_text(mb.get_default_ui_font()^, fmt.tprintf("Row %d", row), {row_rectangle.min.x + 8, mb.calculate_baseline_centred(mb.get_default_ui_font(), row_rectangle), 0}, mb.WHITE)
 		}
-		ui.scroll_end(&state.scroll)
+		mb.scroll_end(&state.scroll)
 
-		ui.render_status(&state.status, {x, panel.min.y - 12})
+		mb.render_status(&state.status, {x, panel.min.y - 12})
 
 		// The viewport
-		ui.render_texture(target.texture, viewport)
-		ui.render_rectangle_border(viewport, {0.4, 0.4, 0.5, 1}, 1)
+		mb.render_texture_rectangle(target.texture, {viewport.min.x, viewport.min.y, 0}, mb.calculate_rectangle_size(viewport), pivot = {0, 0})
+		mb.render_rectangle_outline({viewport.min.x, viewport.min.y, 0}, mb.calculate_rectangle_size(viewport), 1, {0.4, 0.4, 0.5, 1}, pivot = {0, 0})
 		text := "Move the pointer over the ground"
 		if state.hit_valid do text = fmt.tprintf("Ground at x %.2f  z %.2f", state.hit.x, state.hit.z)
-		ui.render_text(ui.get_default_font(), text, {viewport.min.x, viewport.min.y - 28}, ui.WHITE)
+		mb.render_text(mb.get_default_ui_font()^, text, {viewport.min.x, viewport.min.y - 28, 0}, mb.WHITE)
 
 		// Last, so it is on top: the dropdown's open list
-		ui.render_dropdown_overlay(&state.dropdown, OPTIONS)
+		mb.render_dropdown_overlay(&state.dropdown, OPTIONS)
 
 		mb.screen_end()
 		mb.render_end()
-		ui.frame_end()
+		mb.ui_frame_end()
 		free_all(context.temp_allocator)
 	}
 }

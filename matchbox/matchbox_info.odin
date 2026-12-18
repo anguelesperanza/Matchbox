@@ -65,6 +65,7 @@ Matchbox_Info :: struct {
 	mouse_motion:Mouse_Motion, // pointer drag between frames, sampled by poll_events (camera_input.odin)
 	touch_input:Touch_Input, // every finger on the screen, fed by each target's poll_events (touch.odin)
 	touch_gamepad:Touch_Gamepad, // what the on-screen controls hold this frame, added to pad 0 (ui.odin)
+	ui:UI_State, // the UI toolkit's pointer, scale, fonts and frame (ui.odin)
 	clock:Clock, // frame timing, sampled by poll_events (clock.odin)
 	graphics_api:Maybe(Graphics_Api), // what set_graphics_api forced; nil for the default, D3D12 then D3D11 (graphics_api.odin)
 	// The logger init used: the game's own if its context had one, otherwise one init made (logger.odin). Matchbox's own
@@ -87,6 +88,14 @@ mbi := Matchbox_Info {
 	},
 	thumbstick_settings = {
 		dead_zone = 0.15, // above the 3DS circle pad's rest offset (about 0.1); a stick is not worth feeling for below it
+	},
+	ui = {
+		scale = 1,
+		font_settings = {
+			bytes = DEFAULT_FONT_BYTES,
+			size = 26, // units: a comfortable reading size for a tool at a UI scale of 1
+			line_spacing = 0.15,
+		},
 	},
 	screen_settings = {
 		default_height = 12,

@@ -2,7 +2,7 @@ package ui_bench
 
 /*
 	Phase 6 of the Stargate plan (B6): is one draw per glyph and per rectangle fast enough for an editor? A 1920 by 1080 window with
-	a screen's worth of editor in it, drawn through matchbox/ui and timed, at 1, 2, 4 and 8 times that amount. Run from the repository
+	a screen's worth of editor in it, drawn through Matchbox's UI and timed, at 1, 2, 4 and 8 times that amount. Run from the repository
 	root: `odin run examples/ui-bench -o:speed`. It prints one line a load, to the console, and quits by itself.
 
 	One load is: three panels of 50 text rows (about 1500 glyphs each), 12 widgets, 300 plain rectangles for rows and borders, a
@@ -18,42 +18,40 @@ import "core:fmt"
 import "core:time"
 
 import mb "../../matchbox"
-import ui "../../matchbox/ui"
 
 FRAMES_PER_LOAD :: 120
 LOADS := [?]int{1, 2, 4, 8}
 
-draw_editor :: proc(load: int, scroll: ^ui.Scroll_View, dropdown: ^ui.Dropdown) {
-	screen := ui.get_screen_rectangle()
-	font := ui.get_default_font()
+draw_editor :: proc(load: int, scroll: ^mb.Scroll_View, dropdown: ^mb.Dropdown) {
+	screen := mb.get_screen_rectangle()
+	font := mb.get_default_ui_font()
 	for copy in 0 ..< load {
 		for panel_index in 0 ..< 3 {
 			left := screen.min.x + 10 + f32(panel_index) * 300
-			panel := ui.create_rectangle({left, screen.max.y - 10 - f32(copy) * 4}, {290, 900})
-			ui.render_rectangle(panel, {0.14, 0.14, 0.18, 1})
-			origin := ui.scroll_start(scroll, panel, 50 * 18)
+			panel := mb.create_rectangle({left, screen.max.y - 10 - f32(copy) * 4}, {290, 900})
+			mb.render_rectangle({panel.min.x, panel.min.y, 0}, mb.calculate_rectangle_size(panel), {0.14, 0.14, 0.18, 1}, pivot = {0, 0})
+			origin := mb.scroll_start(scroll, panel, 50 * 18)
 			for row in 0 ..< 50 {
-				row_rectangle := ui.create_rectangle({origin.x, origin.y - f32(row) * 18}, {280, 17})
-				ui.render_rectangle(row_rectangle, {0.2, 0.22, 0.3, 1} if row % 2 == 0 else {0.17, 0.18, 0.25, 1})
-				ui.render_text(font, "Entity 0123 - Crate (Prop)", {row_rectangle.min.x + 4, ui.calculate_baseline_centred(font, row_rectangle)}, ui.WHITE)
+				row_rectangle := mb.create_rectangle({origin.x, origin.y - f32(row) * 18}, {280, 17})
+				mb.render_rectangle({row_rectangle.min.x, row_rectangle.min.y, 0}, mb.calculate_rectangle_size(row_rectangle), {0.2, 0.22, 0.3, 1} if row % 2 == 0 else {0.17, 0.18, 0.25, 1}, pivot = {0, 0})
+				mb.render_text(font^, "Entity 0123 - Crate (Prop)", {row_rectangle.min.x + 4, mb.calculate_baseline_centred(font, row_rectangle), 0}, mb.WHITE)
 			}
-			ui.scroll_end(scroll)
+			mb.scroll_end(scroll)
 		}
 	}
 	for index in 0 ..< 12 {
-		ui.button(ui.create_rectangle({screen.min.x + 920, screen.max.y - 10 - f32(index) * 34}, {200, 30}), "Button")
+		mb.button(mb.create_rectangle({screen.min.x + 920, screen.max.y - 10 - f32(index) * 34}, {200, 30}), "Button")
 	}
 	_ = dropdown
 }
 
 main :: proc() {
 	mb.init("ui bench", 1920, 1080)
-	defer ui.shutdown()
 
 	target := mb.create_render_target({width = 800, height = 600})
 	camera := mb.create_camera_3d({8, 8, 10}, {0, 0, 0}, 50)
-	scroll: ui.Scroll_View
-	dropdown: ui.Dropdown
+	scroll: mb.Scroll_View
+	dropdown: mb.Dropdown
 
 	for load in LOADS {
 		build_total, submit_total, frame_total: f64
@@ -61,7 +59,7 @@ main :: proc() {
 		for frame in 0 ..< FRAMES_PER_LOAD {
 			frame_start := time.tick_now()
 			mb.poll_events()
-			ui.frame_start()
+			mb.ui_frame_start()
 
 			mb.render_start()
 			mb.render_target_start(&target, [4]f32{0.1, 0.1, 0.12, 1})
@@ -75,7 +73,10 @@ main :: proc() {
 			mb.screen_start()
 			build_start := time.tick_now()
 			draw_editor(load, &scroll, &dropdown)
-			ui.render_texture(target.texture, ui.create_rectangle({ui.get_screen_rectangle().max.x - 810, ui.get_screen_rectangle().max.y - 10}, {800, 600}))
+			{
+				area := mb.create_rectangle({mb.get_screen_rectangle().max.x - 810, mb.get_screen_rectangle().max.y - 10}, {800, 600})
+				mb.render_texture_rectangle(target.texture, {area.min.x, area.min.y, 0}, mb.calculate_rectangle_size(area), pivot = {0, 0})
+			}
 			build_total += time.duration_milliseconds(time.tick_since(build_start))
 
 			items = len(mb.mbi.opaque_items) + len(mb.mbi.transparent_items)
@@ -84,7 +85,7 @@ main :: proc() {
 			submit_total += time.duration_milliseconds(time.tick_since(submit_start))
 
 			mb.render_end() // waits for the monitor
-			ui.frame_end()
+			mb.ui_frame_end()
 			free_all(context.temp_allocator)
 			if frame >= 10 do frame_total += time.duration_milliseconds(time.tick_since(frame_start))
 		}

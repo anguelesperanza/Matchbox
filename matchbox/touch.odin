@@ -7,7 +7,7 @@ package matchbox
 	point only) and a PC's touch screen.
 
 	A tap already works without any of this: on every target the first finger down is also the mouse's LEFT, so
-	get_mouse_position, is_mouse_pressed and every matchbox/ui control answer a finger as they answer a click. This file
+	get_mouse_position, is_mouse_pressed and every UI widget answer a finger as they answer a click. This file
 	is for what one pointer cannot say: two thumbs at once (a stick and a button), a pinch, and whether input is coming
 	from a finger at all, so a screen can stop offering things that need a pointer resting somewhere (a hover preview, a
 	tooltip on dwell).

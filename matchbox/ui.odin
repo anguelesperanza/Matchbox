@@ -1,8 +1,405 @@
 package matchbox
 
 /*
-	UI: touch controls
-	==================
+	UI
+	==
+	A toolkit for tools and menus, and on-screen controls for touch screens. Part of Matchbox since #126, when the
+	`matchbox/ui` package moved in: a game calls mb.button and mb.text_field as it calls mb.render_sprite. Matchbox is
+	the rendering behind it, so the UI draws with Matchbox's own shapes, text and clip and has none of its own.
+
+	  ui.odin               the UI's state, its frame, its scale, rectangles, the pointer as widgets see it, fonts,
+	                        and the touch controls (a stick, a d-pad and buttons that act as gamepad 0)
+	  ui_widgets.odin       button, toggle, modal, status line, scroll view
+	  ui_dropdown.odin      dropdown and context menu
+	  ui_text_field.odin    text field and number field
+
+	**Screen units, +Y up.** Everything is measured in the units of the screen pass (set_screen_height), the origin at the
+	middle of the window. ui_frame_start sets the screen height to the window's height divided by the UI scale, so at a
+	scale of 1 a unit is a window pixel and at 1.5 a 1920 wide window lays out as 1280. Every draw, hit test and pointer
+	position agrees, and text is baked at the scaled size so it stays sharp. Layout runs downwards while +Y is up: a
+	panel's rows go from its top edge towards smaller y.
+
+	**One rectangle convention.** A `Rectangle` is `min` (bottom left) and `max` (top right), the form clip_start and
+	calculate_visible_rectangle already use. There is no pivot. `create_rectangle` builds one from a top-left corner and a
+	size, which is how a layout is usually thought of.
+
+	**Immediate mode, ordered by input.** A widget draws itself and answers in one call, and nothing is kept between frames
+	but what the caller holds (a `Dropdown`, a `Text_Field`). There are no callbacks. What opens out over the screen (a
+	dropdown's list, a context menu, a modal) claims the pointer first (claim_pointer) so nothing under it answers the same
+	click, and is drawn last so it is on top: the screen pass paints in submission order, which is what makes that work.
+
+	The UI's state is `mbi.ui`. A test writes `mbi.ui.input` to drive a widget without a window, and takes mbi_lock to do
+	it, as every test writing mbi does. Nothing draws without a screen pass: a test can run a whole panel for its input
+	and layout and the drawing half does nothing.
+*/
+
+import "core:math"
+import "core:math/linalg"
+
+// A rectangle of the screen: `min` the bottom left corner, `max` the top right
+Rectangle :: struct {
+	min: [2]f32,
+	max: [2]f32,
+}
+
+/*The UI's state, in `mbi.ui`. Its starting values are written where mbi is declared (matchbox_info.odin)*/
+UI_State :: struct {
+	input: UI_Input,
+
+	// The multiplier from units to window pixels: set by set_ui_scale, 1 until then
+	scale: f32,
+
+	// Counted by ui_frame_start, for the widgets that must ignore the click that opened them on the frame it happened
+	frame: u64,
+
+	// Seconds since the window opened, as of ui_frame_start. A status line's fade and a caret's blink run off this, so a test can set it
+	time: f64,
+
+	fonts:         UI_Fonts,
+	font_settings: UI_Font_Settings,
+
+	cursor_wanted: Cursor_Shape,
+	cursor_shown:  Cursor_Shape,
+
+	// The on-screen keyboard, settled the way the pointer shape is: a focused text field wants it this frame, and
+	// ui_frame_end shows or hides it when that changes. Asked again when a focused field is tapped, because a person can
+	// put the keyboard away with Back while the field keeps its focus, and the tap is how they would bring it back
+	keyboard_wanted:      bool,
+	keyboard_shown:       bool,
+	keyboard_asked_again: bool,
+}
+
+/*
+	Starts the UI's frame: reads the input into `mbi.ui.input`, counts the frame and the clock, sets the screen height from
+	the scale, and forgets last frame's claim on the pointer. Call once a frame, after poll_events, before anything asks
+	about the pointer, and before the screen pass starts
+*/
+ui_frame_start :: proc() {
+	mbi.ui.frame += 1
+	mbi.ui.time = get_time()
+	set_screen_height(f32(get_window_size()[1]) / get_ui_scale())
+	read_ui_input(&mbi.ui.input)
+	mbi.ui.cursor_wanted = .ARROW
+	mbi.ui.keyboard_wanted = false
+	mbi.ui.keyboard_asked_again = false
+}
+
+/*
+	Ends the UI's frame: shows the pointer shape asked for, and the on-screen keyboard while a text field has focus. After
+	everything that might ask for one, so the last widget to ask wins: the edge being dragged rather than the panel under it
+*/
+ui_frame_end :: proc() {
+	if mbi.ui.cursor_wanted != mbi.ui.cursor_shown {
+		set_cursor_shape(mbi.ui.cursor_wanted)
+		mbi.ui.cursor_shown = mbi.ui.cursor_wanted
+	}
+	if mbi.ui.keyboard_wanted != mbi.ui.keyboard_shown || (mbi.ui.keyboard_wanted && mbi.ui.keyboard_asked_again) {
+		set_soft_keyboard_visible(mbi.ui.keyboard_wanted)
+		mbi.ui.keyboard_shown = mbi.ui.keyboard_wanted
+	}
+}
+
+/*
+	Asks for a pointer shape for this frame; the last ask before ui_frame_end wins, and with no ask it goes back to the
+	arrow. For widgets, which ask every frame they are hovered: set_cursor_shape sets the shape at once and keeps it, so
+	calling it from every widget every frame would make the pointer flicker between their asks
+*/
+request_cursor_shape :: proc(shape:Cursor_Shape) {
+	mbi.ui.cursor_wanted = shape
+}
+
+/*Draws everything bigger from the next frame: the unit becomes 1 / `scale` window pixels. Zero or less is 1*/
+set_ui_scale :: proc(scale:f32) {
+	mbi.ui.scale = scale if scale > 0 else 1
+}
+
+get_ui_scale :: proc() -> f32 {
+	return mbi.ui.scale if mbi.ui.scale > 0 else 1
+}
+
+/*The whole screen as a rectangle, in units: what a layout divides up. Wider or narrower as the window is; 1280 by 720 with no window*/
+get_screen_rectangle :: proc() -> Rectangle {
+	if get_window_size()[1] <= 0 do return {min = {-640, -360}, max = {640, 360}}
+	low, high := calculate_visible_rectangle()
+	return {min = low, max = high}
+}
+
+/*A size in units as window pixels: what a render target drawn into a rectangle of this size should be, so it is not stretched*/
+calculate_pixels :: proc(size:[2]f32) -> [2]f32 {
+	return size * get_ui_scale()
+}
+
+// ---- rectangles ------------------------------------------------------------------
+
+/*A rectangle from its top-left corner and its size. Layout starts at a top edge and goes down, so this is the usual way to make one*/
+create_rectangle :: proc(top_left:[2]f32, size:[2]f32) -> Rectangle {
+	return {min = {top_left.x, top_left.y - size.y}, max = {top_left.x + size.x, top_left.y}}
+}
+
+/*A rectangle `size` big, centred on `centre`*/
+create_rectangle_centred :: proc(centre, size:[2]f32) -> Rectangle {
+	return {min = centre - size * 0.5, max = centre + size * 0.5}
+}
+
+calculate_rectangle_size :: proc(rectangle:Rectangle) -> [2]f32 {
+	return rectangle.max - rectangle.min
+}
+
+calculate_rectangle_centre :: proc(rectangle:Rectangle) -> [2]f32 {
+	return (rectangle.min + rectangle.max) * 0.5
+}
+
+get_rectangle_top_left :: proc(rectangle:Rectangle) -> [2]f32 {
+	return {rectangle.min.x, rectangle.max.y}
+}
+
+/*The area two rectangles share; an empty one (no area) when they do not meet*/
+calculate_rectangle_intersection :: proc(a, b:Rectangle) -> Rectangle {
+	low := [2]f32{max(a.min.x, b.min.x), max(a.min.y, b.min.y)}
+	high := [2]f32{min(a.max.x, b.max.x), min(a.max.y, b.max.y)}
+	return {min = low, max = {max(high.x, low.x), max(high.y, low.y)}}
+}
+
+// ---- the pointer ----------------------------------------------------------------
+//
+// The pointer as the widgets see it: where it is in screen units, which buttons went down this frame, and whether
+// something on top has already claimed it. Read once a frame into `mbi.ui.input`, so a test can write the same struct
+// and drive a widget without a window. The keyboard is Matchbox's, asked directly (is_key_pressed); only typed text is
+// copied, so a test can type by writing `mbi.ui.input.text`. The pointer is *claimed*, not captured: is_mouse_captured
+// is the operating system's lock for looking around, a different thing.
+
+Pointer_Button_State :: struct {
+	pressed:  bool, // went down this frame
+	pressing: bool, // is down
+	released: bool, // came up this frame
+}
+
+UI_Input :: struct {
+	mouse:   [2]f32, // screen units
+	delta:   [2]f32, // units moved since last frame
+	wheel:   [2]f32, // notches this frame; positive y is away from the user
+	buttons: [Mouse]Pointer_Button_State,
+
+	/*
+		Whether something on top has claimed the pointer this frame. False again at the next ui_frame_start.
+
+		Drawing is immediate, so what is drawn last is on top and nothing knows what is above it. A widget that opens out
+		over others claims the pointer, and whatever is underneath asks before acting on a click of its own: otherwise the
+		click that picks an option out of an open list also lands on whatever the list was covering
+	*/
+	claimed: bool,
+
+	// What was typed this frame, as UTF-8, and whether typing is being accepted at all: a text field turns it on while it
+	// has focus, so an editor's single-key shortcuts can stand aside
+	text:        [MAX_TEXT_INPUT]u8,
+	text_length: int,
+	text_open:   bool,
+}
+
+@(private)
+read_ui_input :: proc(input:^UI_Input) {
+	previous := input.mouse
+	input.mouse = calculate_mouse_screen_position()
+	input.delta = input.mouse - previous
+	input.wheel = {f32(get_mouse_wheel_horizontal_value()) / 120, f32(get_mouse_wheel_value()) / 120}
+
+	for button in Mouse {
+		input.buttons[button] = {
+			pressed  = is_mouse_pressed(button),
+			pressing = is_mouse_held(button),
+			released = is_mouse_released(button),
+		}
+	}
+
+	input.claimed = false
+
+	typed := get_typed_text()
+	input.text_length = min(len(typed), MAX_TEXT_INPUT)
+	copy(input.text[:input.text_length], typed)
+}
+
+get_pointer_position :: proc() -> [2]f32 {
+	return mbi.ui.input.mouse
+}
+
+get_pointer_delta :: proc() -> [2]f32 {
+	return mbi.ui.input.delta
+}
+
+/*Notches turned this frame: x sideways (positive right), y forwards (positive away from the user)*/
+get_pointer_wheel :: proc() -> [2]f32 {
+	return mbi.ui.input.wheel
+}
+
+/*True only on the frame the button went down, as the UI read it at ui_frame_start*/
+is_pointer_pressed :: proc(button:Mouse) -> bool {
+	return mbi.ui.input.buttons[button].pressed
+}
+
+/*True every frame the button is down: what a drag reads*/
+is_pointer_held :: proc(button:Mouse) -> bool {
+	return mbi.ui.input.buttons[button].pressing
+}
+
+/*True only on the frame the button came back up*/
+is_pointer_released :: proc(button:Mouse) -> bool {
+	return mbi.ui.input.buttons[button].released
+}
+
+/*Claims the pointer for whatever is on top, for the rest of this frame*/
+claim_pointer :: proc() {
+	mbi.ui.input.claimed = true
+}
+
+/*Hands the pointer back: a modal, having drawn its dim, gives it to the buttons inside it*/
+release_pointer :: proc() {
+	mbi.ui.input.claimed = false
+}
+
+/*Whether something above has claimed the pointer this frame. Ask before acting on a click*/
+is_pointer_claimed :: proc() -> bool {
+	return mbi.ui.input.claimed
+}
+
+/*
+	Whether the pointer is inside a rectangle and inside the clip in force (is_point_in_clip). The clip is part of the
+	question because a row scrolled out of a panel is cut out of the picture by the scissor, and would answer the pointer
+	anyway without this: the scissor is drawing state and a hit test never sees it
+*/
+is_pointer_over_rectangle :: proc(rectangle:Rectangle) -> bool {
+	mouse := mbi.ui.input.mouse
+	return is_point_in_rectangle(mouse, rectangle.min, rectangle.max) && is_point_in_clip(mouse)
+}
+
+/*Starts accepting typed text. The screen owning the fields ends it*/
+start_text_input :: proc() {
+	mbi.ui.input.text_open = true
+}
+
+end_text_input :: proc() {
+	mbi.ui.input.text_open = false
+}
+
+/*Whether typing is being accepted: what an editor checks before treating a key as a shortcut rather than a letter someone typed*/
+is_text_input_open :: proc() -> bool {
+	return mbi.ui.input.text_open
+}
+
+/*What was typed this frame, while typing is accepted; empty otherwise*/
+get_text_input :: proc() -> string {
+	if !mbi.ui.input.text_open do return ""
+	return string(mbi.ui.input.text[:mbi.ui.input.text_length])
+}
+
+// ---- fonts ----------------------------------------------------------------------
+//
+// One face at whatever sizes are asked for, as Matchbox Fonts. Sizes are units, baked at the UI scale: get_ui_font(13) at
+// a scale of 2 is a 26 pixel atlas drawn 1:1, not a 13 pixel one stretched. With no GPU yet (a test, or before init) a
+// size is only measured (create_font_metrics), so a layout test measures text exactly as the running program draws it;
+// the atlas is made once there is a GPU. Text is placed by its baseline (render_text), so text of different sizes on one
+// line sits on one line; calculate_font_ascent is what to take off a top edge.
+
+UI_Font_Settings :: struct {
+	bytes:        []byte, // the .ttf; Matchbox's default font until a program sets its own, before the first get_ui_font
+	size:         f32, // units: the size get_default_ui_font hands back
+	line_spacing: f32, // extra gap between lines, as a fraction of a line
+}
+
+UI_Fonts :: struct {
+	cache: map[i32]^Font, // by baked pixel size
+}
+
+/*The face at `size` units, at the current UI scale. The pointer is good until shutdown: sizes are few, and nothing is evicted*/
+get_ui_font :: proc(size:f32) -> ^Font {
+	scale := get_ui_scale()
+	pixels := max(i32(math.round(size * scale)), 1)
+
+	font, found := mbi.ui.fonts.cache[pixels]
+	if !found {
+		font = new(Font)
+		font^ = create_font_metrics(mbi.ui.font_settings.bytes, f32(pixels), scale)
+		mbi.ui.fonts.cache[pixels] = font
+	}
+	if font.texture.width == 0 && mbi.is_running do bake_ui_font(font)
+	return font
+}
+
+/*The size most of a tool is written in*/
+get_default_ui_font :: proc() -> ^Font {
+	return get_ui_font(mbi.ui.font_settings.size)
+}
+
+/*
+	The baseline that puts a line of text in the vertical middle of `rectangle`. Centred by the font's ascent plus descent
+	rather than these glyphs', so a label does not sit higher or lower as its letters change
+*/
+calculate_baseline_centred :: proc(font:^Font, rectangle:Rectangle) -> f32 {
+	return calculate_rectangle_centre(rectangle).y - (calculate_font_ascent(font^) - calculate_font_descent(font^)) * 0.5
+}
+
+/*Gives a measured-only font its atlas, keeping where it is so every pointer to it sees the atlas*/
+@(private)
+bake_ui_font :: proc(font:^Font) {
+	font^ = create_font(mbi.ui.font_settings.bytes, font.size, font.pixels_per_unit)
+}
+
+/*Frees the UI's fonts; shutdown calls it while there is still a GPU, and the tests call it at their end*/
+@(private)
+destroy_ui_fonts :: proc(fonts:^UI_Fonts) {
+	for _, font in fonts.cache {
+		if font.texture.width > 0 do destroy_font(font^)
+		free(font)
+	}
+	delete(fonts.cache)
+	fonts^ = {}
+}
+
+// ---- drawing ---------------------------------------------------------------------
+//
+// The widgets draw with Matchbox's shapes and text. These only turn a Rectangle into the position and size those take,
+// and skip drawing outside a screen pass, where a test runs a widget for its input and layout alone.
+
+@(private)
+is_ui_drawing :: proc() -> bool {
+	return mbi.camera_active && mbi.screen_pass
+}
+
+@(private)
+render_ui_rectangle :: proc(rectangle:Rectangle, fill:[4]f32) {
+	if !is_ui_drawing() || fill.a <= 0 do return
+	render_rectangle({rectangle.min.x, rectangle.min.y, 0}, calculate_rectangle_size(rectangle), fill, pivot = {0, 0})
+}
+
+/*A border of one even thickness all the way round, inside the rectangle*/
+@(private)
+render_ui_rectangle_outline :: proc(rectangle:Rectangle, color:[4]f32, thickness:f32) {
+	if !is_ui_drawing() || color.a <= 0 do return
+	render_rectangle_outline({rectangle.min.x, rectangle.min.y, 0}, calculate_rectangle_size(rectangle), thickness, color, pivot = {0, 0})
+}
+
+@(private)
+render_ui_triangle :: proc(a, b, c:[2]f32, fill:[4]f32) {
+	if !is_ui_drawing() do return
+	render_triangle({a.x, a.y, 0}, {b.x, b.y, 0}, {c.x, c.y, 0}, fill)
+}
+
+/*
+	Text with its baseline starting at `position`, snapped to whole window pixels: a pixel font drawn at a half pixel is two
+	grey columns where there should be one black one. (With an odd window height the middle of the screen is a pixel
+	centre, which this does not account for.)
+*/
+@(private)
+render_ui_text :: proc(font:^Font, text:string, position:[2]f32, color:[4]f32) {
+	if len(text) == 0 || !is_ui_drawing() do return
+	if font.texture.width == 0 do bake_ui_font(font)
+	scale := get_ui_scale()
+	snapped := [2]f32{math.round(position.x * scale) / scale, math.round(position.y * scale) / scale}
+	render_text_string(font^, text, {snapped.x, snapped.y, 0}, color)
+}
+
+/*
+	Touch controls
+	--------------
 	On-screen controls for playing on a touch screen: a stick, a d-pad and buttons, each held by its own finger, so one
 	thumb steers while the other presses. They act as a gamepad: what they hold is added to pad 0, so
 	is_gamepad_pressed, is_gamepad_held, get_thumbstick_value and everything built on them (the camera and movement
@@ -21,7 +418,7 @@ package matchbox
 		mb.render_touch_button(jump, font = &font)
 		mb.screen_end()
 
-	Update and render are apart, as matchbox/ui's text field's are, because the pad has to hold this frame's answer
+	Update and render are apart, as a Text_Field's are, because the pad has to hold this frame's answer
 	before the game reads it, and the drawing belongs in the screen pass at the end of the frame. Update every control
 	every frame it is on screen: the pad is emptied at each poll_events, and a control not updated holds nothing.
 
@@ -36,12 +433,9 @@ package matchbox
 	screen and the screen pass is the top one, so the controls do not line up there; it has real buttons.
 
 	A finger on a control is still the mouse's LEFT, as every first finger is: a game that also reads the mouse sees a
-	press on its control. This file is meant to grow into the home of matchbox/ui (#126), so its names leave room for
-	that: everything here is touch_.
+	press on its control.
 */
 
-import "core:math"
-import "core:math/linalg"
 
 /*
 	What the touch controls hold this frame, added to pad 0 by the gamepad calls. In `mbi.touch_gamepad`. Buttons are

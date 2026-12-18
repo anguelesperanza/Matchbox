@@ -50,7 +50,9 @@ Clip_State :: struct {
 /*
 	Starts clipping the screen pass to a rectangle: until clip_end, what is drawn shows only inside it. `min` is the bottom
 	left and `max` the top right, in the units of the pass (set_screen_height's, +Y up, the origin at the middle), so it is
-	the corners calculate_visible_rectangle gives. Only inside screen_start / screen_end.
+	the corners calculate_visible_rectangle gives. It cuts the picture inside screen_start / screen_end; outside a screen
+	pass it still keeps the rectangle, so is_point_in_clip answers, and a UI can lay out and hit test with nothing drawn
+	(its tests do, with no window). Without that, the UI kept a second stack of its own just for the hit test.
 
 	Clips nest: a clip inside a clip is cut down to the area both share, so a dropdown inside a scroll view cannot spill out
 	of the scroll view. A clip made so small that nothing is left draws nothing. Each clip_start needs its clip_end before
@@ -63,7 +65,6 @@ Clip_State :: struct {
 		mb.screen_end()
 */
 clip_start :: proc(min, max: [2]f32) {
-	ensure(mbi.camera_active && mbi.screen_pass, "clip_start must be called between screen_start and screen_end")
 	clip := &mbi.clip
 	ensure(clip.depth < MAX_CLIP_DEPTH, "clip_start: too many clips open at once (MAX_CLIP_DEPTH)")
 
@@ -101,6 +102,16 @@ get_clip_rectangle :: proc() -> (min, max: [2]f32, active: bool) {
 	clip := &mbi.clip
 	if clip.depth == 0 do return {}, {}, false
 	return clip.stack_min[clip.depth - 1], clip.stack_max[clip.depth - 1], true
+}
+
+/*
+	Whether `point` (in the units clip_start takes) is inside the clip in force, or true when there is none. What a UI asks
+	before a hit test, so a row scrolled out of a list does not answer the pointer through whatever is drawn there instead
+*/
+is_point_in_clip :: proc(point:[2]f32) -> bool {
+	low, high, active := get_clip_rectangle()
+	if !active do return true
+	return is_point_in_rectangle(point, low, high)
 }
 
 /*Works out the pixels of the innermost clip, which is what every draw queued from now on carries*/

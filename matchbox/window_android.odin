@@ -58,6 +58,7 @@ init :: proc(title:string, width:i32, height:i32) {
 
 /*Cleans up what Matchbox made. Returning from `main` after this finishes the activity (native_app_glue)*/
 shutdown :: proc() {
+	destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
 	stop_input_script()
 	destroy_engine_state()
 	mbi.window = nil

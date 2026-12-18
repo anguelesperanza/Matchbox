@@ -96,6 +96,7 @@ when VITA {
 	shutdown :: proc() {
 		gfx.finish()
 		sce.sceGxmDisplayQueueFinish()
+		destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
 		destroy_mesh(mbi.triangle_mesh)
 		destroy_mesh(mbi.circle_mesh)
 		destroy_mesh(mbi.fade_mesh)

@@ -16,9 +16,6 @@ import gi "vendor:windows/GameInput"
 
 import nri "nri"
 
-// Bytes of typed text kept per frame: a fixed array bound, so a constant. A person types a few characters a frame; a paste would not come through WM_CHAR
-MAX_TEXT_INPUT :: 256
-
 @(private)
 Backend_State :: struct {
 	using platform:Platform_State, // the window, GameInput and frame pacing on PC; the window and input queue on Android

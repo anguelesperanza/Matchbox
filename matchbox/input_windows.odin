@@ -73,7 +73,7 @@ is_cursor_over_window :: proc() -> bool {
 }
 
 /*
-	Shows or hides the on-screen keyboard, for a text field taking or losing focus (matchbox/ui does this by itself).
+	Shows or hides the on-screen keyboard, for a text field taking or losing focus (a Text_Field does this by itself, at ui_frame_end).
 	Does nothing on PC, which has a keyboard of its own
 */
 set_soft_keyboard_visible :: proc(visible:bool) {}

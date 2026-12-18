@@ -174,6 +174,18 @@ rune_advance :: proc(font:Font, character:rune) -> f32 {
 	return font.baked_chars[int(character - mbi.font_settings.first_glyph)].xadvance / font.pixels_per_unit
 }
 
+/*How far above the baseline the font's tallest glyph reaches, in world units: what to take off a top edge to find a baseline*/
+calculate_font_ascent :: proc(font:Font) -> f32 {
+	if font.pixels_per_unit <= 0 do return 0
+	return font.ascent / font.pixels_per_unit
+}
+
+/*How far below the baseline the font's lowest glyph reaches, in world units*/
+calculate_font_descent :: proc(font:Font) -> f32 {
+	if font.pixels_per_unit <= 0 do return 0
+	return font.descent / font.pixels_per_unit
+}
+
 // The distance from one baseline to the next, in world units
 calculate_line_height :: proc(font:Font, spacing:f32 = mbi.font_settings.line_spacing) -> f32 {
 	return (font.ascent + font.descent) / font.pixels_per_unit * (1 + spacing)

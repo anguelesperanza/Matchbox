@@ -268,7 +268,6 @@ is a useful sentence.
   ```
   odin check matchbox -no-entry-point
   odin check matchbox/level -no-entry-point
-  odin check matchbox/ui -no-entry-point
   odin check tether -no-entry-point
   odin check eko -no-entry-point
   ```
@@ -276,13 +275,13 @@ is a useful sentence.
   `odin check matchbox` does **not** reach the others -- they are four separate
   packages, none of them under `matchbox/`. A change to `Entity` that breaks
   `level` passes the first line
-- **Tests.** `odin test matchbox`, `odin test matchbox/level`,
-  `odin test matchbox/ui -define:ODIN_TEST_THREADS=1` and
-  `odin test tether -define:ODIN_TEST_THREADS=1`. **Tether's and the UI's want the define**
-  (the UI's share `ui_state`, the way tether's share `tpi`): in tether
+- **Tests.** `odin test matchbox`, `odin test matchbox/level` and
+  `odin test tether -define:ODIN_TEST_THREADS=1`. **Tether's want the define**: in tether
   every test there makes and destroys the one world in `tpi`, and the runner
   otherwise runs them side by side against that same global. `matchbox`'s do
-  not: most only read `mbi`, and the few that write it take a lock (next item)
+  not: most only read `mbi`, and the few that write it take a lock (next item).
+  The UI's widget tests are among those (they write `mbi.ui`); until #126 they
+  were their own package and wanted the define
 - **Tests run in parallel and share the one `mbi`** (this is where
   `full-rewrite` differs from `main`, which made `mbi` thread-local under
   `odin test`). Odin refuses an initial value on a thread-local variable, and
@@ -306,10 +305,9 @@ counts are from 2026-12-09, the PC's from 2026-12-18.
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (434 pass)
+       odin test matchbox                           (448 pass)
        odin test tools/mbsc                         (150 pass)
        odin test matchbox/level                     (71 pass)
-       odin test matchbox/ui -define:ODIN_TEST_THREADS=1   (14 pass)
        odin build examples/shia-test ; odin check demo.odin -file
 3DS:   3ds_check.bat                                (the demo at the root)
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local
@@ -323,7 +321,7 @@ Vita:  vita_check.bat
        vita_build.bat examples\handheld-boot        -> MyGame.vpk; four boot: lines in Vita3K
 Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:android -minimum-os-version:29   (ODIN_ANDROID_NDK set)
        android_build.bat examples\android-check     -> androidcheck.apk; add `install` to put it on the phone adb has
-       android_build.bat examples\android-ui        -> androidui.apk; matchbox/ui, the soft keyboard, clipboard, a link, rumble
+       android_build.bat examples\android-ui        -> androidui.apk; the UI widgets (ui*.odin), the soft keyboard, clipboard, a link, rumble
        android_build.bat examples\touch-check       -> touchcheck.apk; every finger (touch.odin): a ring a finger, the pinch
        android_build.bat examples\touch-controls    -> touchcontrols.apk; on-screen stick, d-pad and buttons as pad 0 (ui.odin)
 ```

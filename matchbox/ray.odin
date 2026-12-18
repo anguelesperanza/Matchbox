@@ -33,7 +33,7 @@ calculate_ray_point :: proc(ray: Ray, distance: f32) -> [3]f32 {
 	orthographic camera too, whose rays are parallel. The aspect is the rectangle's, not the window's
 */
 calculate_ray_from_screen :: proc(camera: Camera, point, min, max: [2]f32) -> Ray {
-	size := calculate_rectangle_size(min, max)
+	size := calculate_ray_rectangle_size(min, max)
 
 	ndc := [2]f32{
 		(point.x - min.x) / size.x * 2 - 1,
@@ -57,7 +57,7 @@ calculate_ray_from_screen :: proc(camera: Camera, point, min, max: [2]f32) -> Ra
 	before drawing anything there
 */
 calculate_world_to_screen :: proc(camera: Camera, point: [3]f32, min, max: [2]f32) -> (screen: [2]f32, in_front: bool) {
-	size := calculate_rectangle_size(min, max)
+	size := calculate_ray_rectangle_size(min, max)
 	homogeneous := [4]f32{point.x, point.y, point.z, 1}
 
 	// In view space the camera looks down -Z, so in front is a negative z: true for both projections, where the clip w is
@@ -157,6 +157,6 @@ calculate_view_projection :: proc(camera: Camera, aspect: f32) -> matrix[4, 4]f3
 
 // A rectangle with no size would divide by zero everywhere above; one unit square is a wrong answer rather than a NaN
 @(private)
-calculate_rectangle_size :: proc(min, max: [2]f32) -> [2]f32 {
+calculate_ray_rectangle_size :: proc(min, max: [2]f32) -> [2]f32 {
 	return {math.max(max.x - min.x, 1e-3), math.max(max.y - min.y, 1e-3)}
 }

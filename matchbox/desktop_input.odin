@@ -5,6 +5,10 @@ package matchbox
 	Vita (where the procedures that use them answer nothing). Shared and untagged, so the two copies cannot drift apart
 */
 
+// Bytes of typed text kept per frame: a fixed array bound, so a constant. A person types a few characters a frame; a paste
+// would not come through WM_CHAR. Shared, as the UI's own copy of the frame's typing (ui.odin) is sized by it on every target
+MAX_TEXT_INPUT :: 256
+
 // The mouse pointer's picture over the window. Set with set_cursor_shape
 Cursor_Shape :: enum {
 	ARROW, // the zero value, what a window has when nothing has asked for another

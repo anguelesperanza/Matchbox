@@ -116,6 +116,7 @@ show_window :: proc() {
 
 /*Cleans up resources created by Matchbox*/
 shutdown :: proc() {
+	destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
 
 	// Win32
 	release_mouse_capture() // the clip and the hidden cursor outlive a program that exits holding them

@@ -306,7 +306,7 @@ counts are from 2026-12-09, the PC's from 2026-12-18.
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (433 pass)
+       odin test matchbox                           (434 pass)
        odin test tools/mbsc                         (150 pass)
        odin test matchbox/level                     (71 pass)
        odin test matchbox/ui -define:ODIN_TEST_THREADS=1   (14 pass)

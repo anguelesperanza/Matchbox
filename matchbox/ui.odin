@@ -125,15 +125,31 @@ Touch_Button :: struct {
 	released:bool, // came up this frame
 }
 
-/*A stick, floating in the lower left by default: a thumb landing anywhere in the left half's lower part brings it there*/
+/*
+	A stick, floating in the lower left by default: a thumb landing anywhere in the left half's lower part brings it there.
+	A `zone` left at zero is the lower part of the half of the window `anchor` is on, so a right stick needs only
+	`create_touch_stick(anchor = .BOTTOM_RIGHT, thumbstick = .RIGHT_THUMBSTICK)`; one anchored in the middle takes the
+	whole lower part. Update the buttons on its side before it, so a thumb landing on a button is the button's
+*/
 create_touch_stick :: proc(
 	anchor := Anchor.BOTTOM_LEFT,
 	offset := [2]f32{110, 110},
 	radius:f32 = 55,
 	is_floating := true,
-	zone := [4]f32{0, 0.35, 0.5, 1},
+	zone := [4]f32{},
 	thumbstick := Button.LEFT_THUMBSTICK,
 ) -> Touch_Stick {
+	zone := zone
+	if zone == {} {
+		#partial switch anchor {
+		case .TOP_LEFT, .LEFT, .BOTTOM_LEFT:
+			zone = {0, 0.35, 0.5, 1}
+		case .TOP_RIGHT, .RIGHT, .BOTTOM_RIGHT:
+			zone = {0.5, 0.35, 1, 1}
+		case:
+			zone = {0, 0.35, 1, 1}
+		}
+	}
 	return Touch_Stick{anchor = anchor, offset = offset, radius = radius, is_floating = is_floating, zone = zone, thumbstick = thumbstick, slot = -1}
 }
 

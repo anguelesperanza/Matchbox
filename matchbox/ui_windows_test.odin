@@ -210,3 +210,32 @@ the_pad_is_empty_until_a_control_is_updated :: proc(t:^testing.T) {
 	update_touch_button(&jump)
 	testing.expect(t, is_gamepad_held(.FACE_DOWN), "held again after it")
 }
+
+@(test)
+a_right_stick_takes_the_right_half_and_leaves_a_button_its_thumb :: proc(t:^testing.T) {
+	saved := start_controls_test()
+	defer end_controls_test(saved)
+
+	left := create_touch_stick()
+	right := create_touch_stick(anchor = .BOTTOM_RIGHT, thumbstick = .RIGHT_THUMBSTICK)
+	jump := create_touch_button(.FACE_DOWN) // 720, 520: inside the right stick's zone
+	start_touch_frame()
+	press_touch(1, {200, 450})
+	press_touch(2, {600, 450})
+	press_touch(3, {720, 520})
+	update_touch_button(&jump) // the buttons before the stick on their side
+	update_touch_stick(&left)
+	update_touch_stick(&right)
+	testing.expect(t, jump.held, "the thumb on the button is the button's")
+	testing.expect_value(t, right.centre, [2]f32{600, 450})
+	testing.expect_value(t, left.centre, [2]f32{200, 450})
+
+	start_touch_frame()
+	move_touch(1, {150, 450})
+	move_touch(2, {600, 395})
+	update_touch_button(&jump)
+	update_touch_stick(&left)
+	update_touch_stick(&right)
+	testing.expect(t, get_thumbstick_value(.LEFT_THUMBSTICK).x < -0.5, "the left stick is pushed left")
+	testing.expect(t, get_thumbstick_value(.RIGHT_THUMBSTICK).y > 0.99, "the right stick is pushed up")
+}

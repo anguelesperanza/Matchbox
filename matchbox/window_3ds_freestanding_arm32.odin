@@ -15,6 +15,7 @@ package matchbox
 
 // Core
 import "base:runtime"
+import "core:strings"
 
 import "o3dx/ctru"
 import "o3dx/c3d"
@@ -28,6 +29,12 @@ when !VITA {
 	}
 
 
+	/*The 3DS's save folder: sdmc:/3ds/<title>/, where homebrew keeps its files on the SD card (save.odin)*/
+	@(private = "file")
+	calculate_save_folder :: proc(title:string) -> string {
+		return strings.concatenate({"sdmc:/3ds/", calculate_save_folder_name(title, context.temp_allocator), "/"})
+	}
+
 	/*Initialize the core of Matchbox for the target platform*/
 	init :: proc(title:string, width:i32, height:i32) {
 
@@ -35,6 +42,7 @@ when !VITA {
 		mbi.logger = context.logger // the handheld logger start_runtime put on the game's context (logger.odin)
 		mbi.screen_height = mbi.screen_settings.default_height // the HUD's height until set_screen_height
 
+		mbi.save_folder = calculate_save_folder(title) // the game's own folder for save_bytes (save.odin)
 		romfs_rc := ctru.romfsInit()
 		ctru.irrstInit()
 
@@ -139,6 +147,8 @@ when !VITA {
 		// waits (gfx.finish); without this the heavier scenes froze or crashed the 3DS on quit
 		wait_for_last_frame()
 		destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
+		delete(mbi.save_folder) // init's, from the title (save.odin)
+		mbi.save_folder = ""
 		destroy_font(mbi.print_log.font)
 		mbi.print_log.font = {}
 		destroy_mesh(mbi.triangle_mesh)

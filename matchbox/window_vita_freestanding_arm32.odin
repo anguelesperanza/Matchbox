@@ -11,6 +11,7 @@ package matchbox
 */
 
 import "base:runtime"
+import "core:strings"
 
 import "vito/gfx"
 import "vito/sce"
@@ -22,6 +23,12 @@ when VITA {
 		Initialize the core of Matchbox for the target platform. `width` and `height` are the
 		PC window's: the Vita's screen is always 960 x 544
 	*/
+	/*The Vita's save folder: ux0:data/<title>/, which homebrew can write without its title id (save.odin)*/
+	@(private = "file")
+	calculate_save_folder :: proc(title:string) -> string {
+		return strings.concatenate({"ux0:data/", calculate_save_folder_name(title, context.temp_allocator), "/"})
+	}
+
 	init :: proc(title:string, width:i32, height:i32) {
 		mbi.is_running = true
 		mbi.logger = context.logger // the handheld logger start_runtime put on the game's context (logger.odin)
@@ -31,6 +38,7 @@ when VITA {
 		// crash's message lands after the prints that led to it, in this run's log
 		start_print_log(&mbi.print_log)
 		vito.panic_log_path = mbi.print_log.path
+		mbi.save_folder = calculate_save_folder(title) // the game's own folder for save_bytes (save.odin)
 
 		// The front panel is the mouse (input_vita_freestanding_arm32.odin). The back panel and
 		// motion stay off: Matchbox has no API for them, and sampling them costs every frame
@@ -97,6 +105,8 @@ when VITA {
 		gfx.finish()
 		sce.sceGxmDisplayQueueFinish()
 		destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
+		delete(mbi.save_folder) // init's, from the title (save.odin)
+		mbi.save_folder = ""
 		destroy_mesh(mbi.triangle_mesh)
 		destroy_mesh(mbi.circle_mesh)
 		destroy_mesh(mbi.fade_mesh)

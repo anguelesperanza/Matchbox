@@ -27,10 +27,21 @@ import java "vendor:android/java"
 
 import nri "nri"
 
+/*
+	Android's save folder: the app's internal files folder, the activity's internalDataPath. Already the app's alone, so the
+	title is not added; private to the app and kept until it is uninstalled, unlike the external one the log uses (save.odin)
+*/
+@(private = "file")
+calculate_save_folder :: proc(title:string) -> string {
+	if mbi.app == nil || mbi.app.activity == nil || mbi.app.activity.internalDataPath == nil do return ""
+	return strings.concatenate({string(mbi.app.activity.internalDataPath), "/"})
+}
+
 /*Starts Matchbox on the window Android gives the app. `title`, `width` and `height` are for the PC's window and are not used*/
 init :: proc(title:string, width:i32, height:i32) {
 	mbi.app = glue.app()
 	open_log_file()
+	mbi.save_folder = calculate_save_folder(title) // the game's own folder for save_bytes (save.odin)
 	use_or_create_logger()
 	context.logger = mbi.logger
 
@@ -59,6 +70,8 @@ init :: proc(title:string, width:i32, height:i32) {
 /*Cleans up what Matchbox made. Returning from `main` after this finishes the activity (native_app_glue)*/
 shutdown :: proc() {
 	destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
+	delete(mbi.save_folder) // init's, from the title (save.odin)
+	mbi.save_folder = ""
 	stop_input_script()
 	destroy_engine_state()
 	mbi.window = nil

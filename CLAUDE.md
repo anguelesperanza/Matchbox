@@ -305,7 +305,7 @@ counts are from 2026-12-09, the PC's from 2026-12-18.
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (448 pass)
+       odin test matchbox                           (452 pass)
        odin test tools/mbsc                         (150 pass)
        odin test matchbox/level                     (71 pass)
        odin build examples/shia-test ; odin check demo.odin -file
@@ -324,6 +324,7 @@ Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:andr
        android_build.bat examples\android-ui        -> androidui.apk; the UI widgets (ui*.odin), the soft keyboard, clipboard, a link, rumble
        android_build.bat examples\touch-check       -> touchcheck.apk; every finger (touch.odin): a ring a finger, the pinch
        android_build.bat examples\touch-controls    -> touchcontrols.apk; on-screen stick, d-pad and buttons as pad 0 (ui.odin)
+       save-check (every target; 3ds_build, vita_build, android_build) -> run it twice: the second says "run 2" (save.odin)
 ```
 
 **PC and Android share the NRI code.** A file that is NRI or plain Odin is `<name>_nri.odin` with

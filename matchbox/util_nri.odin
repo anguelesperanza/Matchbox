@@ -81,3 +81,25 @@ find_asset :: proc(filename:string, asset_type:Asset_Type) -> (path:string, foun
 	}
 	return "", false
 }
+
+/*save_bytes' folder, made with any folders above it that are missing; true when it is there afterwards*/
+@(private)
+make_save_folder :: proc(folder:string) -> bool {
+	os.make_directory_all(folder) // .Exist when it was there already, which is what is wanted
+	return os.is_dir(folder)
+}
+
+@(private)
+write_whole_file :: proc(path:string, bytes:[]u8) -> bool {
+	return os.write_entire_file(path, bytes) == nil
+}
+
+/*
+	Puts `unfinished` where `path` is in one step: a POSIX rename replaces the target, and Odin's Windows rename is
+	MoveFileExW with MOVEFILE_REPLACE_EXISTING, so there is no moment without a file at `path` and `old` is not needed
+*/
+@(private)
+replace_with_file :: proc(unfinished, path, old:string) -> bool {
+	return os.rename(unfinished, path) == nil
+}
+

@@ -66,6 +66,7 @@ Matchbox_Info :: struct {
 	touch_input:Touch_Input, // every finger on the screen, fed by each target's poll_events (touch.odin)
 	touch_gamepad:Touch_Gamepad, // what the on-screen controls hold this frame, added to pad 0 (ui.odin)
 	ui:UI_State, // the UI toolkit's pointer, scale, fonts and frame (ui.odin)
+	save_folder:string, // where save_bytes writes, ending in a slash; set by init from its title, empty before (save.odin)
 	clock:Clock, // frame timing, sampled by poll_events (clock.odin)
 	graphics_api:Maybe(Graphics_Api), // what set_graphics_api forced; nil for the default, D3D12 then D3D11 (graphics_api.odin)
 	// The logger init used: the game's own if its context had one, otherwise one init made (logger.odin). Matchbox's own

@@ -143,4 +143,47 @@ when VITA {
 		}
 	}
 
+	/*save_bytes' folder, ux0:data/<title>/: each level made in turn, as sceIoMkdir makes one. True when the last is there*/
+	@(private)
+	make_save_folder :: proc(folder:string) -> bool {
+		buffer:[512]u8
+		for index in 0..<len(folder) {
+			// Every slash past the device's "ux0:" ends a folder to make; one that is there already answers an error, and is fine
+			if folder[index] != '/' || index == 0 || folder[index - 1] == ':' do continue
+			path, fits := build_path(buffer[:], folder[:index])
+			if !fits do return false
+			sce.sceIoMkdir(path, 0o777)
+		}
+		path, fits := build_path(buffer[:], strings.trim_right(folder, "/"))
+		if !fits do return false
+		stat:sce.IoStat
+		return sce.sceIoGetstat(path, &stat) >= 0 && sce.S_ISDIR(stat.st_mode)
+	}
+
+	@(private)
+	write_whole_file :: proc(path:string, bytes:[]u8) -> bool {
+		buffer:[512]u8
+		terminated, fits := build_path(buffer[:], path)
+		if !fits do return false
+		return vito.write_entire_file(terminated, bytes)
+	}
+
+	/*The handhelds' swap (save.odin): the old file aside, the new one in, the old one gone. Written as the 3DS's, whose rename will not overwrite: sceIoRename is not documented to*/
+	@(private)
+	replace_with_file :: proc(unfinished, path, old:string) -> bool {
+		unfinished_buffer, path_buffer, old_buffer:[512]u8
+		unfinished_c, unfinished_fits := build_path(unfinished_buffer[:], unfinished)
+		path_c, path_fits := build_path(path_buffer[:], path)
+		old_c, old_fits := build_path(old_buffer[:], old)
+		if !unfinished_fits || !path_fits || !old_fits do return false
+
+		sce.sceIoRemove(old_c) // a .old a stopped save left
+		had_file := sce.sceIoRename(path_c, old_c) >= 0 // false on a first save, with nothing at `path`
+		if sce.sceIoRename(unfinished_c, path_c) < 0 {
+			if had_file do sce.sceIoRename(old_c, path_c) // put the save back where load_save_bytes looks first
+			return false
+		}
+		if had_file do sce.sceIoRemove(old_c)
+		return true
+	}
 }

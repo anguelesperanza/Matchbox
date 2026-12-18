@@ -13,12 +13,22 @@ package matchbox
 // Core
 import "base:runtime"
 import "core:log"
+import "core:os"
+import "core:strings"
 import win "core:sys/windows"
 
 // Vendor
 import gi "vendor:windows/GameInput"
 
 import nri "nri"
+
+/*The PC's save folder: <the user's data folder>/<title>/, empty when the system has none (save.odin)*/
+@(private = "file")
+calculate_save_folder :: proc(title:string) -> string {
+	root, error := os.user_data_dir(context.temp_allocator)
+	if error != nil do return ""
+	return strings.concatenate({root, "/", calculate_save_folder_name(title, context.temp_allocator), "/"})
+}
 
 /*Initialize the core of Matchbox: the window, the GPU and input*/
 init :: proc(title:string, width:i32, height:i32) {
@@ -28,6 +38,7 @@ init :: proc(title:string, width:i32, height:i32) {
 	context.logger = mbi.logger
 
 	win.SetProcessDPIAware()
+	mbi.save_folder = calculate_save_folder(title) // the game's own folder for save_bytes (save.odin)
 
 	mbi.is_running = true
 	mbi.left_trigger_as_button_value = 0.2
@@ -117,6 +128,8 @@ show_window :: proc() {
 /*Cleans up resources created by Matchbox*/
 shutdown :: proc() {
 	destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
+	delete(mbi.save_folder) // init's, from the title (save.odin)
+	mbi.save_folder = ""
 
 	// Win32
 	release_mouse_capture() // the clip and the hidden cursor outlive a program that exits holding them

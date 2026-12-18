@@ -149,4 +149,53 @@ when !VITA {
 		}
 	}
 
+	/*save_bytes' folder, sdmc:/3ds/<title>/: each level made in turn, as newlib's mkdir makes one. True when the last is there*/
+	@(private)
+	make_save_folder :: proc(folder:string) -> bool {
+		buffer:[512]u8
+		for index in 0..<len(folder) {
+			// Every slash past the device's "sdmc:/" ends a folder to make; one that is there already answers -1, and is fine
+			if folder[index] != '/' || index == 0 || folder[index - 1] == ':' do continue
+			path, fits := build_path(buffer[:], folder[:index])
+			if !fits do return false
+			ctru.mkdir(path, 0o777)
+		}
+		path, fits := build_path(buffer[:], folder)
+		if !fits do return false
+		listing := ctru.opendir(path)
+		if listing == nil do return false
+		ctru.closedir(listing)
+		return true
+	}
+
+	@(private)
+	write_whole_file :: proc(path:string, bytes:[]u8) -> bool {
+		buffer:[512]u8
+		terminated, fits := build_path(buffer[:], path)
+		if !fits do return false
+		file := ctru.fopen(terminated, "wb")
+		if file == nil do return false
+		written := len(bytes) == 0 || int(ctru.fwrite(raw_data(bytes), 1, uint(len(bytes)), file)) == len(bytes)
+		// fclose writes out what newlib still buffers; a failed close is a file that may not be whole
+		return ctru.fclose(file) == 0 && written
+	}
+
+	/*The handhelds' swap (save.odin): the old file aside, the new one in, the old one gone. rename here will not overwrite*/
+	@(private)
+	replace_with_file :: proc(unfinished, path, old:string) -> bool {
+		unfinished_buffer, path_buffer, old_buffer:[512]u8
+		unfinished_c, unfinished_fits := build_path(unfinished_buffer[:], unfinished)
+		path_c, path_fits := build_path(path_buffer[:], path)
+		old_c, old_fits := build_path(old_buffer[:], old)
+		if !unfinished_fits || !path_fits || !old_fits do return false
+
+		ctru.remove(old_c) // a .old a stopped save left
+		had_file := ctru.rename(path_c, old_c) == 0 // false on a first save, with nothing at `path`
+		if ctru.rename(unfinished_c, path_c) != 0 {
+			if had_file do ctru.rename(old_c, path_c) // put the save back where load_save_bytes looks first
+			return false
+		}
+		if had_file do ctru.remove(old_c)
+		return true
+	}
 }

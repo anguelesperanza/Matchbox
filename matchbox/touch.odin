@@ -133,6 +133,7 @@ start_touch_frame :: proc() {
 		touch.released = false
 		touch.delta = {}
 	}
+	start_touch_gamepad_frame()
 }
 
 /*A finger landed. Ignored past MAX_TOUCHES fingers*/

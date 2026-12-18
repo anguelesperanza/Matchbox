@@ -200,17 +200,17 @@ Mouse :: enum {
 */
 is_gamepad_pressed :: proc (button:Button, id:i32 = 0) -> bool {
 	pad := get_gamepad_state(id)
-	return pad != nil && button in pad.pressed
+	return (pad != nil && button in pad.pressed) || is_touch_gamepad_button(mbi.touch_gamepad.pressed, button, id)
 }
 
 is_gamepad_held :: proc (button:Button, id:i32 = 0) -> bool {
 	pad := get_gamepad_state(id)
-	return pad != nil && button in pad.held
+	return (pad != nil && button in pad.held) || is_touch_gamepad_button(mbi.touch_gamepad.held, button, id)
 }
 
 is_gamepad_released :: proc (button:Button, id:i32 = 0) -> bool {
 	pad := get_gamepad_state(id)
-	return pad != nil && button in pad.released
+	return (pad != nil && button in pad.released) || is_touch_gamepad_button(mbi.touch_gamepad.released, button, id)
 }
 
 /*
@@ -222,11 +222,11 @@ get_thumbstick_value :: proc(thumbstick:Button, id:i32 = 0) -> (axis:[2]f32) {
 	if pad == nil do return {}
 	#partial switch thumbstick {
 		case .LEFT_THUMBSTICK:
-			return pad.left_thumbstick
+			axis = pad.left_thumbstick
 		case .RIGHT_THUMBSTICK:
-			return pad.right_thumbstick
+			axis = pad.right_thumbstick
 	}
-	return {}
+	return add_touch_gamepad_thumbstick(axis, thumbstick, id) // the on-screen stick's (ui.odin)
 }
 
 /*
@@ -236,6 +236,8 @@ get_thumbstick_value :: proc(thumbstick:Button, id:i32 = 0) -> (axis:[2]f32) {
 get_trigger_value :: proc(trigger:Button, id:i32 = 0) -> f32 {
 	pad := get_gamepad_state(id)
 	if pad == nil do return 0
+	// An on-screen button holding a trigger pulls it all the way (ui.odin)
+	if is_touch_gamepad_button(mbi.touch_gamepad.held, trigger, id) do return 1
 	#partial switch trigger {
 		case .LEFT_TRIGGER:
 			return pad.left_trigger
@@ -425,4 +427,13 @@ clear_dropped_files :: proc() {
 	heap := runtime.heap_allocator()
 	for file in mbi.dropped_files do delete(file.path, heap)
 	clear(&mbi.dropped_files)
+}
+
+/*
+	A Button as a bit of a u32, for the touch controls' pad (ui.odin): here a Button is a bit index, on the handhelds it
+	is already the mask
+*/
+@(private)
+get_gamepad_button_mask :: proc(button:Button) -> u32 {
+	return 1 << u32(button)
 }

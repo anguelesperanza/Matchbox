@@ -72,7 +72,7 @@ when !VITA {
 		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
 		if button == .LEFT_THUMBSTICK || button == .RIGHT_THUMBSTICK do return false
 
-		return mbi.gamepad_pressed & u32(button) != 0
+		return mbi.gamepad_pressed & u32(button) != 0 || is_touch_gamepad_button(mbi.touch_gamepad.pressed, button, id)
 
 	}
 	is_gamepad_held :: proc (button:Button, id:i32 = 0) -> bool {
@@ -80,7 +80,7 @@ when !VITA {
 		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
 		if button == .LEFT_THUMBSTICK || button == .RIGHT_THUMBSTICK do return false
 
-		return mbi.gamepad_held & u32(button) != 0
+		return mbi.gamepad_held & u32(button) != 0 || is_touch_gamepad_button(mbi.touch_gamepad.held, button, id)
 
 	}
 
@@ -89,7 +89,7 @@ when !VITA {
 		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
 		if button == .LEFT_THUMBSTICK || button == .RIGHT_THUMBSTICK do return false
 
-		return mbi.gamepad_released & u32(button) != 0
+		return mbi.gamepad_released & u32(button) != 0 || is_touch_gamepad_button(mbi.touch_gamepad.released, button, id)
 
 	}
 	/*The circle pad's (LEFT) or C-stick's (RIGHT) x and y, each -1..1, +y up. id: only 0, the console's own; others are 0, 0*/
@@ -97,18 +97,18 @@ when !VITA {
 		if id != 0 do return {}
 		#partial switch thumbstick {
 			case .LEFT_THUMBSTICK:
-				return mbi.left_thumbstick_axis
+				axis = mbi.left_thumbstick_axis
 			case .RIGHT_THUMBSTICK:
-				return mbi.right_thumbstick_axis
+				axis = mbi.right_thumbstick_axis
 		}
-		return {}
+		return add_touch_gamepad_thumbstick(axis, thumbstick, id) // the on-screen stick's (ui.odin)
 	}
 	/*ZL or ZR: 0 or 1, as they are buttons here, where the PC's triggers go 0..1. id: only 0*/
 	get_trigger_value :: proc(trigger:Button, id:i32 = 0) -> f32 {
 		if id != 0 do return 0
 		#partial switch trigger {
 			case .LEFT_TRIGGER, .RIGHT_TRIGGER:
-				if mbi.gamepad_held & u32(trigger) != 0 do return 1
+				if mbi.gamepad_held & u32(trigger) != 0 || is_touch_gamepad_button(mbi.touch_gamepad.held, trigger, id) do return 1
 		}
 		return 0
 	}

@@ -26,7 +26,7 @@ calculate_minimum_tracking_size :: proc(area:[2]i32, style:i32) -> win.POINT {
 */
 is_gamepad_connected :: proc(id:i32 = 0) -> bool {
 	pad := get_gamepad_state(id)
-	return pad != nil && pad.device != nil
+	return (pad != nil && pad.device != nil) || (id == 0 && mbi.touch_gamepad.is_used) // the on-screen controls are pad 0 (ui.odin)
 }
 
 /*

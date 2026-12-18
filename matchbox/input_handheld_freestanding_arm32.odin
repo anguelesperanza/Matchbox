@@ -346,3 +346,12 @@ open_folder :: proc(path:string) -> bool {
 open_url :: proc(url:string) -> bool {
 	return false
 }
+
+/*
+	A Button as a bit of a u32, for the touch controls' pad (ui.odin). On the handhelds a Button's value is already the
+	console's own bit mask (the 3DS's KEY_ and the Vita's SceCtrl bits); on the PC and Android it is a bit index
+*/
+@(private)
+get_gamepad_button_mask :: proc(button:Button) -> u32 {
+	return u32(button)
+}

@@ -62,19 +62,19 @@ when VITA {
 	*/
 	is_gamepad_pressed :: proc(button:Button, id:i32 = 0) -> bool {
 		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
-		return mbi.input.pressed & u32(button) != 0
+		return mbi.input.pressed & u32(button) != 0 || is_touch_gamepad_button(mbi.touch_gamepad.pressed, button, id)
 	}
 
 	/*True while `button` is down*/
 	is_gamepad_held :: proc(button:Button, id:i32 = 0) -> bool {
 		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
-		return mbi.input.held & u32(button) != 0
+		return mbi.input.held & u32(button) != 0 || is_touch_gamepad_button(mbi.touch_gamepad.held, button, id)
 	}
 
 	/*True on the frame `button` was let go*/
 	is_gamepad_released :: proc(button:Button, id:i32 = 0) -> bool {
 		if id != 0 do return false // the console is the one pad, as get_thumbstick_value answers
-		return mbi.input.released & u32(button) != 0
+		return mbi.input.released & u32(button) != 0 || is_touch_gamepad_button(mbi.touch_gamepad.released, button, id)
 	}
 
 	/*
@@ -86,15 +86,16 @@ when VITA {
 		if id != 0 do return {}
 		#partial switch thumbstick {
 		case .LEFT_THUMBSTICK:
-			return {mbi.input.left_stick.x, -mbi.input.left_stick.y}
+			axis = {mbi.input.left_stick.x, -mbi.input.left_stick.y}
 		case .RIGHT_THUMBSTICK:
-			return {mbi.input.right_stick.x, -mbi.input.right_stick.y}
+			axis = {mbi.input.right_stick.x, -mbi.input.right_stick.y}
 		}
-		return {}
+		return add_touch_gamepad_thumbstick(axis, thumbstick, id) // the on-screen stick's (ui.odin)
 	}
 
-	/*Always 0: the Vita has no triggers (see the fake LEFT_TRIGGER / RIGHT_TRIGGER above)*/
+	/*0 but for an on-screen button holding one (ui.odin): the Vita has no triggers (see the fake LEFT_TRIGGER / RIGHT_TRIGGER above)*/
 	get_trigger_value :: proc(trigger:Button, id:i32 = 0) -> f32 {
+		if is_touch_gamepad_button(mbi.touch_gamepad.held, trigger, id) do return 1
 		return 0
 	}
 

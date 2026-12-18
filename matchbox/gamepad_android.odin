@@ -43,7 +43,7 @@ get_gamepad_state :: proc(id:i32) -> ^Gamepad_State {
 /*Whether pad `id` has been heard from. A pad not yet pressed or moved is not connected until it is*/
 is_gamepad_connected :: proc(id:i32 = 0) -> bool {
 	pad := get_gamepad_state(id)
-	return pad != nil && pad.connected
+	return (pad != nil && pad.connected) || (id == 0 && mbi.touch_gamepad.is_used) // the on-screen controls are pad 0 (ui.odin)
 }
 
 /*

@@ -303,11 +303,11 @@ the G2 brief until 2026-11-29; they are kept here because the handoff is now
 rewritten for each session and would lose them.
 
 **Check everything.** Run these after any change, on every target. The
-counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 2026-12-23, with audio).
+counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 2026-12-23, with audio and VRM).
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (476 pass)
+       odin test matchbox                           (481 pass)
        odin test tools/mbsc                         (150 pass)
        odin test matchbox/level                     (71 pass)
        odin build examples/audio-check              -> plays a tone 6 ways and a stream, and times them; "check: audio-check, failures 0"

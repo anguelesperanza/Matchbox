@@ -1,0 +1,219 @@
+#+build windows
+
+package matchbox
+
+import "core:encoding/json"
+import "core:fmt"
+import "core:math/linalg"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "core:testing"
+
+/*
+	VRM files, made here from the repository's own test rig with a VRM block written into its JSON, since a real one is
+	10 MB and somebody's character. The two block shapes and the 0.0 thumb names are copied from VRoid Studio exports
+*/
+
+@(private = "file")
+ARM_V0 :: `"VRM":{"exporterVersion":"test","humanoid":{"humanBones":[{"bone":"hips","node":2,"useDefaultValues":true},{"bone":"leftThumbProximal","node":3},{"bone":"leftThumbIntermediate","node":4},{"bone":"head","node":99},{"bone":"tail","node":1}]}}`
+
+@(private = "file")
+ARM_V1 :: `"VRMC_vrm":{"specVersion":"1.0","humanoid":{"humanBones":{"hips":{"node":2},"leftThumbMetacarpal":{"node":3},"leftThumbProximal":{"node":4},"head":{"node":99},"tail":{"node":1}}}}`
+
+// A copy of a test model as a .vrm holding `block`, in the temporary folder. The caller removes it
+@(private = "file")
+write_vrm :: proc(t:^testing.T, name, source, block:string) -> (path:string, ok:bool) {
+	bytes, read_error := os.read_entire_file(source, context.temp_allocator)
+	if testing.expectf(t, read_error == nil, "%s did not read", source) == false do return "", false
+	json_length := int((cast(^u32le)&bytes[12])^)
+	text := strings.trim_right_space(string(bytes[20:20 + json_length]))
+	if testing.expect(t, strings.contains(text, `"extensions"`) == false, "the test model already has extensions") == false do return "", false
+
+	out := make([dynamic]u8, context.temp_allocator)
+	document := fmt.tprintf(`{{"extensions":{{%s}},%s`, block, text[1:])
+	for len(document) % 4 != 0 do document = fmt.tprintf("%s ", document)
+	total, length := u32le(20 + len(document) + len(bytes) - 20 - json_length), u32le(len(document))
+	append(&out, ..bytes[:8])
+	append(&out, ..(cast([^]u8)&total)[:4])
+	append(&out, ..(cast([^]u8)&length)[:4])
+	append(&out, ..bytes[16:20])
+	append(&out, document)
+	append(&out, ..bytes[20 + json_length:])
+
+	directory, directory_error := os.temp_directory(context.temp_allocator)
+	if testing.expect(t, directory_error == nil, "no temporary folder") == false do return "", false
+	path, _ = filepath.join([]string{directory, name}, context.temp_allocator)
+	return path, testing.expect(t, os.write_entire_file(path, out[:]) == nil, "the .vrm was not written")
+}
+
+@(private = "file")
+borrow_model :: proc(data:Model_Data) -> Model {
+	parts := make([]Model_Part, len(data.parts), context.temp_allocator)
+	for part, index in data.parts {
+		parts[index] = Model_Part{mesh = Mesh{skinned = len(part.skinned_vertices) > 0}, skin = part.skin, mesh_node = part.mesh_node, joint_map = part.joint_map}
+	}
+	return Model{parts = parts, skeleton = data.skeleton, animations = data.animations}
+}
+
+@(private = "file")
+expect_half_turn :: proc(t:^testing.T, label:string, turned, original:[3]f32) {
+	want := [3]f32{-original.x, original.y, -original.z}
+	testing.expectf(t, linalg.length(turned - want) < 1e-5, "%s: %v, not %v", label, turned, want)
+}
+
+@(test)
+both_vrm_versions_say_which_node_plays_which_role :: proc(t:^testing.T) {
+	Case :: struct {
+		name, block:string,
+	}
+	for test_case in ([]Case{{"matchbox_roles_v0.vrm", ARM_V0}, {"matchbox_roles_v1.vrm", ARM_V1}}) {
+		path := write_vrm(t, test_case.name, "tools/testdata/models/test_arm.glb", test_case.block) or_continue
+		defer os.remove(path)
+		data, ok := read_gltf_model(path)
+		if testing.expectf(t, ok, "%s did not read", test_case.name) == false do continue
+		defer destroy_model_data(data)
+
+		// No names given: the default table fits none of J0, J1, J2. A role on a node the file lacks, and one VRM does not have, are skipped
+		humanoid, mapped := map_humanoid_bones(borrow_model(data))
+		testing.expectf(t, mapped == 3, "%s mapped %v", test_case.name, mapped)
+		testing.expect_value(t, humanoid.nodes[.HIPS], 2)
+		testing.expect_value(t, humanoid.nodes[.LEFT_THUMB_METACARPAL], 3) // the base joint, whatever the version calls it
+		testing.expect_value(t, humanoid.nodes[.LEFT_THUMB_PROXIMAL], 4)
+		testing.expect_value(t, humanoid.nodes[.HEAD], nil)
+
+		// A table fills only what the file left open
+		humanoid, mapped = map_humanoid_bones(borrow_model(data), {{"J2", .HIPS}, {"J0", .SPINE}})
+		testing.expect_value(t, mapped, 4)
+		testing.expect_value(t, humanoid.nodes[.HIPS], 2)
+		testing.expect_value(t, humanoid.nodes[.SPINE], 2)
+
+		// The same file as the source of clips has its roles too
+		source, source_ok := load_animation_source(path)
+		if testing.expect(t, source_ok, "not read as a source") == false do continue
+		defer destroy_animation_source(source)
+		testing.expect_value(t, source.skeleton.roles[2], Humanoid_Bone.HIPS)
+	}
+}
+
+/*
+	A VRM 0.0 model is the original turned half way round, wherever it is looked at: each vertex as stored (what a draw without
+	an animator shows) and as skinned at three times through "Wave", which turns, moves and scales. The rig's mesh hangs off
+	a root of its own, as VRoid's do, which is what a turn of the roots alone fails on
+*/
+@(test)
+a_vrm_0_model_is_turned_half_way_round_and_a_vrm_1_model_is_not :: proc(t:^testing.T) {
+	original, original_ok := read_gltf_model("tools/testdata/models/test_arm.glb")
+	if testing.expect(t, original_ok, "the test rig did not read") == false do return
+	defer destroy_model_data(original)
+	testing.expect_value(t, original.skeleton.parents[original.parts[0].mesh_node], -1)
+
+	path_v0, wrote_v0 := write_vrm(t, "matchbox_turn_v0.vrm", "tools/testdata/models/test_arm.glb", ARM_V0)
+	if wrote_v0 == false do return
+	defer os.remove(path_v0)
+	path_v1, wrote_v1 := write_vrm(t, "matchbox_turn_v1.vrm", "tools/testdata/models/test_arm.glb", ARM_V1)
+	if wrote_v1 == false do return
+	defer os.remove(path_v1)
+	v0, v0_ok := read_gltf_model(path_v0)
+	v1, v1_ok := read_gltf_model(path_v1)
+	defer destroy_model_data(v0)
+	defer destroy_model_data(v1)
+	if testing.expect(t, v0_ok && v1_ok, "a .vrm did not read") == false do return
+
+	expect_half_turn(t, "bounds", v0.bounds_min, {original.bounds_max.x, original.bounds_min.y, original.bounds_max.z})
+	expect_half_turn(t, "bounds", v0.bounds_max, {original.bounds_min.x, original.bounds_max.y, original.bounds_min.z})
+	testing.expect_value(t, v1.bounds_min, original.bounds_min)
+
+	models := [3]Model{borrow_model(original), borrow_model(v0), borrow_model(v1)}
+	animators:[3]Animator
+	for model, index in models do animators[index] = create_animator(model)
+	defer for &animator in animators do destroy_animator(&animator)
+
+	moved:f32
+	for time in ([]f32{0, 0.4, 1.3}) {
+		posed:[3][dynamic][3]f32
+		for data, index in ([3]Model_Data{original, v0, v1}) {
+			posed[index] = make([dynamic][3]f32, context.temp_allocator)
+			play_animation(&animators[index], models[index], "Wave")
+			animators[index].time = time
+			animators[index].blend.active = false
+			update_animator(&animators[index], models[index], 0)
+			for vertex in data.parts[0].skinned_vertices {
+				position:[4]f32
+				for slot in 0 ..< 4 {
+					palette := animators[index].pose.palettes[0][vertex.joints[slot]]
+					position += palette * [4]f32{vertex.position.x, vertex.position.y, vertex.position.z, 1} * f32(vertex.weights[slot]) / 255
+				}
+				append(&posed[index], position.xyz)
+			}
+		}
+		for vertex, index in original.parts[0].skinned_vertices {
+			expect_half_turn(t, "stored position", v0.parts[0].skinned_vertices[index].position, vertex.position)
+			expect_half_turn(t, "stored normal", v0.parts[0].skinned_vertices[index].normal, vertex.normal)
+			expect_half_turn(t, "posed position", posed[1][index], posed[0][index])
+			testing.expect_value(t, posed[2][index], posed[0][index])
+			moved = max(moved, linalg.length(posed[0][index] - vertex.position))
+		}
+	}
+	testing.expectf(t, moved > 0.5, "the clip moved nothing (%v), so this proved nothing", moved)
+}
+
+/*An unskinned VRM 0.0 file (a hat, an avatar's prop) turns as well, and has no skeleton to give roles to*/
+@(test)
+an_unskinned_vrm_0_model_turns_too :: proc(t:^testing.T) {
+	original, original_ok := read_gltf_model("tools/testdata/models/test_crate.glb")
+	if testing.expect(t, original_ok, "the crate did not read") == false do return
+	defer destroy_model_data(original)
+	path, wrote := write_vrm(t, "matchbox_crate_v0.vrm", "tools/testdata/models/test_crate.glb", ARM_V0)
+	if wrote == false do return
+	defer os.remove(path)
+	turned, turned_ok := read_gltf_model(path)
+	if testing.expect(t, turned_ok, "the .vrm did not read") == false do return
+	defer destroy_model_data(turned)
+
+	testing.expect(t, turned.skeleton.roles == nil, "roles without a skeleton")
+	for part, part_index in original.parts {
+		for vertex, index in part.vertices {
+			expect_half_turn(t, "position", turned.parts[part_index].vertices[index].position, vertex.position)
+			expect_half_turn(t, "normal", turned.parts[part_index].vertices[index].normal, vertex.normal)
+		}
+	}
+}
+
+/*Every name in the two specs' lists has a role: a misspelt enum value would drop one quietly*/
+@(test)
+every_vrm_bone_name_has_a_role :: proc(t:^testing.T) {
+	seen:[Humanoid_Bone]bool
+	check :: proc(t:^testing.T, seen:^[Humanoid_Bone]bool, name:string, version:Vrm_Version) {
+		bone := get_vrm_bone(name, version)
+		testing.expectf(t, bone != .NONE, "%v %s has no role", version, name)
+		seen[bone] = true
+	}
+	for version in ([]Vrm_Version{.V0, .V1}) {
+		seen = {}
+		for name in ([]string{"hips", "spine", "chest", "upperChest", "neck", "head", "leftEye", "rightEye", "jaw"}) do check(t, &seen, name, version)
+		for side in ([]string{"left", "right"}) {
+			for bone in ([]string{"UpperLeg", "LowerLeg", "Foot", "Toes", "Shoulder", "UpperArm", "LowerArm", "Hand"}) do check(t, &seen, fmt.tprintf("%s%s", side, bone), version)
+			for finger in ([]string{"Thumb", "Index", "Middle", "Ring", "Little"}) {
+				joints := []string{"Proximal", "Intermediate", "Distal"}
+				if finger == "Thumb" && version == .V1 do joints = {"Metacarpal", "Proximal", "Distal"}
+				for joint in joints do check(t, &seen, fmt.tprintf("%s%s%s", side, finger, joint), version)
+			}
+		}
+		for was_seen, bone in seen do testing.expectf(t, was_seen || bone == .NONE, "no %v name gives %v", version, bone)
+	}
+	testing.expect_value(t, get_vrm_bone("none", .V1), Humanoid_Bone.NONE)
+}
+
+@(test)
+a_file_without_a_vrm_block_is_not_a_vrm :: proc(t:^testing.T) {
+	context.allocator = context.temp_allocator
+	for text in ([]string{`{}`, `{"KHR_lights_punctual":{}}`, `{"VRM":3}`}) {
+		value, _ := json.parse_string(text)
+		version, _ := get_vrm_block(value)
+		testing.expectf(t, version == .NONE, "%s read as %v", text, version)
+	}
+	// A block with no bones in it gives no roles, not a table of nothing
+	value, _ := json.parse_string(`{"humanoid":{"humanBones":[]}}`)
+	testing.expect(t, create_vrm_roles(value.(json.Object), .V0, 4) == nil)
+}

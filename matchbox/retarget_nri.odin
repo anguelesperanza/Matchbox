@@ -64,7 +64,7 @@ Retarget_Fit :: enum {
 	so `retarget_animations(&model, humanoid, source)` is the whole call for the common case
 */
 Retarget_Options :: struct {
-	names:[]Humanoid_Bone_Name, // the source rig's names; empty is UNREAL_BONE_NAMES
+	names:[]Humanoid_Bone_Name, // the source rig's names; empty is UNREAL_BONE_NAMES. A VRM source needs none
 	fit:Retarget_Fit,
 }
 
@@ -173,7 +173,9 @@ read_animation_file :: proc(path:string) -> (skeleton:Skeleton, animations:[]Mod
 	}
 	defer gltf.unload(file)
 
-	return build_gltf_node_skeleton(file), build_gltf_animations(file), true
+	skeleton, animations = build_gltf_node_skeleton(file), build_gltf_animations(file)
+	apply_vrm(file, &skeleton, animations)
+	return skeleton, animations, true
 }
 
 /*
@@ -328,14 +330,15 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 	has_hips := false
 	hips_scale:f32 = 1
 
-	for entry in names {
-		source_node, found_source := get_node_index(source_model, entry.name)
+	source_humanoid := find_humanoid_bones(source_model, names)
+	for maybe_source_node, bone in source_humanoid.nodes {
+		source_node, found_source := maybe_source_node.?
 		if found_source == false do continue
-		destination_node, found_destination := get_humanoid_node(humanoid, entry.bone)
+		destination_node, found_destination := get_humanoid_node(humanoid, bone)
 		if found_destination == false || int(destination_node) >= len(model.skeleton.rest) do continue
 
 		source_to_destination[source_node] = destination_node
-		roles[entry.bone] = Retarget_Nodes{source = source_node, destination = destination_node}
+		roles[bone] = Retarget_Nodes{source = source_node, destination = destination_node}
 
 		source_parent_rotation := linalg.QUATERNIONF32_IDENTITY
 		if parent := source.skeleton.parents[source_node]; parent >= 0 {
@@ -351,7 +354,7 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 		pre[source_node] = linalg.quaternion_inverse(destination_parent_rotation) * source_parent_rotation
 		post[source_node] = linalg.quaternion_inverse(source_rest_rotation) * destination_rest_rotation
 
-		if entry.bone == .HIPS {
+		if bone == .HIPS {
 			hips_source_node = source_node
 			has_hips = true
 			source_height := source_globals[source_node][1, 3]

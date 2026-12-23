@@ -14,8 +14,8 @@ package matchbox
 	- `load_model` uploads that: one Mesh per part, one Texture per image.
 
 	The parsing is the vendored `matchbox/gltf2`'s. What is here is everything after it,
-	ported from main's model_load.odin without its GPU code, VRM and PBR materials (skins and
-	animations are model_skin_load.odin's):
+	ported from main's model_load.odin without its GPU code and PBR materials (skins and
+	animations are model_skin_load.odin's, and what a .vrm adds is vrm_nri.odin's):
 	- The node hierarchy is flattened. Every node's transform is accumulated down the tree and
 	  baked into its vertices, so the model is in the file's own space. Without that, a model
 	  built from parts (a stove with its doors as separate nodes) arrives as a heap at the origin.
@@ -134,7 +134,7 @@ load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -
 /*
 	Reads a `.gltf` or `.glb` at `path` (a real path, not an asset name) into Model_Data. `ok` is
 	false, with a printed reason, when the file can't be read, isn't glTF, or has nothing to
-	draw. Free the result with destroy_model_data. `joint_limit` is the most joints one skinned part may use,
+	draw. A VRM 0.0 model is turned to face +Z, as every other glTF character does. Free the result with destroy_model_data. `joint_limit` is the most joints one skinned part may use,
 	a target's (mbi.skin_settings); the handhelds' build passes the console's, so the file it writes is cut
 	for it. 0 means no cut beyond 256, the most an 8-bit joint can name
 */
@@ -175,12 +175,14 @@ read_gltf_model :: proc(path:string, joint_limit:int = 0) -> (data:Model_Data, o
 	}
 	data.skeleton = build_gltf_skeleton(file)
 	data.animations = build_gltf_animations(file)
+	turned := apply_vrm(file, &data.skeleton, data.animations)
 
 	if len(data.parts) == 0 {
 		print("Nothing to draw in", path, "(no triangle primitives)")
 		destroy_model_data(data)
 		return {}, false
 	}
+	if turned do turn_model_data_half_way(&data)
 	return data, true
 }
 

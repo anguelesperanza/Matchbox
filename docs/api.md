@@ -43,6 +43,8 @@ destroy_skybox :: proc(skybox:Skybox)
 // Runtime humanoid retargeting. PC only (humanoid_nri.odin, retarget_nri.odin): not compiled for the handhelds, and not in the `destroy` group
 // Types: Humanoid_Bone, Humanoid_Map, Humanoid_Bone_Name, Animation_Source, Retarget_Options{names, fit}, Retarget_Fit{PROPORTIONS, ROTATION_ONLY}
 // Name tables: UNITY_BONE_NAMES (a character's usual), UNREAL_BONE_NAMES (Mesh2Motion and Quaternius clip libraries; the default source)
+// A .vrm (VRoid Studio's export, 0.0 or 1.0) carries its own bone map, so map_humanoid_bones(model) needs no names; `names` only fills roles it left out.
+// It faces +Z, as every glTF character does: draw it with calculate_facing_rotation(yaw, .POS_Z)
 map_humanoid_bones :: proc(model:Model, names:[]Humanoid_Bone_Name = UNITY_BONE_NAMES) -> (humanoid:Humanoid_Map, mapped:int)
 get_humanoid_node :: proc(humanoid:Humanoid_Map, bone:Humanoid_Bone) -> (node:u32, found:bool)
 load_animation_source :: proc(path:string, rest_pose_path := "") -> (source:Animation_Source, ok:bool)

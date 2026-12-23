@@ -96,7 +96,7 @@ calculate_orbit_position :: proc(focus:[3]f32, yaw:f32, pitch:f32, distance:f32)
 	return focus - calculate_direction_from_angles(yaw, pitch) * distance
 }
 
-/*Which way a model points in its own file; glTF's convention is -Z, VRoid models face +Z*/
+/*Which way a model points in its own file; a glTF character faces +Z, a VRoid one included (a VRM 0.0 file is turned as it loads)*/
 Model_Facing :: enum {
 	NEG_Z,
 	POS_X,

@@ -71,6 +71,77 @@ Model_Skin :: struct {
 }
 
 /*
+	One role in the humanoid vocabulary (VRM's, which Unity's and Unreal's mannequins also fit).
+	**The three thumb bones are named the VRM 1.0 way**: `*_THUMB_METACARPAL` is the thumb's base joint
+	and `*_THUMB_PROXIMAL` the middle one. Unity's `LeftThumbProximal` is the base joint, so a table written from
+	Unity's enum by eye maps the whole thumb one joint out
+*/
+Humanoid_Bone :: enum {
+	NONE, // the zero value, so an unmapped entry is falsy
+
+	HIPS,
+	SPINE,
+	CHEST,
+	UPPER_CHEST,
+	NECK,
+	HEAD,
+
+	LEFT_EYE,
+	RIGHT_EYE,
+	JAW,
+
+	LEFT_UPPER_LEG,
+	LEFT_LOWER_LEG,
+	LEFT_FOOT,
+	LEFT_TOES,
+	RIGHT_UPPER_LEG,
+	RIGHT_LOWER_LEG,
+	RIGHT_FOOT,
+	RIGHT_TOES,
+
+	LEFT_SHOULDER,
+	LEFT_UPPER_ARM,
+	LEFT_LOWER_ARM,
+	LEFT_HAND,
+	RIGHT_SHOULDER,
+	RIGHT_UPPER_ARM,
+	RIGHT_LOWER_ARM,
+	RIGHT_HAND,
+
+	LEFT_THUMB_METACARPAL,
+	LEFT_THUMB_PROXIMAL,
+	LEFT_THUMB_DISTAL,
+	LEFT_INDEX_PROXIMAL,
+	LEFT_INDEX_INTERMEDIATE,
+	LEFT_INDEX_DISTAL,
+	LEFT_MIDDLE_PROXIMAL,
+	LEFT_MIDDLE_INTERMEDIATE,
+	LEFT_MIDDLE_DISTAL,
+	LEFT_RING_PROXIMAL,
+	LEFT_RING_INTERMEDIATE,
+	LEFT_RING_DISTAL,
+	LEFT_LITTLE_PROXIMAL,
+	LEFT_LITTLE_INTERMEDIATE,
+	LEFT_LITTLE_DISTAL,
+
+	RIGHT_THUMB_METACARPAL,
+	RIGHT_THUMB_PROXIMAL,
+	RIGHT_THUMB_DISTAL,
+	RIGHT_INDEX_PROXIMAL,
+	RIGHT_INDEX_INTERMEDIATE,
+	RIGHT_INDEX_DISTAL,
+	RIGHT_MIDDLE_PROXIMAL,
+	RIGHT_MIDDLE_INTERMEDIATE,
+	RIGHT_MIDDLE_DISTAL,
+	RIGHT_RING_PROXIMAL,
+	RIGHT_RING_INTERMEDIATE,
+	RIGHT_RING_DISTAL,
+	RIGHT_LITTLE_PROXIMAL,
+	RIGHT_LITTLE_INTERMEDIATE,
+	RIGHT_LITTLE_DISTAL,
+}
+
+/*
 	The node hierarchy a model's animation moves. `rest` is the transform each node has in the file
 	before any clip touches it, and is what a pose starts from every frame: a clip that drives only
 	the arms leaves the legs at rest rather than at the origin. `order` is the nodes sorted so a
@@ -83,6 +154,7 @@ Skeleton :: struct {
 	order:[]u32,
 	names:[]string,
 	skins:[]Model_Skin,
+	roles:[]Humanoid_Bone, // the humanoid role a VRM file gives each node; nil from any other file, and from a .mbm, as only retargeting reads it
 }
 
 /*Whether a model has a skeleton at all. A cube does not*/
@@ -102,6 +174,7 @@ destroy_skeleton :: proc(skeleton:Skeleton) {
 		delete(skin.inverse_bind)
 	}
 	delete(skeleton.skins)
+	delete(skeleton.roles)
 }
 
 destroy_model_animations :: proc(animations:[]Model_Animation) {

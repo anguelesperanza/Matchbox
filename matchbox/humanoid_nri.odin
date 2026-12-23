@@ -10,82 +10,12 @@ package matchbox
 	rigs share nothing else: not node indices, not names, not proportions.
 
 		humanoid, mapped := mb.map_humanoid_bones(model, mb.UNITY_BONE_NAMES)
+		humanoid, mapped := mb.map_humanoid_bones(vroid_model) // a .vrm says which bone is which: no names needed
 
 	Windows only, like the retargeting it serves. A handheld plays clips baked into its model file and
 	never retargets at runtime, so none of this is compiled for it.
 */
 
-
-/*
-	One role in the humanoid vocabulary (VRM's, which Unity's and Unreal's mannequins also fit).
-	**The three thumb bones are named the VRM 1.0 way**: `*_THUMB_METACARPAL` is the thumb's base joint
-	and `*_THUMB_PROXIMAL` the middle one. Unity's `LeftThumbProximal` is the base joint, so a table written from
-	Unity's enum by eye maps the whole thumb one joint out
-*/
-Humanoid_Bone :: enum {
-	NONE, // the zero value, so an unmapped entry is falsy
-
-	HIPS,
-	SPINE,
-	CHEST,
-	UPPER_CHEST,
-	NECK,
-	HEAD,
-
-	LEFT_EYE,
-	RIGHT_EYE,
-	JAW,
-
-	LEFT_UPPER_LEG,
-	LEFT_LOWER_LEG,
-	LEFT_FOOT,
-	LEFT_TOES,
-	RIGHT_UPPER_LEG,
-	RIGHT_LOWER_LEG,
-	RIGHT_FOOT,
-	RIGHT_TOES,
-
-	LEFT_SHOULDER,
-	LEFT_UPPER_ARM,
-	LEFT_LOWER_ARM,
-	LEFT_HAND,
-	RIGHT_SHOULDER,
-	RIGHT_UPPER_ARM,
-	RIGHT_LOWER_ARM,
-	RIGHT_HAND,
-
-	LEFT_THUMB_METACARPAL,
-	LEFT_THUMB_PROXIMAL,
-	LEFT_THUMB_DISTAL,
-	LEFT_INDEX_PROXIMAL,
-	LEFT_INDEX_INTERMEDIATE,
-	LEFT_INDEX_DISTAL,
-	LEFT_MIDDLE_PROXIMAL,
-	LEFT_MIDDLE_INTERMEDIATE,
-	LEFT_MIDDLE_DISTAL,
-	LEFT_RING_PROXIMAL,
-	LEFT_RING_INTERMEDIATE,
-	LEFT_RING_DISTAL,
-	LEFT_LITTLE_PROXIMAL,
-	LEFT_LITTLE_INTERMEDIATE,
-	LEFT_LITTLE_DISTAL,
-
-	RIGHT_THUMB_METACARPAL,
-	RIGHT_THUMB_PROXIMAL,
-	RIGHT_THUMB_DISTAL,
-	RIGHT_INDEX_PROXIMAL,
-	RIGHT_INDEX_INTERMEDIATE,
-	RIGHT_INDEX_DISTAL,
-	RIGHT_MIDDLE_PROXIMAL,
-	RIGHT_MIDDLE_INTERMEDIATE,
-	RIGHT_MIDDLE_DISTAL,
-	RIGHT_RING_PROXIMAL,
-	RIGHT_RING_INTERMEDIATE,
-	RIGHT_RING_DISTAL,
-	RIGHT_LITTLE_PROXIMAL,
-	RIGHT_LITTLE_INTERMEDIATE,
-	RIGHT_LITTLE_DISTAL,
-}
 
 /*
 	A model's map from humanoid role to the node playing it. The zero value has every role unmapped.
@@ -113,28 +43,19 @@ get_humanoid_node :: proc(humanoid:Humanoid_Map, bone:Humanoid_Bone) -> (node:u3
 }
 
 /*
-	Which of `model`'s nodes play which roles, found by matching node names against `names`. `mapped` is how many roles
-	landed; 0 means the table and the rig have nothing to do with each other, which is the caller's to notice. A name the
-	rig lacks is skipped and all of them are logged in one line, so a rig short a toe bone still retargets the rest.
-	The first node of a name wins, as get_node_index does
+	Which of `model`'s nodes play which roles. A VRM model says so itself, and `names` only fills the roles its file leaves out;
+	any other model is matched by node name against `names`. `mapped` is how many roles landed; 0 means the table and the rig have
+	nothing to do with each other, which is the caller's to notice. A name the rig lacks is skipped and all of them are logged in
+	one line, so a rig short a toe bone still retargets the rest. The first node of a name wins, as get_node_index does
 
-	Why names and not a VRM `humanoid` block: only a VRM carries one, and a plain glTF character, the usual case, says
-	the same thing in its node names. A role mapped is a claim about the rig, and retargeting does not care how it was made
+	The file wins over the table because it is about this rig and the table is about a convention: the default table's "Head" may
+	name a mesh in a VRM. To overrule a file that is wrong, set `humanoid.nodes` after
 */
 map_humanoid_bones :: proc(model:Model, names:[]Humanoid_Bone_Name = UNITY_BONE_NAMES) -> (humanoid:Humanoid_Map, mapped:int) {
 	missing := make([dynamic]string, 0, len(names), context.temp_allocator)
-
-	for entry in names {
-		if entry.bone == .NONE do continue
-
-		node, found := get_node_index(model, entry.name)
-		if found == false {
-			append(&missing, entry.name)
-			continue
-		}
-		humanoid.nodes[entry.bone] = node
-		mapped += 1
-	}
+	humanoid = find_humanoid_bones(model, names, &missing)
+	for node in humanoid.nodes do if node != nil do mapped += 1
+	if len(model.skeleton.roles) > 0 do return humanoid, mapped // the file's own answer: a table it had no need of is no warning
 
 	// Every missing name is the useful report for a table that mostly fits; for one that fits nothing it is the whole
 	// table printed back, which says less than one sentence
@@ -145,6 +66,29 @@ map_humanoid_bones :: proc(model:Model, names:[]Humanoid_Bone_Name = UNITY_BONE_
 		log_message(.Warning, "the rig has no node named %v, so %v of %v humanoid roles are unmapped", missing[:], len(missing), len(names))
 	}
 	return humanoid, mapped
+}
+
+/*
+	map_humanoid_bones without its report: the file's own roles, then `names` for the roles still open. Apart so that
+	retarget_animations reads a source rig the same way. The names the rig lacks are appended to `missing` when it is given
+*/
+@(private)
+find_humanoid_bones :: proc(model:Model, names:[]Humanoid_Bone_Name, missing:^[dynamic]string = nil) -> (humanoid:Humanoid_Map) {
+	for bone, node in model.skeleton.roles {
+		if bone != .NONE && humanoid.nodes[bone] == nil do humanoid.nodes[bone] = u32(node)
+	}
+	from_file := humanoid
+
+	for entry in names {
+		if entry.bone == .NONE || from_file.nodes[entry.bone] != nil do continue
+		node, found := get_node_index(model, entry.name)
+		if found {
+			humanoid.nodes[entry.bone] = node
+		} else if missing != nil {
+			append(missing, entry.name)
+		}
+	}
+	return humanoid
 }
 
 /*

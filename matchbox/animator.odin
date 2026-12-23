@@ -290,7 +290,7 @@ play_animation_index :: proc(animator:^Animator, model:Model, index:int, looping
 			// Already fading: no third pose to keep and no sensible way to fade from two clips at once, so the
 			// mix as it stands this instant is frozen and faded from
 			copy(animator.pose.from, animator.pose.locals)
-			copy(animator.pose.morphs.from, animator.pose.morphs.weights)
+			copy(animator.pose.morphs.from, animator.pose.morphs.settled)
 			animator.blend.from = Animation_Playback{clip = -1}
 		} else {
 			animator.blend.from = animator.playback
@@ -336,7 +336,7 @@ update_animator :: proc(animator:^Animator, model:Model, delta_time:f32) {
 		advance_playback_time(&animator.playback, model.animations[animator.clip].duration, delta_time)
 	}
 	sample_skeleton_pose(model, animator.clip, animator.time, animator.pose.locals)
-	if has_morphs do sample_morph_weights(model, animator.clip, animator.time, morphs, morphs.weights)
+	if has_morphs do sample_morph_weights(model, animator.clip, animator.time, morphs, morphs.settled)
 
 	if animator.blend.active {
 		t:f32 = 1
@@ -346,7 +346,7 @@ update_animator :: proc(animator:^Animator, model:Model, delta_time:f32) {
 		for i in 0 ..< len(animator.pose.locals) {
 			animator.pose.locals[i] = calculate_transform_mix(animator.pose.from[i], animator.pose.locals[i], t)
 		}
-		for &weight, i in morphs.weights do weight = morphs.from[i] + (weight - morphs.from[i]) * t
+		for &weight, i in morphs.settled do weight = morphs.from[i] + (weight - morphs.from[i]) * t
 
 		// Retired after the mix, not before: dropping out on the frame the clock runs over would skip the last
 		// step of the fade and land on the destination in one go, the exact snap this exists to remove
@@ -358,6 +358,7 @@ update_animator :: proc(animator:^Animator, model:Model, delta_time:f32) {
 		if animator.layers[index].active do update_animation_layer(animator, model, index, delta_time)
 	}
 
+	if has_morphs do add_expressions(morphs)
 	resolve_skeleton_pose(model, animator.pose.locals, animator.pose.globals, animator.pose.palettes)
 }
 

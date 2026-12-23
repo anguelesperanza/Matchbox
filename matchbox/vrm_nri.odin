@@ -6,8 +6,8 @@ package matchbox
 	VRM (PC)
 	========
 	What a `.vrm` character (VRoid Studio's export) says beyond an ordinary glTF one: which node plays which humanoid
-	role, how its hair and clothing sway, and, for VRM 0.0, that it faces the other way. Everything else in the file (blend
-	shapes, MToon materials, the licence in `meta`) is skipped.
+	role, how its hair and clothing sway, which morphs make a smile or a blink, and, for VRM 0.0, that it faces the other way.
+	Everything else in the file (MToon materials, the licence in `meta`) is skipped.
 
 	The two versions of VRM are told apart by the block in the file's `extensions`, never by the file's name, so a
 	plain glTF pays one lookup. The vendored parser keeps those blocks as raw JSON, which is all this needs.
@@ -20,6 +20,7 @@ package matchbox
 import "core:encoding/json"
 import "core:math/linalg"
 import "core:reflect"
+import "core:slice"
 import "core:strings"
 
 import gltf "./gltf2"
@@ -115,6 +116,117 @@ get_vrm_bone :: proc(name:string, version:Vrm_Version) -> Humanoid_Bone {
 	}
 	bone, _ := reflect.enum_from_name(Humanoid_Bone, strings.to_screaming_snake_case(name, context.temp_allocator))
 	return bone
+}
+
+/*
+	The file's expressions, by name order so they are the same on every load. 1.0 keeps presets and its author's own apart, names a morph by
+	its node and weighs it 0 to 1; 0.0 has one list, names a morph by its mesh, whichever nodes wear that, and weighs it 0 to 100.
+
+	0.0 has no preset for surprise, and VRoid writes one called "Surprised" as unknown, so that name is taken for the preset 1.0 has
+*/
+@(private)
+create_vrm_expressions :: proc(file:^gltf.Data, morphs:[]Model_Morph) -> []Model_Expression {
+	version, block := get_vrm_block(file.extensions)
+	if version == .NONE || len(morphs) == 0 do return nil
+	result := make([dynamic]Model_Expression)
+
+	// The morph `target` places into the group of a node, if the group is that long
+	find_morph :: proc(morphs:[]Model_Morph, node:u32, target:int) -> (morph:u32, found:bool) {
+		for entry, index in morphs {
+			if entry.node != i32(node) do continue
+			at := index + target
+			return u32(at), at < len(morphs) && morphs[at].node == i32(node)
+		}
+		return 0, false
+	}
+
+	#partial switch version {
+	case .V1:
+		expressions, _ := block["expressions"].(json.Object)
+		for group in ([]string{"preset", "custom"}) {
+			entries, _ := expressions[group].(json.Object)
+			for name, value in entries {
+				source, _ := value.(json.Object)
+				entry := Model_Expression {
+					name = strings.clone(name),
+					override_blink = get_vrm_override(source, "overrideBlink"),
+					override_look = get_vrm_override(source, "overrideLookAt"),
+					override_mouth = get_vrm_override(source, "overrideMouth"),
+				}
+				entry.binary, _ = source["isBinary"].(json.Boolean)
+				if group == "preset" do entry.expression, _ = reflect.enum_from_name(Expression, strings.to_screaming_snake_case(name, context.temp_allocator))
+				binds := make([dynamic]Expression_Bind)
+				for bind_value in get_json_array(source, "morphTargetBinds") {
+					bind, _ := bind_value.(json.Object)
+					node, has_node := get_json_node(bind, "node", len(file.nodes))
+					target, has_target := get_json_node(bind, "index", len(morphs))
+					if has_node == false || has_target == false do continue
+					if morph, found := find_morph(morphs, node, int(target)); found do append(&binds, Expression_Bind{morph, get_json_number(bind, "weight", 1)})
+				}
+				entry.binds = binds[:]
+				append(&result, entry)
+			}
+		}
+
+	case .V0:
+		master, _ := block["blendShapeMaster"].(json.Object)
+		for value in get_json_array(master, "blendShapeGroups") {
+			source, _ := value.(json.Object)
+			name, _ := source["name"].(json.String)
+			preset, _ := source["presetName"].(json.String)
+			entry := Model_Expression{name = strings.clone(string(name)), expression = get_vrm0_expression(string(preset), string(name))}
+			entry.binary, _ = source["isBinary"].(json.Boolean)
+			binds := make([dynamic]Expression_Bind)
+			for bind_value in get_json_array(source, "binds") {
+				bind, _ := bind_value.(json.Object)
+				mesh, has_mesh := get_json_node(bind, "mesh", len(file.meshes))
+				target, has_target := get_json_node(bind, "index", len(morphs))
+				if has_mesh == false || has_target == false do continue
+				for node, node_index in file.nodes {
+					if worn, wears := node.mesh.?; wears == false || worn != mesh do continue
+					if morph, found := find_morph(morphs, u32(node_index), int(target)); found do append(&binds, Expression_Bind{morph, get_json_number(bind, "weight", 100) / 100})
+				}
+			}
+			entry.binds = binds[:]
+			append(&result, entry)
+		}
+	}
+	slice.sort_by(result[:], proc(a, b:Model_Expression) -> bool {return a.expression < b.expression || (a.expression == b.expression && a.name < b.name)})
+	return result[:]
+}
+
+@(private = "file")
+get_vrm_override :: proc(object:json.Object, key:string) -> Expression_Override {
+	value, _ := object[key].(json.String)
+	switch value {
+	case "block": return .BLOCK
+	case "blend": return .BLEND
+	}
+	return .NONE
+}
+
+@(private = "file")
+get_vrm0_expression :: proc(preset, name:string) -> Expression {
+	switch strings.to_lower(preset, context.temp_allocator) {
+	case "neutral": return .NEUTRAL
+	case "joy": return .HAPPY
+	case "angry": return .ANGRY
+	case "sorrow": return .SAD
+	case "fun": return .RELAXED
+	case "a": return .AA
+	case "i": return .IH
+	case "u": return .OU
+	case "e": return .EE
+	case "o": return .OH
+	case "blink": return .BLINK
+	case "blink_l": return .BLINK_LEFT
+	case "blink_r": return .BLINK_RIGHT
+	case "lookup": return .LOOK_UP
+	case "lookdown": return .LOOK_DOWN
+	case "lookleft": return .LOOK_LEFT
+	case "lookright": return .LOOK_RIGHT
+	}
+	return .SURPRISED if strings.equal_fold(name, "surprised") else .NONE
 }
 
 /*

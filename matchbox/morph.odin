@@ -63,9 +63,12 @@ Morph_Track :: struct {
 	values:[]f32,
 }
 
-/*One character's weights, each slice as long as Model.morphs, and the meshes blended with them. Part of Animation_Pose*/
+/*One character's weights, each slice as long as Model.morphs unless it says otherwise, and the meshes blended with them. Part of Animation_Pose*/
 Morph_Pose :: struct {
-	weights:[]f32, // what is drawn
+	weights:[]f32, // what is drawn: `settled` and `added`
+	settled:[]f32, // from the clips, the layers and what the game set
+	added:[]f32, // from the expressions (expression.odin)
+	expressions:[]f32, // how far each of Model.expressions is on, which is as long as those are
 	set:[]f32, // what the game set, which a morph has when no clip drives it
 	from:[]f32, // those of the pose being faded out
 	sample, first:[]f32, // room to work a layer out in
@@ -117,10 +120,13 @@ set_morph_weight_index :: proc(animator:^Animator, index:int, weight:f32) {
 	if index < 0 || index >= len(morphs.set) do return
 	morphs.set[index] = weight
 	// Seen at once, even with no update before the draw, but not over a clip that has already spoken this frame
-	if morphs.driven[index] == false do morphs.weights[index] = weight
+	if morphs.driven[index] == false {
+		morphs.settled[index] = weight
+		morphs.weights[index] = weight + morphs.added[index]
+	}
 }
 
-/*The weight a morph is drawn with: what was set, or what the clip says. 0 for an index out of range*/
+/*The weight a morph is drawn with: what was set, or what the clip says, and what any expression adds. 0 for an index out of range*/
 get_morph_weight :: proc(animator:Animator, index:int) -> f32 {
 	if index < 0 || index >= len(animator.pose.morphs.weights) do return 0
 	return animator.pose.morphs.weights[index]
@@ -132,6 +138,9 @@ create_morph_pose :: proc(model:Model) -> (pose:Morph_Pose) {
 	if count == 0 do return
 	pose = Morph_Pose {
 		weights = make([]f32, count),
+		settled = make([]f32, count),
+		added = make([]f32, count),
+		expressions = make([]f32, len(model.expressions)),
 		set = make([]f32, count),
 		from = make([]f32, count),
 		sample = make([]f32, count),
@@ -139,7 +148,7 @@ create_morph_pose :: proc(model:Model) -> (pose:Morph_Pose) {
 		driven = make([]bool, count),
 		meshes = make([]Morph_Mesh, len(model.parts)),
 	}
-	for morph, index in model.morphs do pose.weights[index], pose.set[index] = morph.weight, morph.weight
+	for morph, index in model.morphs do pose.weights[index], pose.settled[index], pose.set[index] = morph.weight, morph.weight, morph.weight
 	for part, index in model.parts do pose.meshes[index].drawn = make([]f32, len(part.morphs.shapes))
 	return
 }
@@ -151,6 +160,9 @@ destroy_morph_pose :: proc(pose:Morph_Pose) {
 		delete(entry.drawn)
 	}
 	delete(pose.weights)
+	delete(pose.settled)
+	delete(pose.added)
+	delete(pose.expressions)
 	delete(pose.set)
 	delete(pose.from)
 	delete(pose.sample)
@@ -239,8 +251,8 @@ update_morph_layer :: proc(model:Model, layer:Animation_Layer, morphs:Morph_Pose
 			amount := strength * layer.mask[node]
 			if amount <= 0 do continue
 			switch layer.mode {
-			case .REPLACE: morphs.weights[index] += (morphs.sample[index] - morphs.weights[index]) * amount
-			case .ADDITIVE: morphs.weights[index] += (morphs.sample[index] - morphs.first[index]) * amount
+			case .REPLACE: morphs.settled[index] += (morphs.sample[index] - morphs.settled[index]) * amount
+			case .ADDITIVE: morphs.settled[index] += (morphs.sample[index] - morphs.first[index]) * amount
 			}
 			morphs.driven[index] = true
 		}

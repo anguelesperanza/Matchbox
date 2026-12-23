@@ -493,7 +493,17 @@ mb.update_spring_bones(&hair, model, &animator, transform, delta_time)
 
 ## The face
 
-A VRoid face has 57 shapes, and `morph.odin` blends them:
+Ask for what the face should mean, and any VRM character of either version answers (`expression.odin`):
+
+```odin
+mb.set_expression_weight(&animator, model, .HAPPY, 1)
+mb.set_expression_weight(&animator, model, .BLINK, blink)
+```
+
+VRoid writes 14: `NEUTRAL`, five moods, `BLINK` with left and right, and the vowels `AA IH OU EE OH`. They add up, so a character can talk and
+blink at once. `HAPPY` already shuts VRoid's eyes, so do not blink over it.
+
+Underneath, a VRoid face has 57 shapes, and `morph.odin` blends them. They can be set one at a time too:
 
 ```odin
 mb.set_morph_weight(&animator, model, "Fcl_ALL_Joy", 1)
@@ -507,7 +517,7 @@ mb.set_morph_weight(&animator, model, "Fcl_ALL_Joy", 1)
 
 ## Not read from the file
 
-- **Expressions** (`blendShapeMaster`, `expressions`): named mixes of the shapes above ("happy", "blink"). The shapes themselves work by their own names.
+- **An expression's colours and texture shifts** (`materialValues`, `materialColorBinds`, `textureTransformBinds`): only its shapes are used. VRoid writes none.
 - **MToon** (`materialProperties`, `VRMC_materials_mtoon`): drawn as the ordinary glTF material beside it.
 - **`VRMC_node_constraint`**, twist bones that follow another, and **`meta`**, the author and licence.
 

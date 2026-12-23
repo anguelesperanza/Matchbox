@@ -129,6 +129,7 @@ Model :: struct {
 	skeleton:Skeleton, // empty for a model with none: a crate (skeleton.odin)
 	animations:[]Model_Animation,
 	morphs:[]Model_Morph, // every shape it can be blended towards, by name (morph.odin); empty for most
+	expressions:[]Model_Expression, // a VRM character's, each made of morphs (expression.odin); empty from any other file
 }
 
 /*The middle of the model's own bounds: what a physics library wants as a centre, and the usual pivot*/
@@ -261,7 +262,7 @@ create_model_from_mesh_indexed :: proc(vertices:[]Lit_Vertex, indices:[]$I) -> (
 	Texture leaves the parts that name it untextured. The model takes the textures and frees them
 	in destroy_model. Every target's load_model ends here, so a model is put together one way.
 
-	The model also takes the skeleton, the clips, the morphs and each skinned part's joint map: moved, not copied, so
+	The model also takes the skeleton, the clips, the morphs, the expressions and each skinned part's joint map: moved, not copied, so
 	they are the model's and `data` must then be freed with destroy_model_data_leftovers, which leaves them
 
 	Texture coordinates outside 0..1 do not repeat: textures are clamped on every target, and on
@@ -334,6 +335,7 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 	model.skeleton = data.skeleton
 	model.animations = data.animations
 	model.morphs = data.morphs[:]
+	model.expressions = data.expressions
 	return
 }
 
@@ -348,6 +350,7 @@ destroy_model :: proc(model:Model) {
 	destroy_skeleton(model.skeleton)
 	destroy_model_animations(model.animations)
 	destroy_model_morphs(model.morphs)
+	destroy_model_expressions(model.expressions)
 	delete(model.parts)
 	delete(model.textures)
 }

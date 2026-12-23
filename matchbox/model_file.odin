@@ -85,6 +85,7 @@ Model_Data :: struct {
 	skeleton:Skeleton, // empty for a model with none (skeleton.odin)
 	animations:[]Model_Animation,
 	morphs:[dynamic]Model_Morph, // a .mbm leaves them out
+	expressions:[]Model_Expression, // and these
 }
 
 /*Frees what read_gltf_model or read_model_file made, all of it. After create_model_from_data use destroy_model_data_leftovers*/
@@ -94,6 +95,7 @@ destroy_model_data :: proc(data:Model_Data) {
 		destroy_morph_shapes(part.shapes)
 	}
 	destroy_model_morphs(data.morphs[:])
+	destroy_model_expressions(data.expressions)
 	destroy_skeleton(data.skeleton)
 	destroy_model_animations(data.animations)
 	destroy_model_data_leftovers(data)

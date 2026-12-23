@@ -63,6 +63,13 @@ set_morph_weight :: proc(animator:^Animator, model:Model, name:string, weight:f3
 set_morph_weight_index :: proc(animator:^Animator, index:int, weight:f32)
 get_morph_weight :: proc(animator:Animator, index:int) -> f32
 
+// A VRM character's face by meaning: .HAPPY, .BLINK, .AA. The same names for both versions of VRM (0.0's Joy is .HAPPY, A is .AA); one the file
+// made up goes by its own name. They add to each other and to the morphs. False when the character has no such expression.
+// Type: Expression, the 18 VRM names. The weight is 0 to 1 and stays until set again. When to blink is the game's
+set_expression_weight :: proc{set_expression_weight_preset, set_expression_weight_named} // (animator:^Animator, model:Model, expression:Expression or name:string, weight:f32) -> bool
+get_expression_weight :: proc{get_expression_weight_preset, get_expression_weight_named} // (animator:Animator, model:Model, expression:Expression or name:string) -> f32
+get_expression_names :: proc(model:Model, allocator := context.temp_allocator) -> []string
+
 // Hair and clothing that sway, from a VRM file's springs. Call update after update_animator and before the draw, with the transform it is drawn with.
 // Every target has it, but a .mbm carries no springs, so on the 3DS and Vita it does nothing. `travel` (0..1, a field too) is how much of the
 // character's movement through the world the springs feel; 0 is as VRoid ties them. A model without springs costs nothing

@@ -177,6 +177,7 @@ read_gltf_model :: proc(path:string, joint_limit:int = 0) -> (data:Model_Data, o
 	data.skeleton = build_gltf_skeleton(file)
 	data.animations = build_gltf_animations(file, data.morphs[:])
 	turned := apply_vrm(file, &data.skeleton, data.animations)
+	data.expressions = create_vrm_expressions(file, data.morphs[:])
 
 	if len(data.parts) == 0 {
 		print("Nothing to draw in", path, "(no triangle primitives)")

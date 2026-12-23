@@ -53,7 +53,7 @@ borrow_model :: proc(data:Model_Data) -> Model {
 	for part, index in data.parts {
 		parts[index] = Model_Part{mesh = Mesh{skinned = len(part.skinned_vertices) > 0}, skin = part.skin, mesh_node = part.mesh_node, joint_map = part.joint_map}
 	}
-	return Model{parts = parts, skeleton = data.skeleton, animations = data.animations}
+	return Model{parts = parts, skeleton = data.skeleton, animations = data.animations, morphs = data.morphs[:], expressions = data.expressions}
 }
 
 @(private = "file")
@@ -256,4 +256,56 @@ both_vrm_versions_give_the_same_springs :: proc(t:^testing.T) {
 	// The unknown shape kept its number, so the group still names the ball
 	testing.expect_value(t, v1.colliders[v1.springs[0].colliders[0]], v0.colliders[v0.springs[0].colliders[0]])
 	testing.expect_value(t, v1.colliders[2].tail, [3]f32{0, 1, 0})
+}
+
+/*
+	Expressions both ways, on test_morph.glb's face (morphs 0 Smile and 1 Blink on node 0, which wears mesh 0; the file starts Blink at 0.25)
+	and teeth (morph 2 on node 5, mesh 1). "Joy" and "happy" are one expression, 0.0's "Surprised" is the preset 1.0 has, and a morph or
+	mesh the file does not have is passed over
+*/
+@(test)
+both_vrm_versions_give_the_same_expressions :: proc(t:^testing.T) {
+	block_v0 := `"VRM":{"blendShapeMaster":{"blendShapeGroups":[{"name":"Joy","presetName":"joy","isBinary":false,"binds":[{"mesh":0,"index":0,"weight":100},{"mesh":1,"index":0,"weight":50},{"mesh":0,"index":2,"weight":100},{"mesh":9,"index":0,"weight":100}]},{"name":"Blink","presetName":"blink","binds":[{"mesh":0,"index":1,"weight":75}]},{"name":"Surprised","presetName":"unknown","isBinary":true,"binds":[{"mesh":0,"index":0,"weight":20}]},{"name":"Smirk","presetName":"unknown","binds":[{"mesh":0,"index":0,"weight":40}]}]}}`
+	block_v1 := `"VRMC_vrm":{"expressions":{"preset":{"happy":{"isBinary":false,"morphTargetBinds":[{"node":0,"index":0,"weight":1},{"node":5,"index":0,"weight":0.5},{"node":0,"index":2,"weight":1},{"node":2,"index":0,"weight":1}]},"blink":{"morphTargetBinds":[{"node":0,"index":1,"weight":0.75}]},"surprised":{"isBinary":true,"overrideBlink":"block","morphTargetBinds":[{"node":0,"index":0,"weight":0.2}]}},"custom":{"Smirk":{"overrideBlink":"blend","morphTargetBinds":[{"node":0,"index":0,"weight":0.4}]}}}}`
+	for block, version in ([2]string{block_v0, block_v1}) {
+		path, wrote := write_vrm(t, fmt.tprintf("matchbox_expressions_%d.vrm", version), "tools/testdata/models/test_morph.glb", block)
+		if wrote == false do return
+		defer os.remove(path)
+		data, ok := read_gltf_model(path)
+		if testing.expect(t, ok, "a .vrm did not read") == false do return
+		defer destroy_model_data(data)
+		model := borrow_model(data)
+		animator := create_animator(model)
+		defer destroy_animator(&animator)
+		expect_face :: proc(t:^testing.T, label:string, version:int, animator:Animator, want:[3]f32) {
+			got := [3]f32{get_morph_weight(animator, 0), get_morph_weight(animator, 1), get_morph_weight(animator, 2)}
+			testing.expectf(t, linalg.length(got - want) < 1e-5, "%d.0, %s: %v, not %v", version, label, got, want)
+		}
+
+		testing.expect_value(t, len(model.expressions), 4)
+		testing.expect(t, set_expression_weight(&animator, model, .HAPPY, 1))
+		expect_face(t, "happy", version, animator, {1, 0.25, 1})
+		testing.expect(t, set_expression_weight(&animator, model, .BLINK, 1))
+		expect_face(t, "happy and blinking", version, animator, {1, 1, 1})
+		update_animator(&animator, model, 0.1)
+		expect_face(t, "after an update", version, animator, {1, 1, 1})
+		set_morph_weight(&animator, model, "Smile", 0.25)
+		expect_face(t, "over a set morph", version, animator, {1.25, 1, 0.75})
+		set_morph_weight(&animator, model, "Smile", 0)
+		set_expression_weight(&animator, model, .HAPPY, 0)
+
+		// The author's own, by name. 1.0 has it turn a blink down by as much
+		testing.expect(t, set_expression_weight(&animator, model, "Smirk", 0.5))
+		expect_face(t, "half a smirk", version, animator, {0.2, 1 if version == 0 else 0.625, 0})
+		testing.expect_value(t, get_expression_weight(animator, model, "Smirk"), 0.5)
+		set_expression_weight(&animator, model, "Smirk", 0)
+		// A binary one is on past half, and in 1.0 stops the blink altogether
+		set_expression_weight(&animator, model, .SURPRISED, 0.4)
+		expect_face(t, "not yet surprised", version, animator, {0, 1, 0})
+		set_expression_weight(&animator, model, .SURPRISED, 0.6)
+		expect_face(t, "surprised", version, animator, {0.2, 1 if version == 0 else 0.25, 0})
+
+		testing.expect(t, set_expression_weight(&animator, model, .SAD, 1) == false, "an expression the file lacks was found")
+		testing.expect(t, set_expression_weight(&animator, model, .NONE, 1) == false, "NONE is not an expression")
+	}
 }

@@ -15,6 +15,8 @@ create_animator :: proc(model:Model, blend := Animation_Blend{enabled = true, du
 destroy_animator :: proc(animator:^Animator)
 get_animation_index :: proc(model:Model, name:string) -> (index:int, found:bool)
 get_animation_names :: proc(model:Model, allocator := context.temp_allocator) -> []string
+print_skeleton :: proc(model:Model) // every node, joint, parent, name and VRM role: what a new model calls its bones
+print_animations :: proc(model:Model)
 get_node_index :: proc(model:Model, name:string) -> (node:u32, found:bool)
 calculate_node_matrix :: proc(model:Model, animator:Animator, node:u32) -> matrix[4, 4]f32
 calculate_node_world_matrix :: proc(model:Model, animator:Animator, node:u32, transform:Transform) -> matrix[4, 4]f32

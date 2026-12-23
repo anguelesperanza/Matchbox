@@ -18,7 +18,7 @@ package matchbox
 	straight away and an animator plays a retargeted clip exactly as it plays a baked one.
 
 	Windows only. This works at run time on a host with the memory and time for it; a handheld
-	plays clips baked into its model file. The maths is in vrm.md on `main`.
+	plays clips baked into its model file. The maths, and what was measured, are in docs/vrm.md
 */
 
 import "core:math"

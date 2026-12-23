@@ -331,7 +331,7 @@ Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:andr
        android_build.bat examples\audio-check       -> audiocheck.apk; the same tones on the phone, "failures 0" on screen (audio_android.odin)
        android_build.bat examples\touch-check       -> touchcheck.apk; every finger (touch.odin): a ring a finger, the pinch
        android_build.bat examples\touch-controls    -> touchcontrols.apk; on-screen stick, d-pad and buttons as pad 0 (ui.odin)
-       physics-check (PC, 3ds_build, vita_build) -> Box3D's answers and step times; "check: physics-check, failures 0", and the "ended" numbers the same on every target
+       physics-check (every target) -> Box3D's answers and step times; "check: physics-check, failures 0", and the "ended" numbers the same on every target
        save-check (every target; 3ds_build, vita_build, android_build) -> run it twice: the second says "run 2" (save.odin)
 ```
 
@@ -391,7 +391,7 @@ bytecode, including after an Odin upgrade brings a new dxc. The engine
 `#load`s the bytecode, not the HLSL: a changed `.pc.hlsl` draws nothing new
 until this step has run.
 
-**Box3D on the handhelds.** 3ds_build.bat and vita_build.bat run `tools/build_box3d.ps1` for a game that calls `b3CreateWorld`, and link nothing for
+**Box3D on the handhelds and Android.** The three build scripts run `tools/build_box3d.ps1` for a game that calls Box3D, and link nothing for
 one that does not. It builds Odin's copy of the C source into `native/` (git-ignored), again after an Odin upgrade. Its header says what it
 changes so that Odin can call it: without that, positions come back as garbage with no error.
 

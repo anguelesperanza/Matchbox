@@ -24,6 +24,8 @@ Platform_State :: struct {
 	frame_pacing_settings: Frame_Pacing_Settings,
 	present_wait: Present_Wait, // the wait for the monitor vsync makes poll_events do (present_wait_windows.odin)
 	present_wait_settings: Present_Wait_Settings,
+	audio_output: Audio_Output, // the thread that feeds the speakers (audio_windows.odin)
+	audio_output_settings: Audio_Output_Settings,
 
 	// GameInput
 	input:^gi.IGameInput,
@@ -35,4 +37,6 @@ PLATFORM_DEFAULTS :: Platform_State {
 	// The high-resolution timer wakes within about half a millisecond; the rest is spun, which costs a core for that long
 	frame_pacing_settings = {spin_seconds = 0.001},
 	present_wait_settings = {timeout = 100 * time.Millisecond}, // several frames at any monitor rate, and still short of what feels like a freeze
+	// 20 ms: two of the device's own periods, so one late wake is not a gap
+	audio_output_settings = {buffer = 20 * time.Millisecond, device_check = time.Second, silent_step = 100 * time.Millisecond},
 }

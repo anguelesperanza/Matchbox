@@ -10,6 +10,7 @@ package matchbox
 	What only the PC has: the window, Win32 input and GameInput, and drawing through NRI (gpu_nri.odin).
 */
 
+import "core:sync"
 import win "core:sys/windows"
 
 import gi "vendor:windows/GameInput"
@@ -36,6 +37,9 @@ Backend_State :: struct {
 	logger_made: bool, // init made mbi.logger (the game's context had none), so shutdown destroys it
 	vsync_off: bool, // set_vsync(false); stored inverted so the zero value, before init and under odin test, is vsync on
 	window_status: Window_Status, // focus, minimised and resized, from the window's messages (window_windows.odin)
+
+	audio_mixer: Audio_Mixer, // what is playing (audio.odin)
+	audio_lock: sync.Mutex, // held around every use of audio_mixer: the game changes it and the audio thread mixes from it
 
 	mouse_wheel_value:i16,
 	mouse_wheel_horizontal_value:i16, // positive is right; added up over the frame, like mouse_wheel_value

@@ -7,8 +7,9 @@ import "core:math"
 main :: proc() {
 	mb.init("Demo Window", 800, 800)
 
-	// TODO
-	jump_sound:mb.Audio = mb.load_audio(filepath = "path-to-audio")
+	// Checked, as the repository has no sounds of its own: put one here and SPACE plays it
+	jump_sound, _ := mb.load_audio_checked("jump.wav")
+	defer mb.destroy(jump_sound)
 
 	mb.print("Hello", "World", 10)
 	mb.print(fmt.tprintf("%v", 1.5))
@@ -68,7 +69,7 @@ main :: proc() {
 		}
 
 		if mb.is_key_pressed(.SPACE) || mb.is_gamepad_pressed(.FACE_DOWN) {
-			mb.play_audio(audio = jump_sound) // TODO
+			mb.play_audio(jump_sound)
 		}
 
 		angle += dt

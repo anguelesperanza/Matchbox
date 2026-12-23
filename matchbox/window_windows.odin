@@ -127,6 +127,7 @@ show_window :: proc() {
 
 /*Cleans up resources created by Matchbox*/
 shutdown :: proc() {
+	stop_audio_output() // first, while what its thread reads is all still there
 	destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
 	delete(mbi.save_folder) // init's, from the title (save.odin)
 	mbi.save_folder = ""

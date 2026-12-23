@@ -17,7 +17,7 @@ These items were deliberately left, or were not verified. Each says why, so it c
 - **The `Image` allocator choice** follows `main`: an Image keeps the allocator it was made with.
 - **PBR materials.** Lighting stays Blinn-Phong plus emissive and normal maps; glTF roughness/metallic are still
   converted to shininess rather than used.
-- **Audio** is a silent stub on purpose; it is being developed on the side.
+- **Audio** is written for PC (2026-12-23, #148) and still silent on Android and the handhelds (#149 to #151).
 - **`odin check -vet` fails, on purpose for now.** The unused `import lib` in nine NRI binding files (`NRIDescs`,
   `NRIImgui`, `NRILowLatency`, `NRIMeshShader`, `NRIRayTracing`, `NRIStreamer`, `NRISwapChain`, `NRIUpscaler`,
   `NRIVideo`) and the unused `import nri` in `render_nri.odin` are extensions that will be used later. Do not

@@ -49,9 +49,21 @@ load_animation_source :: proc(path:string, rest_pose_path := "") -> (source:Anim
 destroy_animation_source :: proc(source:Animation_Source)
 retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animation_Source, options:Retarget_Options = {}) -> (added:int)
 
-load_audio :: proc(filepath:string) -> (audio:Audio)
-play_audio :: proc(audio:Audio)
+// Heard on PC only for now; on Android and the handhelds the same calls are silent and warn once. WAV and OGG
+// Types: Audio, Audio_Voice, Audio_Settings{looping, volume, position, attenuation}, Audio_Attenuation{model, minimum_distance, maximum_distance, rolloff}
+load_audio :: proc(filename:string) -> (audio:Audio)
+load_audio_checked :: proc(filename:string) -> (audio:Audio, ok:bool)
+create_audio :: proc(bytes:[]u8) -> (audio:Audio, ok:bool)
 destroy_audio :: proc(audio:Audio)
+play_audio :: proc(audio:Audio, settings := Audio_Settings{}) -> Audio_Voice
+stop_audio :: proc(voice:Audio_Voice)
+is_audio_playing :: proc(voice:Audio_Voice) -> bool
+set_audio_looping :: proc(voice:Audio_Voice, looping:bool)
+set_audio_volume :: proc(voice:Audio_Voice, volume:f32)
+get_audio_volume :: proc(voice:Audio_Voice) -> f32
+set_audio_position :: proc{ set_audio_position_3d, set_audio_position_2d }
+set_audio_attenuation :: proc(voice:Audio_Voice, attenuation:Audio_Attenuation)
+set_audio_listener :: proc{ set_audio_listener_3d, set_audio_listener_2d } // 3D takes the way it faces, -Z by default
 
 calculate_billboard_matrix :: proc(camera:Camera, position:[3]f32, size := [2]f32{1, 1}, settings := Billboard_Settings{}, roll:f32 = 0) -> matrix[4, 4]f32
 render_billboard :: proc(sprite:Sprite, settings := Billboard_Settings{}, mode:Sprite_Mode = .CUTOUT)

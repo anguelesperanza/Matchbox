@@ -38,6 +38,7 @@ Android_Gap :: enum {
 	WINDOW, // the window's mode, size, position, title and icon: an app is given the screen
 	CURSOR, // no pointer to shape, hide, move or lock
 	SHELL, // open_folder: a phone has no file browser
+	AUDIO, // no sound yet (#149)
 }
 
 @(private)

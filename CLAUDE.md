@@ -8,7 +8,9 @@
 > full words rather than shorthand, the wider `get_` and the new `calculate_` prefix, settings structs in `mbi`, and
 > how tests share `mbi`; on 2026-11-29 that build section was added and the `main`-only cheatsheet note dropped; and on
 > 2026-12-07 the build section was brought up to date for NRI; on 2026-12-13 the logging note in "Practical notes" changed;
-> on 2026-12-16 Android (NRI's Vulkan, sharing the PC's `*_nri.odin` files) joined the build section.
+> on 2026-12-16 Android (NRI's Vulkan, sharing the PC's `*_nri.odin` files) joined the build section;
+> on 2026-12-23 the user decided `eko`, `tether` and `Guidebook` become part of `package matchbox` here, not packages of their
+> own as the body below says. Audio (`audio*.odin`, its state in `mbi`) is done that way.
 
 # Working in Matchbox
 
@@ -301,13 +303,14 @@ the G2 brief until 2026-11-29; they are kept here because the handoff is now
 rewritten for each session and would lose them.
 
 **Check everything.** Run these after any change, on every target. The
-counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 2026-12-23).
+counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 2026-12-23, with audio).
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (456 pass)
+       odin test matchbox                           (471 pass)
        odin test tools/mbsc                         (150 pass)
        odin test matchbox/level                     (71 pass)
+       odin build examples/audio-check              -> plays a tone 6 ways and times it; "check: audio-check, failures 0"
        odin build examples/shia-test ; odin check demo.odin -file
 3DS:   3ds_check.bat                                (the demo at the root)
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local

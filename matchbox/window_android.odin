@@ -69,6 +69,7 @@ init :: proc(title:string, width:i32, height:i32) {
 
 /*Cleans up what Matchbox made. Returning from `main` after this finishes the activity (native_app_glue)*/
 shutdown :: proc() {
+	stop_audio_output() // first, while what its thread reads is all still there
 	destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
 	delete(mbi.save_folder) // init's, from the title (save.odin)
 	mbi.save_folder = ""

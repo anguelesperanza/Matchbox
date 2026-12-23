@@ -86,6 +86,15 @@ set_vsync :: proc(enabled:bool) {
 	mbi.did_resize = true
 }
 
+/*Does nothing here: only a New 3DS has a slower speed to choose*/
+set_fast_processor :: proc(enabled:bool) {
+}
+
+/*Always false here: only a New 3DS has two speeds*/
+is_fast_processor :: proc() -> bool {
+	return false
+}
+
 get_window_mode :: proc() -> Window_Mode {
 	return mbi.window_mode
 }

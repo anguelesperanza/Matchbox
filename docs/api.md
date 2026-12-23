@@ -459,6 +459,8 @@ get_window_position :: proc() -> [2]i32
 get_monitor_size :: proc() -> [2]i32
 get_monitor_refresh_rate :: proc() -> i32
 set_vsync :: proc(enabled:bool)
+set_fast_processor :: proc(enabled:bool) // a New 3DS's 804 MHz, on by default, or an old one's 268; nothing on the other targets
+is_fast_processor :: proc() -> bool // false wherever there is only one speed
 set_window_title :: proc(title:string)
 set_window_icon :: proc(image:Image)
 is_window_focused :: proc() -> bool
@@ -534,7 +536,7 @@ print :: proc(args: ..any)
 get_window_size :: proc() -> [2]i32 // the window, the Vita's screen, the 3DS's top screen
 get_asset :: proc(filename:string, asset_type:Asset_Type) -> string
 
-init :: proc(title:string, width:i32, height:i32) // on a New 3DS it also turns on the 804 MHz processor
+init :: proc(title:string, width:i32, height:i32)
 is_running :: proc() -> bool
 stop_running :: proc()
 shutdown :: proc()

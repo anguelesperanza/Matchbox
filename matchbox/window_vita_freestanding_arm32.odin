@@ -87,6 +87,15 @@ when VITA {
 		runtime.random_generator_reset_u64(context.random_generator, vito.time_us())
 	}
 
+	/*Does nothing here: only a New 3DS has a slower speed to choose*/
+	set_fast_processor :: proc(enabled:bool) {
+	}
+
+	/*Always false here: only a New 3DS has two speeds*/
+	is_fast_processor :: proc() -> bool {
+		return false
+	}
+
 	/*Returns true while the game runs. Only stop_running ends it on the Vita: the PS button suspends, it doesn't quit*/
 	is_running :: proc() -> bool {
 		return mbi.is_running

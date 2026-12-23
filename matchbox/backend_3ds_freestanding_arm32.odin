@@ -67,6 +67,9 @@ when !VITA {
 		camera_lights:Lights_Block, // this camera's lights, which the per-vertex program reads from its registers
 		lighting_unit:Lighting_Unit, // the fragment lighting unit's state, for lit_pipeline
 
+		fast_processor_off:bool, // set_fast_processor(false); stored inverted so the zero value, before init, is on
+		is_new_3ds:bool, // whether there is a fast speed to have; asked once, in init
+
 		print_log:Print_Log, // what `print` wrote, drawn on the bottom screen (bottom_screen_3ds_freestanding_arm32.odin)
 		warned_gaps:bit_set[Target_Gap], // which gaps have logged their one warning (gaps_handheld_freestanding_arm32.odin)
 		line_batch:Line_Batch, // this pass's 3D lines (lines_handheld_freestanding_arm32.odin)

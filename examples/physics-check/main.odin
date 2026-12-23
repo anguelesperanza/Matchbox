@@ -182,7 +182,9 @@ main :: proc() {
 	results:[2][len(scenes)]Result
 	// The same work at the speed init left and at the old one
 	started := time_work()
-	speeds := set_fast_clock(false)
+	speeds := 2 if mb.is_fast_processor() else 1
+	mb.set_fast_processor(false)
+	if mb.is_fast_processor() do check(&failures, false, "the fast speed turns off", speeds)
 	started_at := f32(time_work()) / f32(max(started, 1))
 	if speeds == 2 do mb.print(fmt.tprintf("physics-check: started at %.1f times the old speed", started_at))
 	speed, index, steps := 0, 0, 0
@@ -215,7 +217,7 @@ main :: proc() {
 				if index == len(scenes) {
 					index = 0
 					speed += 1
-					set_fast_clock(speed == 1)
+					mb.set_fast_processor(speed == 1)
 				}
 				if speed < speeds {
 					destroy_world(&world)

@@ -39,8 +39,9 @@ when !VITA {
 	init :: proc(title:string, width:i32, height:i32) {
 
 		// A New 3DS runs a program at an old 3DS's 268 MHz until it asks for its own 804: about 3.5 times faster, measured with
-		// physics-check. First, so loading has it too. An old 3DS ignores it, and libctru asks again after the console has slept
-		ctru.osSetSpeedupEnable(true)
+		// physics-check. First, so loading has it too. libctru asks again after the console has slept
+		ctru.APT_CheckNew3DS(&mbi.is_new_3ds)
+		set_fast_processor(mbi.fast_processor_off == false)
 
 		mbi.is_running = true
 		mbi.logger = context.logger // the handheld logger start_runtime put on the game's context (logger.odin)
@@ -133,6 +134,21 @@ when !VITA {
 		// date and the tick, which differ every boot. Not cryptographic; a game that wants that,
 		// or a repeatable run, calls rand.reset itself after init
 		runtime.random_generator_reset_u64(context.random_generator, ctru.osGetTime() ~ ctru.svcGetSystemTick())
+	}
+
+	/*
+		Whether a New 3DS runs at its own 804 MHz, about 3.5 times an old one's 268. On by default, and it can be turned off before init or at
+		any time after: to save battery in a light game, or to see how a game runs on an old 3DS. That comparison is of the processor alone, since
+		the graphics chip is the same speed in both. An old 3DS has the one speed, and the other targets do nothing here
+	*/
+	set_fast_processor :: proc(enabled:bool) {
+		mbi.fast_processor_off = enabled == false
+		ctru.osSetSpeedupEnable(enabled)
+	}
+
+	/*Whether the fast speed is on: false on an old 3DS whatever was asked for, and on every other target*/
+	is_fast_processor :: proc() -> bool {
+		return mbi.is_new_3ds && mbi.fast_processor_off == false
 	}
 
 	/*Returns true if the window is running; other returns fale -> Almost always will return true*/

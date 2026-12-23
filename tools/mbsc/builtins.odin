@@ -27,6 +27,7 @@ Builtin_Rule :: enum {
 	LIGHTING, // (quat: [4]f32, view: [3]f32) -> [4]f32
 	EMISSIVE, // (uv: [2]f32) -> [4]f32
 	FADE, // (position: [4]f32) -> bool
+	TOON, // (quat: [4]f32, view: [3]f32, lit: [3]f32, shade: [3]f32, shading: [3]f32) -> [4]f32
 	NORMAL_MAP, // (quat: [4]f32, view: [3]f32, uv: [2]f32) -> [4]f32
 	TRANSPOSE, // (matrix[R, C]f32) -> matrix[C, R]f32
 	DETERMINANT, // (matrix[N, N]f32) -> f32
@@ -130,6 +131,9 @@ BUILTINS := [?]Builtin {
 	// `uv`, as a quaternion again for light_diffuse and light_specular. `view` is the `out:"view"` varying, whose change across the
 	// pixel and the uv's give the surface's tangents, so a mesh needs none of its own
 	{"light_normal_map", .NORMAL_MAP, "light_normal_map(quat: [4]f32, view: [3]f32, uv: [2]f32) -> [4]f32", true},
+	// PC only for now (call it under `when TARGET == .PC`): the scene's lights on a toon surface, which is `lit` where they reach it
+	// and `shade` where they do not, with an edge between. `shading` is MToon's shift, toony and evenness. See lighting.odin
+	{"light_toon", .TOON, "light_toon(quat: [4]f32, view: [3]f32, lit: [3]f32, shade: [3]f32, shading: [3]f32) -> [4]f32", true},
 
 	// matrices
 	{"transpose", .TRANSPOSE, "transpose(m: matrix[R, C]f32) -> matrix[C, R]f32", false},
@@ -265,6 +269,10 @@ builtin_result :: proc(rule: Builtin_Rule, args: []^Type) -> (result: ^Type, ok:
 		if count == 3 && is_float_vector(args[0]) && args[0].count == 4 && is_float_vector(args[1]) && args[1].count == 3 && is_float_vector(args[2]) && args[2].count == 2 {
 			return make_vector(&TYPE_F32, 4), true
 		}
+	case .TOON:
+		vectors := count == 5 && is_float_vector(args[0]) && args[0].count == 4
+		for index := 1; vectors && index < count; index += 1 do vectors = is_float_vector(args[index]) && args[index].count == 3
+		if vectors do return make_vector(&TYPE_F32, 4), true
 	case .REFLECT:
 		if count == 2 && is_float_vector(args[0]) && types_equal(args[0], args[1]) {
 			return args[0], true

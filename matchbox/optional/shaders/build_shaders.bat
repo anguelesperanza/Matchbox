@@ -21,6 +21,13 @@ for %%S in (water dreamcast_water sand toon dissolve hologram shield crt lava ha
 	%MBSC% %%S.mbs -target:vita --emit-reflection -o:%%S.vita.refl || exit /b 1
 	del %%S_v.cg %%S_f.cg
 )
+rem mtoon is PC and Android only: light_toon is written for no other target
+for %%S in (mtoon mtoon_skinned) do (
+	echo %%S
+	%MBSC% %%S.mbs -target:pc --emit-hlsl -o:%%S.pc.hlsl || exit /b 1
+	%MBSC% %%S.mbs -target:pc --emit-reflection -o:%%S.pc.refl || exit /b 1
+	%MBSC% %%S.pc.hlsl --emit-bytecode -o:%%S || exit /b 1
+)
 for %%S in (psx psx_skinned psx_post) do (
 	echo %%S
 	%MBSC% %%S.pc.hlsl --emit-bytecode -o:%%S || exit /b 1

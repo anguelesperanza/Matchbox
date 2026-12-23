@@ -371,3 +371,33 @@ light_normal_map_is_written_on_pc_and_refused_on_the_handhelds :: proc(t: ^testi
 	build_module(pica_parsed, .PICA200)
 	testing.expect(t, len(pica_parsed.diagnostics) > 0, "the 3DS should refuse light_normal_map")
 }
+
+// light_toon is the PC's alone for now: the 3DS's light unit cannot cut its result into bands, and the Vita waits its turn
+@(test)
+light_toon_is_written_on_pc_and_refused_on_the_handhelds :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	source := lit_shader("return light_toon(v.quat, v.view, sample(a, v.uv).rgb, [3]f32{0.5, 0.4, 0.4}, [3]f32{0.0, 0.9, 0.9})")
+
+	parsed := parse_shader("toon.mbs", source)
+	defer destroy_parsed(parsed)
+	check_subset(parsed)
+	pc := build_module(parsed, .PC)
+	text, pc_problems := generate_hlsl(lower_module(pc), context.temp_allocator)
+	testing.expectf(t, len(pc_problems) == 0, "PC refused it: %v", pc_problems)
+	testing.expect(t, strings.contains(text, "float4 mbs_light_toon("), text)
+
+	vita_parsed := parse_shader("toon.mbs", source)
+	defer destroy_parsed(vita_parsed)
+	check_subset(vita_parsed)
+	vita := build_module(vita_parsed, .VITA)
+	_, problems := generate_cg(lower_module(vita), context.temp_allocator)
+	refused := false
+	for problem in problems do if strings.contains(problem, "light_toon is PC only") do refused = true
+	testing.expect(t, refused, "the Vita should refuse light_toon")
+
+	pica_parsed := parse_shader("toon.mbs", source)
+	defer destroy_parsed(pica_parsed)
+	check_subset(pica_parsed)
+	build_module(pica_parsed, .PICA200)
+	testing.expect(t, len(pica_parsed.diagnostics) > 0, "the 3DS should refuse light_toon")
+}

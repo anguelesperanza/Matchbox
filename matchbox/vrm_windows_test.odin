@@ -10,6 +10,8 @@ import "core:path/filepath"
 import "core:strings"
 import "core:testing"
 
+import gltf "./gltf2"
+
 /*
 	VRM files, made here from the repository's own test rig with a VRM block written into its JSON, since a real one is
 	10 MB and somebody's character. The two block shapes and the 0.0 thumb names are copied from VRoid Studio exports
@@ -307,5 +309,31 @@ both_vrm_versions_give_the_same_expressions :: proc(t:^testing.T) {
 
 		testing.expect(t, set_expression_weight(&animator, model, .SAD, 1) == false, "an expression the file lacks was found")
 		testing.expect(t, set_expression_weight(&animator, model, .NONE, 1) == false, "NONE is not an expression")
+	}
+}
+
+/*
+	One material as each version writes it, the numbers from a character VRoid Studio exported both ways: a face (shift -0.8 in 0.0, 0.71 in
+	1.0) and the shade colour as sRGB in one and linear in the other. A 0.0 material of another shader has no toon settings
+*/
+@(test)
+both_vrm_versions_give_the_same_toon_settings :: proc(t:^testing.T) {
+	V1 :: `{"asset":{"version":"2.0"},"materials":[{"extensions":{"VRMC_materials_mtoon":{"shadeColorFactor":[0.9301109,0.623960435,0.708375931],"shadingShiftFactor":0.7099999,"shadingToonyFactor":0.909999967,"giEqualizationFactor":0.9}}},{}]}`
+	V0 :: `{"asset":{"version":"2.0"},"extensions":{"VRM":{"materialProperties":[{"shader":"VRM/MToon","floatProperties":{"_ShadeShift":-0.8,"_ShadeToony":0.9,"_IndirectLightIntensity":0.1},"vectorProperties":{"_ShadeColor":[0.9686274,0.8117647,0.858823538,1]},"textureProperties":{}},{"shader":"VRM_USE_GLTFSHADER"}]}},"materials":[{},{}]}`
+	for text, version in ([2]string{V0, V1}) {
+		file, parse_error := gltf.parse(transmute([]u8)strings.clone(text, context.temp_allocator), {})
+		if testing.expectf(t, parse_error == nil, "%d.0 did not parse: %v", version, parse_error) == false do continue
+		defer gltf.unload(file)
+		data:Model_Data
+		images := make(map[gltf.Integer]int, context.temp_allocator)
+		face, other:Model_Data_Part
+		read_vrm_toon(file, 0, &face, &data, &images)
+		read_vrm_toon(file, 1, &other, &data, &images)
+		toon, has_toon := face.toon.?
+		testing.expectf(t, has_toon, "%d.0: no settings", version)
+		want := Toon_Material{shade_color = {0.9686274, 0.8117647, 0.8588235}, shift = 0.71, toony = 0.91, evenness = 0.9}
+		testing.expectf(t, linalg.length(toon.shade_color - want.shade_color) < 1e-4, "%d.0: shade %v", version, toon.shade_color)
+		testing.expectf(t, linalg.length([3]f32{toon.shift, toon.toony, toon.evenness} - [3]f32{want.shift, want.toony, want.evenness}) < 1e-4, "%d.0: %v", version, toon)
+		testing.expectf(t, other.toon == nil, "%d.0: a material that is not MToon has settings", version)
 	}
 }

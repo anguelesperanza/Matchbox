@@ -22,6 +22,7 @@ Shader_Data :: struct {
 	plain:            Render_Pipeline,
 	has_plain:        bool,
 	reads_normal:     bool, // the plain pipeline needs a Lit_Vertex mesh; a plain Vertex one has no normal to give it
+	reads_toon:       bool, // it declares `toon_shade_color`, so render_model gives it each part's toon material (toon.odin)
 	skinned:          Render_Pipeline,
 	has_skinned:      bool,
 	reflection_texts: [2]string, // the reflections' strings point into these, so they live as long as the shader
@@ -88,6 +89,7 @@ load_shader_checked :: proc(name: string) -> (shader: Shader, ok: bool) {
 @(private = "file")
 create_shader_game_block :: proc(data: ^Shader_Data) {
 	reflection := &data.plain.reflection if data.has_plain else &data.skinned.reflection
+	for value in reflection.values do if value.block == .GAME && value.name == "toon_shade_color" do data.reads_toon = true
 	if reflection.blocks[.GAME].present && reflection.blocks[.GAME].size > 0 {
 		data.game_shadow = make([]byte, reflection.blocks[.GAME].size)
 		data.game_dirty = true

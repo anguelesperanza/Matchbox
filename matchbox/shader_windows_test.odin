@@ -415,3 +415,79 @@ the_psx_mesh_shader_snaps_vertices_to_its_grid :: proc(t: ^testing.T) {
 	set_shader_value("psx_grid", [2]f32{0, 0}, psx)
 	testing.expect_value(t, draw_lit_quad(psx, {1.6, 1.6}), [4]u8{0, 0, 0, 255})
 }
+
+/*
+	mtoon.mbs through render_model, so what a part's Toon_Material says reaches the shader: a quad facing +Z under suns shining straight, at a
+	slant and from behind. Every want is one of the part's two colours whole, never something between, which is what makes it toon
+*/
+@(test)
+the_toon_shader_draws_a_part_in_its_lit_or_its_shade_colour :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device(OPTIONAL_ASSETS)
+	defer stop_device(saved)
+	if ok == false do return
+	sync.mutex_lock(&mbi_lock)
+	defer sync.mutex_unlock(&mbi_lock)
+	saved_lighting := mbi.lighting
+	defer mbi.lighting = saved_lighting
+
+	toon, loaded := load_shader_checked("mtoon")
+	testing.expect(t, loaded, "optional/shaders/mtoon should load")
+	if loaded == false do return
+	defer destroy_shader(toon)
+	testing.expect(t, (^Shader_Data)(toon.data).has_skinned && (^Shader_Data)(toon.data).reads_toon, "mtoon_skinned is loaded with it, and both ask for the toon values")
+
+	target := create_render_target({width = SIZE, height = SIZE})
+	defer destroy_render_target(&target)
+	half := [4]u8{128, 128, 128, 255}
+	grey := create_texture_from_pixels(&half, 1, 1, .POINT)
+	defer destroy_texture(grey)
+	parts := [1]Model_Part{{mesh = create_lit_quad({SIZE, SIZE}), color = {0.8, 0.6, 0.4, 1}}}
+	defer destroy_mesh(parts[0].mesh)
+
+	Case :: struct {
+		label:string,
+		toon:Maybe(Toon_Material),
+		suns:[]Light,
+		ambient, tint:[4]f32,
+		want:[4]u8,
+	}
+	white, none := [4]f32{1, 1, 1, 1}, [4]f32{0, 0, 0, 1}
+	plain := Toon_Material{shade_color = {0.2, 0.4, 0.6}, toony = 0.9}
+	shifted, textured := plain, plain
+	shifted.shift = 0.71
+	textured.shade_texture = grey
+	facing := create_directional_light({0, 0, -1})
+	slanted := create_directional_light({0.954, 0, 0.3}) // from behind, 17 degrees past the edge: a light sum of 0
+	behind := create_directional_light({0, 0, 1})
+	lit, shade := [4]u8{204, 153, 102, 255}, [4]u8{51, 102, 153, 255}
+	cases := []Case {
+		{"facing the sun", plain, {facing}, none, white, lit},
+		{"turned from it", plain, {slanted}, none, white, shade},
+		{"turned from it with the edge moved", shifted, {slanted}, none, white, lit},
+		{"two suns behind, of which one shades", plain, {behind, behind}, none, white, shade},
+		{"sun and ambient past full", plain, {facing}, white, white, lit},
+		{"no light at all", plain, {}, none, white, {0, 0, 0, 255}},
+		// sRGB 0.6 through a texture of 128: 0.3185 * 0.2159 in linear light is 0.0688, sRGB 0.29
+		{"a shade texture", textured, {behind}, none, white, {20, 47, 74, 255}},
+		// The tint reaches the shade too: a tint of 0.5 is 0.2140 in linear light
+		{"tinted in the shade", plain, {behind}, none, {0.5, 0.5, 0.5, 1}, {20, 47, 74, 255}},
+		// A part with no settings is shaded with the default's colour times its own
+		{"no toon settings, facing", nil, {facing}, none, white, lit},
+		{"no toon settings, turned", nil, {behind}, none, white, {161, 113, 83, 255}},
+	}
+	for entry in cases {
+		set_lights(entry.suns)
+		set_lighting({enabled = true, ambient = entry.ambient})
+		parts[0].toon = entry.toon
+		render_target_start(&target, [4]f32{0, 0, 0, 1})
+		camera_start(create_screen_camera(SIZE))
+		set_shader(toon)
+		render_model(Model{parts = parts[:]}, create_transform([3]f32{0, 0, 0}), entry.tint)
+		set_shader({})
+		camera_end()
+		render_target_end()
+		got := read_pixel(read_render_target_pixels(target, context.temp_allocator), SIZE / 2, SIZE / 2)
+		testing.expectf(t, is_near(got, entry.want, 2), "%s: %v, not %v", entry.label, got, entry.want)
+	}
+}

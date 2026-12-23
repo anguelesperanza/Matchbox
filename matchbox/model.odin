@@ -90,6 +90,7 @@ Material :: struct {
 
 /*Fixed values the engine uses for models, held in mbi.model_settings*/
 Model_Settings :: struct {
+	default_toon:Toon_Material, // how a toon shader draws a part with no toon settings of its own (toon.odin). shade_color is times the part's colour here, and the shade texture is the part's
 	default_material:Material, // a part with no material of its own: a glTF primitive without one, and the generated models
 	max_shininess:f32, // the sharpest highlight a glTF roughness turns into; a roughness of 0 would otherwise be infinite
 }
@@ -106,6 +107,7 @@ Model_Part :: struct {
 	emissive_texture:Texture, // where material.emissive glows (a glTF emissiveTexture); zero for the whole part. One of the model's textures
 	normal_texture:Texture, // leans the normal per pixel when lit per pixel (a glTF normalTexture, made linear); zero for none. PC only for now
 	normal_scale:f32, // how far normal_texture leans it: glTF's scale, 1 as loaded
+	toon:Maybe(Toon_Material), // how a toon shader draws it (toon.odin): a VRM character's own, nil for most models. Read when queued. PC only for now
 
 	// A skinned part only (mesh.skinned): the zero values mean nothing, so read these only when it is
 	skin:int, // which of the skeleton's skins deforms it
@@ -182,6 +184,7 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 	for part in model.parts {
 		blend := part.blend
 		if blend == .NONE && part.color.a * tint.a < 1 do blend = .ALPHA // a part set to another mode keeps it
+		set_toon_values(part, tint)
 		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
 	}
 }
@@ -205,6 +208,7 @@ render_model_animated :: proc(model:Model, animator:Animator, transform:Transfor
 		if part.mesh.skinned && index < len(animator.pose.palettes) {
 			joint_offset, joint_count = push_skin_palette(animator.pose.palettes[index])
 		}
+		set_toon_values(part, tint)
 		queue_render(get_morphed_mesh(model, index, animator.pose.morphs), model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
 	}
 }
@@ -328,6 +332,10 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 			model.parts[index].normal_texture = textures[normal]
 			model.parts[index].normal_texture.wrap = part.normal_wrap
 			model.parts[index].normal_scale = part.normal_scale
+		}
+		if toon, has_toon := part.toon.?; has_toon {
+			if shade, has_shade := part.shade_image.?; has_shade && shade >= 0 && shade < len(textures) do toon.shade_texture = textures[shade]
+			model.parts[index].toon = toon
 		}
 	}
 	model.bounds_min = data.bounds_min

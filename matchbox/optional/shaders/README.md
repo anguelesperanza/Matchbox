@@ -30,6 +30,7 @@ set with `mb.set_shader_value`. A uniform nobody set is zero.
 | `snow` | Snow settling on top of things | `snow_amount`, `snow_depth` (0 for hard edges) | Its own version |
 | `crt` | CRT television, full screen | Post shader; set no uniforms on the 3DS | Flicker only |
 | `haze` | Heat haze, full screen | Post shader; set no uniforms on the 3DS | Plain picture |
+| `mtoon`, `mtoon_skinned` | VRoid's own toon look, from the character's file | Copy both; nothing to set (docs/vrm.md) | Not built |
 | `psx`, `psx_skinned`, `psx_post` | PlayStation 1 look | | Not built |
 
 The 3DS has no pixel shader, so its results are simpler than the PC's and the Vita's.

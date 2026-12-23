@@ -63,6 +63,7 @@ Hlsl :: struct {
 	samples:     map[string]bool, // the procedures that call `sample`
 	lights:      bool, // a light built-in is called: the lights block and its functions are written
 	emissive:    bool, // light_emissive is called: its texture and function are written too
+	toon:        bool, // light_toon is called: its function is written too
 	normal_map:  bool, // light_normal_map is called: its texture and function are written too
 	fade:        bool, // is_faded is called: its pattern and function are written
 	lights_declared: bool, // the shader declares the lights block itself: the block alone is written
@@ -582,6 +583,7 @@ write_light_functions_for :: proc(h: ^Hlsl, builder: ^strings.Builder) {
 	write_light_functions(builder, render_block, "lights_count")
 	if h.emissive do write_light_emissive(builder, render_block)
 	if h.normal_map do write_light_normal_map(builder, render_block)
+	if h.toon do write_light_toon(builder, "lights_count")
 }
 
 @(private = "file")
@@ -932,6 +934,10 @@ builtin_call :: proc(h: ^Hlsl, e: ^IR_Expr, node: IR_Builtin_Call) -> string {
 	case "is_faded":
 		h.fade = true
 		return fmt.aprintf("mbs_is_faded(%s)", list(h, node.args))
+	case "light_toon":
+		h.lights = true
+		h.toon = true
+		return fmt.aprintf("mbs_%s(%s)", node.name, list(h, node.args))
 	case "light_normal_map":
 		h.lights = true
 		h.normal_map = true

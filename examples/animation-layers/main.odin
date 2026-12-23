@@ -18,6 +18,8 @@ package animation_layers
 	- hold R standing still, then start walking: the reload carries on over the new clip
 	- H changes how much of the character's travel its hair and clothes feel: none (as VRoid ties them), a quarter, all of it
 	- M steps through the moods, eased in and out, over whatever the body is doing. The eyes blink on their own
+	- T turns VRoid's toon look on and off. It is a shader a game copies in: put matchbox/optional/shaders/mtoon*.pc.* in
+	  assets/pc/shaders, or run from the repository root, where it is found in place
 	- drag the mouse to orbit, wheel to zoom, F for how the camera steers, 1 2 3 for the shoulder. Escape quits
 */
 
@@ -92,6 +94,17 @@ main :: proc() {
 	mood := 0
 	seconds:f32
 
+	// VRoid's own look, when the shader is there to load
+	toon, has_toon := mb.load_shader_checked("mtoon")
+	if has_toon == false {
+		assets := mb.mbi.asset_path
+		mb.mbi.asset_path = "matchbox/optional/"
+		toon, has_toon = mb.load_shader_checked("mtoon")
+		mb.mbi.asset_path = assets
+	}
+	defer mb.destroy_shader(toon)
+	is_toon := has_toon
+
 	position:[3]f32
 	rig := mb.create_third_person_camera(position, distance = 4, focus_offset = {0, 1.1, 0})
 
@@ -132,6 +145,7 @@ main :: proc() {
 		mb.set_expression_weight(&animator, model, .BLINK, blink if mood == 0 else 0)
 		mb.update_animator(&animator, model, delta_time)
 
+		if mb.is_key_pressed(.T) && has_toon do is_toon = !is_toon
 		if mb.is_key_pressed(.H) do hair.travel = 0.25 if hair.travel == 0 else 1 if hair.travel < 1 else 0
 		// A VRoid character faces +Z once loaded, whichever version of VRM it is
 		transform := mb.create_transform(position, mb.calculate_facing_rotation(rig.facing, .POS_Z))
@@ -142,7 +156,9 @@ main :: proc() {
 		mb.camera_start(rig.camera)
 		mb.render_model(ground, [3]f32{0, 0, 0}, tint = {0.42, 0.47, 0.40, 1})
 		mb.render_grid(30, 2, {1, 1, 1, 0.2}, 0.01)
+		if is_toon do mb.set_shader(toon) // each part's own toon settings go to it with the part
 		mb.render_model(model, animator, transform)
+		mb.set_shader({})
 		mb.camera_end()
 
 		mb.screen_start()
@@ -152,7 +168,7 @@ main :: proc() {
 			"WASD to walk, Shift to run, drag the mouse to orbit, wheel to zoom",
 			"hold R to reload: upper body only, the legs carry on",
 			fmt.tprintf("%v  layer %.0f%%  camera steering %v  hair feels %.2f of the travel (H)", state, animator.layers[0].fade.level * 100, rig.steering, hair.travel),
-			fmt.tprintf("mood %v (M)", moods[mood]),
+			fmt.tprintf("mood %v (M)  %s (T)", moods[mood], "toon" if is_toon else "ordinary light" if has_toon else "no toon shader found"),
 		}
 		for line in lines {
 			mb.render_text(font, line, {visible_min.x + 0.2, baseline, 0})

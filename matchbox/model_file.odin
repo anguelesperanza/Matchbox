@@ -59,6 +59,8 @@ Model_Data_Part :: struct {
 	normal_image:Maybe(int), // index into the model's images of a glTF normalTexture; a .mbm keeps none (the handhelds have no normal maps yet), so its format is unchanged
 	normal_wrap:Wrap_Mode,
 	normal_scale:f32, // the normalTexture's scale: how far it leans the normal
+	toon:Maybe(Toon_Material), // a VRM file's MToon settings, the texture left to shade_image; a .mbm keeps none (the handhelds have no toon shader for them yet)
+	shade_image:Maybe(int), // index into the model's images of the toon shade texture
 	blend:Blend_Mode,
 	alpha_cutoff:f32,
 	cull:Cull_Mode,

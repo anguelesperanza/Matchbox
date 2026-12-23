@@ -515,10 +515,33 @@ mb.set_morph_weight(&animator, model, "Fcl_ALL_Joy", 1)
 - The blend is on the CPU: about 50 microseconds a character on the PC while its face changes, and nothing to speak of while it holds still.
 - The 3DS and the Vita have none yet: a `.mbm` leaves them out.
 
+## The toon look
+
+Drawn as it is, a VRoid character takes the ordinary light, which rounds its face and greys its colours. Its own material, MToon, is
+one colour in the light and another out of it. The shader is optional: copy `matchbox/optional/shaders/mtoon.pc.*` and
+`mtoon_skinned.pc.*` into `assets/pc/shaders`, then
+
+```odin
+toon := mb.load_shader("mtoon")
+mb.set_shader(toon)
+mb.render_model(model, animator, transform)
+mb.set_shader({})
+```
+
+`render_model` gives the shader each part's own settings, `part.toon` (`Toon_Material`, `toon.odin`), so there is nothing to set. A model that is
+not a VRM works too: its parts have none, and are shaded with `mbi.model_settings.default_toon`.
+
+- **`shift`** is why a VRoid face has no shadow across it: 0.71, where its clothes have about 0. The neck and hair keep theirs.
+- **Only the first sun shows the shade colour.** Other lights only add, or a second sun would light the side it cannot reach.
+- **A cast shadow is the shade colour too**, not a darkening of its own.
+- **Without a tonemap a surface gets no brighter than it was painted**, so a strong ambient does not bleach the skin.
+
+0.0's settings are changed to 1.0's as they are read; the two exports of one character come out the same to six digits.
+
 ## Not read from the file
 
 - **An expression's colours and texture shifts** (`materialValues`, `materialColorBinds`, `textureTransformBinds`): only its shapes are used. VRoid writes none.
-- **MToon** (`materialProperties`, `VRMC_materials_mtoon`): drawn as the ordinary glTF material beside it.
+- **The rest of MToon**: the rim light, the matcap, outlines, the shading shift and shading grade textures and moving textures.
 - **`VRMC_node_constraint`**, twist bones that follow another, and **`meta`**, the author and licence.
 
 ## Related

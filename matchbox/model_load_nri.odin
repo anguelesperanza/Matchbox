@@ -104,6 +104,7 @@ load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -
 	for part in data.parts do if normal, has_normal := part.normal_image.?; has_normal && normal >= 0 do linear[normal] = true
 	for part in data.parts {
 		if part.image >= 0 do linear[part.image] = false
+		if shade, has_shade := part.shade_image.?; has_shade && shade >= 0 do linear[shade] = false
 		if emissive, has_emissive := part.emissive_image.?; has_emissive && emissive >= 0 do linear[emissive] = false
 	}
 	textures := make([]Texture, len(data.images))
@@ -331,6 +332,7 @@ read_gltf_material :: proc(file:^gltf.Data, material:Maybe(gltf.Integer), part:^
 	source := file.materials[material_index]
 	// A material without the block has glTF's defaults for it, roughness and metallic 1
 	part.material = calculate_material_from_roughness(1, 1)
+	read_vrm_toon(file, int(material_index), part, data, images)
 
 	if source.double_sided do part.cull = .NONE
 	read_gltf_emissive(file, source, part, data, images)

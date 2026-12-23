@@ -333,6 +333,9 @@ load_shader :: proc(name:string) -> Shader
 load_shader_checked :: proc(name:string) -> (Shader, bool)
 destroy_shader :: proc(shader:Shader)
 set_shader :: proc(shader:Shader)
+// A toon shader (matchbox/optional/shaders/mtoon.mbs, load_shader("mtoon")): each part one colour in the light and another out of it, with a clean edge. render_model
+// gives it each part's `toon`, which a VRM character's file fills in; a part with none uses mbi.model_settings.default_toon. PC and Android
+// Toon_Material :: struct { shade_color:[3]f32, shade_texture:Texture, shift, toony, evenness:f32 } // Model_Part.toon is a Maybe of it
 // {CPU ms render_start to render_end, GPU ms of the newest finished frame}: the 3DS from citro3d, PC from GPU timestamps a frame or
 // two behind (never waits; GPU 0 on a device with no timestamps), the Vita {0, 0}
 get_gpu_times :: proc() -> [2]f32

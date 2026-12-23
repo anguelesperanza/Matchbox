@@ -86,6 +86,7 @@ mbi := Matchbox_Info {
 	model_settings = {
 		default_material = {shininess = 16, specular_strength = 0.5}, // a soft highlight, neither matte nor glossy
 		max_shininess = 128,
+		default_toon = {shade_color = {0.8, 0.75, 0.82}, toony = 0.9, evenness = 0.9}, // a shade a little cooler than the surface, its edge as hard as VRoid's
 	},
 	thumbstick_settings = {
 		dead_zone = 0.15, // above the 3DS circle pad's rest offset (about 0.1); a stick is not worth feeling for below it

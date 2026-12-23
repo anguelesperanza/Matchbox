@@ -6,8 +6,8 @@ package matchbox
 	VRM (PC)
 	========
 	What a `.vrm` character (VRoid Studio's export) says beyond an ordinary glTF one: which node plays which humanoid
-	role, how its hair and clothing sway, which morphs make a smile or a blink, and, for VRM 0.0, that it faces the other way.
-	Everything else in the file (MToon materials, the licence in `meta`) is skipped.
+	role, how its hair and clothing sway, which morphs make a smile or a blink, how its surfaces take the light, and, for VRM 0.0,
+	that it faces the other way. Everything else in the file (the licence in `meta`) is skipped.
 
 	The two versions of VRM are told apart by the block in the file's `extensions`, never by the file's name, so a
 	plain glTF pays one lookup. The vendored parser keeps those blocks as raw JSON, which is all this needs.
@@ -18,6 +18,7 @@ package matchbox
 */
 
 import "core:encoding/json"
+import "core:math"
 import "core:math/linalg"
 import "core:reflect"
 import "core:slice"
@@ -116,6 +117,49 @@ get_vrm_bone :: proc(name:string, version:Vrm_Version) -> Humanoid_Bone {
 	}
 	bone, _ := reflect.enum_from_name(Humanoid_Bone, strings.to_screaming_snake_case(name, context.temp_allocator))
 	return bone
+}
+
+/*
+	A material's MToon settings, for a toon shader to draw it with (toon.odin); a material with none leaves part.toon nil. 1.0 keeps them on
+	the glTF material as VRMC_materials_mtoon, its colours linear; 0.0 in a list of its own beside the materials, in their
+	order, as the properties of the Unity shader it came from, its colours sRGB.
+
+	0.0's shift and toony place the two ends of the edge another way, the shift with its sign the other way round. They are changed to
+	1.0's by the sums UniVRM changes a file with, checked on one character exported both ways: 0.0's -0.8 and 0.9 are 1.0's 0.71 and 0.91
+*/
+@(private)
+read_vrm_toon :: proc(file:^gltf.Data, material:int, part:^Model_Data_Part, data:^Model_Data, images:^map[gltf.Integer]int) {
+	extensions, _ := file.materials[material].extensions.(json.Object)
+	if source, has_source := extensions["VRMC_materials_mtoon"].(json.Object); has_source {
+		shade := get_json_vector(source, "shadeColorFactor", {0, 0, 0})
+		part.toon = Toon_Material {
+			shade_color = calculate_srgb_color({shade.r, shade.g, shade.b, 1}).rgb,
+			shift = get_json_number(source, "shadingShiftFactor", 0),
+			toony = get_json_number(source, "shadingToonyFactor", 0.9),
+			evenness = get_json_number(source, "giEqualizationFactor", 0.9),
+		}
+		texture, _ := source["shadeMultiplyTexture"].(json.Object)
+		if index, has_texture := get_json_node(texture, "index", len(file.textures)); has_texture do part.shade_image = find_gltf_image(file, gltf.Integer(index), data, images)
+		return
+	}
+
+	version, block := get_vrm_block(file.extensions)
+	list := get_json_array(block, "materialProperties")
+	if version != .V0 || material >= len(list) do return
+	source, _ := list[material].(json.Object)
+	if shader, _ := source["shader"].(json.String); shader != "VRM/MToon" do return
+	numbers, _ := source["floatProperties"].(json.Object)
+	colors, _ := source["vectorProperties"].(json.Object)
+	textures, _ := source["textureProperties"].(json.Object)
+	low := get_json_number(numbers, "_ShadeShift", 0)
+	high := math.lerp(f32(1), low, get_json_number(numbers, "_ShadeToony", 0.9))
+	part.toon = Toon_Material {
+		shade_color = get_json_vector(colors, "_ShadeColor", {0.97, 0.81, 0.86}),
+		shift = clamp(-(high + low) / 2, -1, 1),
+		toony = clamp((2 - (high - low)) / 2, 0, 1),
+		evenness = clamp(1 - get_json_number(numbers, "_IndirectLightIntensity", 0.1), 0, 1),
+	}
+	if index, has_texture := get_json_node(textures, "_ShadeTexture", len(file.textures)); has_texture do part.shade_image = find_gltf_image(file, gltf.Integer(index), data, images)
 }
 
 /*

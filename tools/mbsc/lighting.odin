@@ -541,6 +541,48 @@ write_light_normal_map :: proc(builder: ^strings.Builder, render_block: string) 
 	fmt.sbprintln(builder, "}")
 }
 
+/*
+	light_toon (PC only): the lights on a surface that has two colours, `lit` and `shade`, as MToon (VRoid's material, VRM's
+	VRMC_materials_mtoon) works it out. `shading` holds its three numbers:
+	  - x, the shift: how far the edge between the two moves off the line where the surface turns from the light. Towards 1 all of it is lit
+	  - y, the toony: how hard that edge is, 0 a slow fade and 1 a step
+	  - z, the evenness: how little the ambient follows the way the surface faces, 0 all of it and 1 not at all
+
+	Not light_diffuse cut into steps: that stops at 0 where the surface turns away, and the shift has to move the edge past there.
+	A shadow is the shade colour too, not black, so it multiplies the band rather than the light. Only the first sun shows
+	`shade`: were every light to, a second one would brighten the side it cannot reach. The ambient occlusion map is left out, whose soft
+	smudges are what this look is without.
+
+	Without a tonemap to bring it down, the sum stops at the surface's own colour, as MToon's does (the shade's where it is brighter and the point is in it, or a blue shade on an orange shirt would lose its blue): a sun and an ambient that together pass 1 would wash pale skin
+	out to white, where a toon surface is meant to be the colour it was painted
+*/
+write_light_toon :: proc(builder: ^strings.Builder, loop_end: string) {
+	fmt.sbprint(builder, `
+float4 mbs_light_toon(float4 q, float3 view, float3 lit, float3 shade, float3 shading) {
+    float3 n = mbs_light_normal(q);
+    float up = dot(n, lights_up.xyz) * (1.0 - shading.z) * 0.5 + 0.5;
+    float3 ambient = lerp(lights_ambient.rgb, lerp(lights_ground.rgb, lights_ambient.rgb, up), lights_up.w);
+    float3 sum = lit * (ambient + mbs_light_volume(-view, n));
+    bool shaded = false;
+    float3 most = lit;
+`)
+	fmt.sbprintfln(builder, "    int total = (int)(%s);", loop_end)
+	fmt.sbprint(builder, `    for (int i = 0; i < total; i++) {
+        float3 l;
+        float arrives = mbs_light_sample(i, -view, l);
+        float band = saturate((dot(l, n) + shading.x + 1.0 - shading.y) / max(2.0 - 2.0 * shading.y, 1e-3));
+        band *= mbs_light_shadow(i, -view, n);
+        bool first = !shaded && lights_position[i].w < 0.5;
+        shaded = shaded || first;
+        float3 color = lerp(first ? shade : float3(0.0, 0.0, 0.0), lit, band);
+        most = max(most, color);
+        sum += lights_diffuse[i].rgb * arrives * color;
+    }
+    return float4(lights_fog_range.w > 0.5 ? max(sum, 0.0) : clamp(sum, 0.0, saturate(most)), 1.0);
+}
+`)
+}
+
 // PC's finish, whose colours are linear light already
 @(private = "file")
 write_light_finish :: proc(builder: ^strings.Builder) {
@@ -811,7 +853,7 @@ expression_calls_light :: proc(expression: ^IR_Expr) -> bool {
 	case IR_Construct:
 		return any_calls_light(e.args)
 	case IR_Builtin_Call:
-		return e.name == "light_diffuse" || e.name == "light_specular" || e.name == "light_finish" || e.name == "light_emissive" || e.name == "light_normal_map" || any_calls_light(e.args)
+		return e.name == "light_diffuse" || e.name == "light_specular" || e.name == "light_finish" || e.name == "light_emissive" || e.name == "light_normal_map" || e.name == "light_toon" || any_calls_light(e.args)
 	case IR_Proc_Call:
 		// the callee is in ir.procs too, so its body is walked there
 		return any_calls_light(e.args)

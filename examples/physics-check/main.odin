@@ -18,7 +18,8 @@ package physics_check
 
 		check: physics-check, failures 0
 
-	On a New 3DS it runs twice, at the old speed and the new. START or ESCAPE quits.
+	On a New 3DS it runs twice, at the old speed and the new, and says how many times the old speed Matchbox had started it at: about 3 or more, where an
+	emulator, which has one speed, says 1. START or ESCAPE quits.
 */
 
 import "core:fmt"
@@ -102,6 +103,15 @@ step_world :: proc(world:World, scene:Scene) {
 	b3.World_Step(world.id, 1.0 / 60, 4)
 }
 
+/*Microseconds for ten boxes to land and stand for two seconds: long enough to time, short enough not to notice*/
+time_work :: proc() -> u64 {
+	world := create_world({boxes = 10})
+	defer destroy_world(&world)
+	start := read_microseconds()
+	for _ in 0 ..< STEPS do step_world(world, {})
+	return read_microseconds() - start
+}
+
 /*FNV-1a over the bits of every position and rotation*/
 calculate_hash :: proc(world:World) -> u32 {
 	hash:u32 = 2166136261
@@ -170,7 +180,11 @@ main :: proc() {
 		{"200 boxes", 200, false},
 	}
 	results:[2][len(scenes)]Result
+	// The same work at the speed init left and at the old one
+	started := time_work()
 	speeds := set_fast_clock(false)
+	started_at := f32(time_work()) / f32(max(started, 1))
+	if speeds == 2 do mb.print(fmt.tprintf("physics-check: started at %.1f times the old speed", started_at))
 	speed, index, steps := 0, 0, 0
 	world := create_world(scenes[0])
 	is_done := false
@@ -234,6 +248,7 @@ main :: proc() {
 			mb.render_text(font, line, corner - {0, f32(i) * 13 * scale, 0})
 		}
 		mb.render_text(font, fmt.tprintf("done, failures %d", failures) if is_done else "measuring", corner - {0, len(scenes) * 13 * scale, 0})
+		if speeds == 2 do mb.render_text(font, fmt.tprintf("started at %.1f times the old speed", started_at), corner - {0, (len(scenes) + 1) * 13 * scale, 0})
 		mb.screen_end()
 		mb.render_end()
 		free_all(context.temp_allocator)

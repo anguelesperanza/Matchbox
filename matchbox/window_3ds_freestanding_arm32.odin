@@ -38,6 +38,10 @@ when !VITA {
 	/*Initialize the core of Matchbox for the target platform*/
 	init :: proc(title:string, width:i32, height:i32) {
 
+		// A New 3DS runs a program at an old 3DS's 268 MHz until it asks for its own 804: about 3.5 times faster, measured with
+		// physics-check. First, so loading has it too. An old 3DS ignores it, and libctru asks again after the console has slept
+		ctru.osSetSpeedupEnable(true)
+
 		mbi.is_running = true
 		mbi.logger = context.logger // the handheld logger start_runtime put on the game's context (logger.odin)
 		mbi.screen_height = mbi.screen_settings.default_height // the HUD's height until set_screen_height

@@ -534,7 +534,7 @@ print :: proc(args: ..any)
 get_window_size :: proc() -> [2]i32 // the window, the Vita's screen, the 3DS's top screen
 get_asset :: proc(filename:string, asset_type:Asset_Type) -> string
 
-init :: proc(title:string, width:i32, height:i32)
+init :: proc(title:string, width:i32, height:i32) // on a New 3DS it also turns on the 804 MHz processor
 is_running :: proc() -> bool
 stop_running :: proc()
 shutdown :: proc()

@@ -68,6 +68,8 @@ Model_Data_Part :: struct {
 	skin:int, // which of the model's skins deforms it
 	mesh_node:int, // the node its mesh hangs off, -1 for none
 	joint_map:[]u32, // the skin's joints its vertices use, in the order their `joints` name them
+
+	shapes:[]Morph_Shape, // what each of the model's morphs does to it (morph.odin); a .mbm leaves them out
 }
 
 /*
@@ -82,11 +84,16 @@ Model_Data :: struct {
 	bounds_max:[3]f32,
 	skeleton:Skeleton, // empty for a model with none (skeleton.odin)
 	animations:[]Model_Animation,
+	morphs:[dynamic]Model_Morph, // a .mbm leaves them out
 }
 
 /*Frees what read_gltf_model or read_model_file made, all of it. After create_model_from_data use destroy_model_data_leftovers*/
 destroy_model_data :: proc(data:Model_Data) {
-	for part in data.parts do delete(part.joint_map)
+	for part in data.parts {
+		delete(part.joint_map)
+		destroy_morph_shapes(part.shapes)
+	}
+	destroy_model_morphs(data.morphs[:])
 	destroy_skeleton(data.skeleton)
 	destroy_model_animations(data.animations)
 	destroy_model_data_leftovers(data)

@@ -19,7 +19,7 @@ package matchbox
 import "core:math"
 import "core:math/linalg"
 
-/*Which part of a joint's transform a track drives. glTF's fourth path, `weights`, drives morph targets, which Matchbox skips*/
+/*Which part of a joint's transform a track drives. glTF's fourth path, `weights`, drives morphs and has a track of its own (Morph_Track)*/
 Animation_Path :: enum {
 	TRANSLATION,
 	ROTATION,
@@ -57,6 +57,7 @@ Model_Animation :: struct {
 	name:string,
 	duration:f32,
 	tracks:[]Animation_Track,
+	morph_tracks:[]Morph_Track, // the weights it drives (morph.odin); none in a retargeted clip or a .mbm
 }
 
 /*
@@ -188,6 +189,11 @@ destroy_model_animations :: proc(animations:[]Model_Animation) {
 			delete(track.quats)
 		}
 		delete(clip.tracks)
+		for track in clip.morph_tracks {
+			delete(track.times)
+			delete(track.values)
+		}
+		delete(clip.morph_tracks)
 	}
 	delete(animations)
 }
@@ -341,8 +347,8 @@ calculate_track_frame :: proc(times:[]f32, time:f32) -> (index:int, blend:f32) {
 }
 
 // Hermite, which is what glTF's CUBICSPLINE is. `span` scales the tangents because they are given per second
-@(private = "file")
-hermite :: proc(v0, out_tangent, v1, in_tangent:[3]f32, t, span:f32) -> [3]f32 {
+@(private)
+calculate_hermite :: proc(v0, out_tangent, v1, in_tangent:$T, t, span:f32) -> T {
 	t2 := t * t
 	t3 := t2 * t
 	return (2 * t3 - 3 * t2 + 1) * v0 + (t3 - 2 * t2 + t) * span * out_tangent + (-2 * t3 + 3 * t2) * v1 + (t3 - t2) * span * in_tangent
@@ -379,7 +385,7 @@ sample_track :: proc(track:Animation_Track, time:f32, into:^Transform) {
 			value = track.vectors[index]
 		case .CUBIC:
 			span := track.times[next] - track.times[index]
-			value = hermite(track.vectors[index * 3 + 1], track.vectors[index * 3 + 2], track.vectors[next * 3 + 1], track.vectors[next * 3 + 0], blend, span)
+			value = calculate_hermite(track.vectors[index * 3 + 1], track.vectors[index * 3 + 2], track.vectors[next * 3 + 1], track.vectors[next * 3 + 0], blend, span)
 		case .LINEAR:
 			value = linalg.lerp(track.vectors[index], track.vectors[next], blend)
 		}

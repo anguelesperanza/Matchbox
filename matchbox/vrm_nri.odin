@@ -306,6 +306,10 @@ turn_model_data_half_way :: proc(data:^Model_Data) {
 	for part in data.parts {
 		for &vertex in part.vertices do turn_vertex_half_way(&vertex)
 		for &vertex in part.skinned_vertices do turn_vertex_half_way(&vertex.lit)
+		for shape in part.shapes {
+			for &position in shape.positions do position = calculate_half_turn(position)
+			for &normal in shape.normals do normal = calculate_half_turn(normal)
+		}
 	}
 	low, high := data.bounds_min, data.bounds_max
 	data.bounds_min = {-high.x, low.y, -high.z}

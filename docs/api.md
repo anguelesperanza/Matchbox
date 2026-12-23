@@ -53,6 +53,16 @@ load_animation_source :: proc(path:string, rest_pose_path := "") -> (source:Anim
 destroy_animation_source :: proc(source:Animation_Source)
 retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animation_Source, options:Retarget_Options = {}) -> (added:int)
 
+// Morphs (glTF morph targets, Blender shape keys, VRM blend shapes): shapes a mesh is blended towards by weight. PC and Android; a .mbm carries none.
+// The shapes are the Model's (model.morphs) and the weights an Animator's, so characters sharing a Model hold different faces. A clip's weights
+// tracks play by themselves, and win over a set weight while they do; retarget_animations does not carry them. An Animator works for this on a
+// model with no skeleton too. Setting by name sets every mesh's morph of that name; false for a name the model does not have
+get_morph_index :: proc(model:Model, name:string) -> (index:int, found:bool)
+get_morph_names :: proc(model:Model, allocator := context.temp_allocator) -> []string
+set_morph_weight :: proc(animator:^Animator, model:Model, name:string, weight:f32) -> bool
+set_morph_weight_index :: proc(animator:^Animator, index:int, weight:f32)
+get_morph_weight :: proc(animator:Animator, index:int) -> f32
+
 // Hair and clothing that sway, from a VRM file's springs. Call update after update_animator and before the draw, with the transform it is drawn with.
 // Every target has it, but a .mbm carries no springs, so on the 3DS and Vita it does nothing. `travel` (0..1, a field too) is how much of the
 // character's movement through the world the springs feel; 0 is as VRoid ties them. A model without springs costs nothing

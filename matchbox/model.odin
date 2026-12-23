@@ -25,6 +25,7 @@ package matchbox
 */
 
 import "core:math/linalg"
+import "core:slice"
 
 /*
 	Where a model is, which way it is turned, and how big it is.
@@ -110,6 +111,8 @@ Model_Part :: struct {
 	skin:int, // which of the skeleton's skins deforms it
 	mesh_node:int, // the node its mesh hangs off, whose own transform glTF says a skinned mesh ignores (-1 for none)
 	joint_map:[]u32, // the skin's joints this part's vertices use, in the order their `joints` name them. At most mbi.skin_settings.joint_limit
+
+	morphs:Part_Morphs, // the shapes it can be blended towards (morph.odin); empty for most parts
 }
 
 /*
@@ -125,6 +128,7 @@ Model :: struct {
 	bounds_max:[3]f32,
 	skeleton:Skeleton, // empty for a model with none: a crate (skeleton.odin)
 	animations:[]Model_Animation,
+	morphs:[]Model_Morph, // every shape it can be blended towards, by name (morph.odin); empty for most
 }
 
 /*The middle of the model's own bounds: what a physics library wants as a centre, and the usual pivot*/
@@ -182,11 +186,13 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 }
 
 /*
-	A skinned model posed by `animator`, which update_animator has worked the pose out for. The palettes are
+	A model posed by `animator`, and its morphs blended by the weights in it, which update_animator has worked the pose out for. The palettes are
 	copied into the frame's joint arena here, because a draw is only recorded now and happens at camera_end,
 	by when the animator may have been updated again or a second character drawn from the same model. A
 	skinned part drawn with render_model(model, transform) instead shows its bind pose (a T-pose). Part of the
-	`render_model` group
+	`render_model` group.
+
+	A morphed part is a mesh of the animator's own, so weights changed between two draws of one animator before camera_end show in both
 */
 render_model_animated :: proc(model:Model, animator:Animator, transform:Transform, tint:[4]f32 = {1, 1, 1, 1}, fade:f32 = 0) {
 	model_matrix := calculate_transform_matrix(transform)
@@ -198,7 +204,7 @@ render_model_animated :: proc(model:Model, animator:Animator, transform:Transfor
 		if part.mesh.skinned && index < len(animator.pose.palettes) {
 			joint_offset, joint_count = push_skin_palette(animator.pose.palettes[index])
 		}
-		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
+		queue_render(get_morphed_mesh(model, index, animator.pose.morphs), model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
 	}
 }
 
@@ -255,7 +261,7 @@ create_model_from_mesh_indexed :: proc(vertices:[]Lit_Vertex, indices:[]$I) -> (
 	Texture leaves the parts that name it untextured. The model takes the textures and frees them
 	in destroy_model. Every target's load_model ends here, so a model is put together one way.
 
-	The model also takes the skeleton, the clips and each skinned part's joint map: moved, not copied, so
+	The model also takes the skeleton, the clips, the morphs and each skinned part's joint map: moved, not copied, so
 	they are the model's and `data` must then be freed with destroy_model_data_leftovers, which leaves them
 
 	Texture coordinates outside 0..1 do not repeat: textures are clamped on every target, and on
@@ -272,6 +278,20 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 			blend = part.blend,
 			alpha_cutoff = part.alpha_cutoff,
 			cull = part.cull,
+		}
+		if len(part.shapes) > 0 {
+			model.parts[index].morphs = Part_Morphs {
+				shapes = part.shapes,
+				vertices = slice.clone(part.vertices),
+				skinned_vertices = slice.clone(part.skinned_vertices),
+				indices = slice.clone(part.indices),
+				wide_indices = slice.clone(part.wide_indices),
+			}
+			// The mesh is made at the file's own weights, so a model drawn without an animator is as the file has it
+			weights := make([]f32, len(data.morphs), context.temp_allocator)
+			for morph, morph_index in data.morphs do weights[morph_index] = morph.weight
+			blend_morph_shapes(part.vertices, part.shapes, weights)
+			blend_morph_shapes(part.skinned_vertices, part.shapes, weights)
 		}
 		when NRI_TARGET {
 			// glTF gives the base colour factor and COLOR_0 as linear: the part colour is a public field a game may set, so it is stored as the API's sRGB, and the vertices skip the decode a game's go through
@@ -313,6 +333,7 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 	model.bounds_max = data.bounds_max
 	model.skeleton = data.skeleton
 	model.animations = data.animations
+	model.morphs = data.morphs[:]
 	return
 }
 
@@ -321,10 +342,12 @@ destroy_model :: proc(model:Model) {
 	for part in model.parts {
 		destroy_mesh(part.mesh)
 		delete(part.joint_map)
+		destroy_part_morphs(part.morphs)
 	}
 	for texture in model.textures do destroy_texture(texture)
 	destroy_skeleton(model.skeleton)
 	destroy_model_animations(model.animations)
+	destroy_model_morphs(model.morphs)
 	delete(model.parts)
 	delete(model.textures)
 }

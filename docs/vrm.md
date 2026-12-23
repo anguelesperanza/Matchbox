@@ -491,9 +491,23 @@ mb.update_spring_bones(&hair, model, &animator, transform, delta_time)
   worst joint of a turning walk is up to 2 cm from there at the default travel, a shirt hem in full swing.
 - Costs about 10 microseconds a character on the PC, beside 4 for the animator.
 
+## The face
+
+A VRoid face has 57 shapes, and `morph.odin` blends them:
+
+```odin
+mb.set_morph_weight(&animator, model, "Fcl_ALL_Joy", 1)
+```
+
+- `Fcl_ALL_*` are whole expressions; `Fcl_BRW_*`, `Fcl_EYE_*`, `Fcl_MTH_*` and `Fcl_HA_*` the brows, eyes, mouth and teeth alone. `Fcl_MTH_A` to `_O` are the
+  vowels, `Fcl_EYE_Close` a blink. `get_morph_names` lists them.
+- Both exports hold the same shapes under the same names, to the last digit once the 0.0 one is turned.
+- The blend is on the CPU: about 50 microseconds a character on the PC while its face changes, and nothing to speak of while it holds still.
+- The 3DS and the Vita have none yet: a `.mbm` leaves them out.
+
 ## Not read from the file
 
-- **Expressions** (`blendShapeMaster`, `expressions`): these are named mixes of morph targets, which no target here draws yet.
+- **Expressions** (`blendShapeMaster`, `expressions`): named mixes of the shapes above ("happy", "blink"). The shapes themselves work by their own names.
 - **MToon** (`materialProperties`, `VRMC_materials_mtoon`): drawn as the ordinary glTF material beside it.
 - **`VRMC_node_constraint`**, twist bones that follow another, and **`meta`**, the author and licence.
 

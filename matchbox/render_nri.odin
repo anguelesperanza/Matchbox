@@ -16,6 +16,7 @@ package matchbox
 */
 
 import "core:mem"
+import "core:slice"
 
 import nri "nri"
 
@@ -153,6 +154,25 @@ create_skinned_mesh_from_linear :: proc(vertices:[]Skinned_Vertex, indices:[]$I)
 	mesh.lit = true
 	mesh.skinned = true
 	return
+}
+
+/*
+	A character's own mesh for a morphed part, from the part's geometry with the shapes added: made the first time, given new vertices
+	after. Both in memory the CPU writes, so a face that starts to move does not stop to upload
+*/
+@(private)
+update_morph_mesh :: proc(entry:^Morph_Mesh, part:Model_Part, base:[]$V, weights:[]f32) {
+	blended := slice.clone(base, context.temp_allocator)
+	blend_morph_shapes(blended, part.morphs.shapes, weights)
+	if entry.made {
+		update_gpu_mesh_vertices(entry.mesh.gpu, mem.slice_to_bytes(blended))
+		return
+	}
+	wide := len(part.morphs.wide_indices) > 0
+	index_bytes := mem.slice_to_bytes(part.morphs.wide_indices) if wide else mem.slice_to_bytes(part.morphs.indices)
+	entry.mesh = part.mesh // lit and skinned as the model's
+	entry.mesh.gpu = create_gpu_written_mesh(mem.slice_to_bytes(blended), index_bytes, wide)
+	entry.made = true
 }
 
 /*The three kinds of mesh differ only in how many bytes a vertex has; the buffers are made the same way*/

@@ -68,7 +68,7 @@ The mapping into this branch, kept deliberately close to `main` so a game ports 
   upper body". (3) Additive clips (a flinch or a head turn laid over whatever is playing). Not lost: blending between two clips (the fade), several characters on one model
   (one `Animator` each), reading a joint's pose to attach something to it (`calculate_node_matrix`). The `Animator` is shaped so that layers are one field (a list of
   `Animation_Playback` with a weight and a mask) and one loop in `update_animator` that mixes each into `pose.locals` before `resolve_skeleton_pose`.
-- **Morph targets / glTF `weights`**: skipped at parse on `main` and here.
+- **Morph targets / glTF `weights`**: skipped at parse on `main` and, when this was written, here. PC and Android have them since #176 (morph.odin).
 - **Per-vertex joint count above 4** (`WEIGHTS_1`): read as 4 and renormalised at load, as `main` does (see "Weights").
 
 ## Proposed public API (needs the user's approval)

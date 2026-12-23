@@ -95,8 +95,8 @@ Animation_Layer :: struct {
 	One character's working space, sized once and rewritten every frame. `locals` is this frame's pose
 	before the hierarchy, `globals` after; `from` is the pose being faded out. `joint_data` is every skinned
 	part's palette back to back, and `palettes[i]` is a slice into it for `model.parts[i]`, so freeing the
-	animator deletes it once. Nothing here is a GPU object: render_model copies the palette into the
-	frame's joint arena, so an animator can be made at any moment on any target
+	animator deletes it once. Nothing here is a GPU object but a morphed face's mesh, which the first draw makes: render_model
+	copies the palette into the frame's joint arena, so an animator can be made at any moment on any target
 */
 Animation_Pose :: struct {
 	locals:[]Transform,
@@ -106,6 +106,7 @@ Animation_Pose :: struct {
 	joint_data:[]matrix[4, 4]f32,
 	layer_locals:[MAX_ANIMATION_LAYERS][]Transform, // what each layer's clip says, before it is mixed into `locals`
 	layer_first:[MAX_ANIMATION_LAYERS][]Transform, // each layer's clip at its first frame, which an additive layer measures its change from
+	morphs:Morph_Pose, // the weights of the model's morphs, and the meshes blended with them (morph.odin); empty for a model with none
 }
 
 /*
@@ -122,13 +123,16 @@ Animator :: struct {
 /*
 	An animator for `model`, standing in its bind pose until the first update. Allocates, so it pairs with
 	destroy_animator, and it is per character: one Model, an Animator for each thing wearing it. A model
-	with no skeleton gets an inert animator, so this is safe on whatever load_model returned
+	with no skeleton and no morphs gets an inert animator, so this is safe on whatever load_model returned
 */
 create_animator :: proc(model:Model, blend := Animation_Blend{enabled = true, duration = 0.2}) -> Animator {
 	idle := Animation_Playback{clip = -1, speed = 1, looping = true}
 
 	if is_model_skinned(model) == false {
-		return Animator{playback = idle, blend = blend}
+		// A model with morphs alone still has weights to hold and clips to play them from
+		animator := Animator{playback = idle, blend = blend, pose = {morphs = create_morph_pose(model)}}
+		animator.blend.active, animator.blend.elapsed, animator.blend.from = false, 0, Animation_Playback{clip = -1}
+		return animator
 	}
 
 	layer_count := clamp(mbi.skin_settings.layer_limit, 0, MAX_ANIMATION_LAYERS)
@@ -142,6 +146,7 @@ create_animator :: proc(model:Model, blend := Animation_Blend{enabled = true, du
 			from = make([]Transform, node_count),
 			globals = make([]matrix[4, 4]f32, node_count),
 			palettes = make([][]matrix[4, 4]f32, len(model.parts)),
+			morphs = create_morph_pose(model),
 		},
 	}
 	// The state half of the blend is this animator's, whatever was passed in
@@ -186,6 +191,7 @@ destroy_animator :: proc(animator:^Animator) {
 		delete(animator.pose.layer_locals[index])
 		delete(animator.pose.layer_first[index])
 	}
+	destroy_morph_pose(animator.pose.morphs)
 	delete(animator.pose.joint_data)
 	delete(animator.pose.palettes)
 	delete(animator.pose.globals)
@@ -284,6 +290,7 @@ play_animation_index :: proc(animator:^Animator, model:Model, index:int, looping
 			// Already fading: no third pose to keep and no sensible way to fade from two clips at once, so the
 			// mix as it stands this instant is frozen and faded from
 			copy(animator.pose.from, animator.pose.locals)
+			copy(animator.pose.morphs.from, animator.pose.morphs.weights)
 			animator.blend.from = Animation_Playback{clip = -1}
 		} else {
 			animator.blend.from = animator.playback
@@ -309,8 +316,11 @@ stop_animation :: proc(animator:^Animator) {
 	frame and stopping dead, a velocity step that reads as a flinch
 */
 update_animator :: proc(animator:^Animator, model:Model, delta_time:f32) {
-	if is_model_skinned(model) == false do return
+	morphs := animator.pose.morphs
+	has_morphs := len(model.morphs) > 0 && len(morphs.weights) == len(model.morphs)
+	if is_model_skinned(model) == false && has_morphs == false do return
 	if len(animator.pose.locals) != len(model.skeleton.rest) do return
+	for &driven in morphs.driven do driven = false
 
 	if animator.blend.active {
 		animator.blend.elapsed += delta_time
@@ -318,6 +328,7 @@ update_animator :: proc(animator:^Animator, model:Model, delta_time:f32) {
 		if animator.blend.from.clip >= 0 && animator.blend.elapsed < animator.blend.duration {
 			advance_playback_time(&animator.blend.from, model.animations[animator.blend.from.clip].duration, delta_time)
 			sample_skeleton_pose(model, animator.blend.from.clip, animator.blend.from.time, animator.pose.from)
+			if has_morphs do sample_morph_weights(model, animator.blend.from.clip, animator.blend.from.time, morphs, morphs.from)
 		}
 	}
 
@@ -325,6 +336,7 @@ update_animator :: proc(animator:^Animator, model:Model, delta_time:f32) {
 		advance_playback_time(&animator.playback, model.animations[animator.clip].duration, delta_time)
 	}
 	sample_skeleton_pose(model, animator.clip, animator.time, animator.pose.locals)
+	if has_morphs do sample_morph_weights(model, animator.clip, animator.time, morphs, morphs.weights)
 
 	if animator.blend.active {
 		t:f32 = 1
@@ -334,6 +346,7 @@ update_animator :: proc(animator:^Animator, model:Model, delta_time:f32) {
 		for i in 0 ..< len(animator.pose.locals) {
 			animator.pose.locals[i] = calculate_transform_mix(animator.pose.from[i], animator.pose.locals[i], t)
 		}
+		for &weight, i in morphs.weights do weight = morphs.from[i] + (weight - morphs.from[i]) * t
 
 		// Retired after the mix, not before: dropping out on the frame the clock runs over would skip the last
 		// step of the fade and land on the destination in one go, the exact snap this exists to remove
@@ -410,6 +423,7 @@ update_animation_layer :: proc(animator:^Animator, model:Model, index:int, delta
 			locals[node] = calculate_transform_additive(locals[node], scratch[node], first[node], strength * weight)
 		}
 	}
+	update_morph_layer(model, layer^, animator.pose.morphs, strength)
 }
 
 /*

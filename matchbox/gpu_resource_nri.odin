@@ -191,6 +191,14 @@ Gpu_Mesh :: struct {
 	index_buffer: ^nri.Buffer,
 	index_count: u32,
 	wide_indices: bool, // u32 indices rather than u16
+	spares: [MAX_GPU_FRAMES + 1]Gpu_Spare_Buffer, // vertex buffers of the same size update_gpu_mesh_vertices took out of use, to write again
+}
+
+/*A buffer frames may still be reading, until the frame fence reaches `fence_value`*/
+@(private)
+Gpu_Spare_Buffer :: struct {
+	buffer: ^nri.Buffer,
+	fence_value: u64,
 }
 
 /*create_mesh_from_bytes: the vertex and index buffers in GPU memory, uploaded and waited for*/
@@ -219,17 +227,59 @@ update_gpu_mesh :: proc(mesh: ^Gpu_Mesh, vertex_bytes, index_bytes: []u8, wide_i
 	mesh.wide_indices = wide_indices
 }
 
+/*
+	update_gpu_mesh for as many vertices as before and the same triangles, on a mesh from create_gpu_written_mesh. The buffer swapped out
+	is kept and written again once no frame reads it: making one is most of what an update costs (about 100 microseconds each on D3D12),
+	and a face that is talking changes seven of them a frame
+*/
+@(private)
+update_gpu_mesh_vertices :: proc(mesh: ^Gpu_Mesh, vertex_bytes: []u8) {
+	gpu := &mbi.gpu
+	completed := gpu.core.GetFenceValue(gpu.frame_fence)
+	old := Gpu_Spare_Buffer{mesh.vertex_buffer, gpu.frame_index + (gpu.recording.active ? 1 : 0)}
+	for &spare in mesh.spares {
+		if spare.buffer == nil || spare.fence_value > completed do continue
+		write_gpu_buffer(spare.buffer, vertex_bytes)
+		mesh.vertex_buffer, spare = spare.buffer, old
+		return
+	}
+	mesh.vertex_buffer = create_gpu_written_buffer(vertex_bytes, {.VERTEX})
+	for &spare in mesh.spares {
+		if spare.buffer != nil do continue
+		spare = old
+		return
+	}
+	retire_gpu_object({object = old.buffer}) // changed more often than there are frames, so every spare is in one
+}
+
+/*create_gpu_mesh in memory the CPU writes, which waits for nothing: for a mesh first made in the middle of a frame*/
+@(private)
+create_gpu_written_mesh :: proc(vertex_bytes, index_bytes: []u8, wide_indices: bool) -> (mesh: ^Gpu_Mesh) {
+	mesh = new(Gpu_Mesh, runtime.heap_allocator())
+	mesh.vertex_buffer = create_gpu_written_buffer(vertex_bytes, {.VERTEX})
+	mesh.index_buffer = create_gpu_written_buffer(index_bytes, {.INDEX})
+	mesh.index_count = u32(len(index_bytes) / (4 if wide_indices else 2))
+	mesh.wide_indices = wide_indices
+	return
+}
+
 /*A buffer in upload memory holding `data`, written through a mapping: the GPU reads it where it is*/
 @(private = "file")
 create_gpu_written_buffer :: proc(data: []u8, usage: nri.BufferUsageBits) -> (buffer: ^nri.Buffer) {
 	gpu := &mbi.gpu
 	description := nri.BufferDesc{size = u64(len(data)), usage = usage}
 	ensure(gpu.core.CreatePlacedBuffer(gpu.device, nil, u64(nri.MemoryLocation.HOST_UPLOAD), &description, &buffer) == .SUCCESS, "Create buffer failed")
+	write_gpu_buffer(buffer, data)
+	return
+}
+
+@(private = "file")
+write_gpu_buffer :: proc(buffer: ^nri.Buffer, data: []u8) {
+	gpu := &mbi.gpu
 	memory := gpu.core.MapBuffer(buffer, 0, u64(len(data)))
 	ensure(memory != nil, "Map buffer failed")
 	mem.copy(memory, raw_data(data), len(data))
 	gpu.core.UnmapBuffer(buffer)
-	return
 }
 
 @(private)
@@ -237,6 +287,7 @@ destroy_gpu_mesh :: proc(mesh: ^Gpu_Mesh) {
 	if mesh == nil do return
 	if mesh.vertex_buffer != nil do retire_gpu_object({object = mesh.vertex_buffer})
 	if mesh.index_buffer != nil do retire_gpu_object({object = mesh.index_buffer})
+	for spare in mesh.spares do if spare.buffer != nil do retire_gpu_object({object = spare.buffer})
 	retire_gpu_object({object = mesh}) // queued items still read it until their frame is done
 }
 

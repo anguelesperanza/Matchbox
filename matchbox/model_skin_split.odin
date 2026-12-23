@@ -29,6 +29,7 @@ Skinned_Piece :: struct {
 	vertices:[]Skinned_Vertex,
 	indices:[]u32, // u32 so a piece past 65536 vertices survives the cut; the loader narrows the ones that fit
 	joint_map:[]u32,
+	sources:[]u32, // the primitive's own vertex behind each of `vertices`, for what else the file says of it (morph shapes)
 }
 
 /*
@@ -102,10 +103,12 @@ split_skinned_primitive :: proc(vertices:[]Lit_Vertex, influences:[]Skin_Influen
 			vertices = make([]Skinned_Vertex, len(open_vertices), allocator),
 			indices = make([]u32, len(open_indices), allocator),
 			joint_map = make([]u32, len(open_map), allocator),
+			sources = make([]u32, len(open_sources), allocator),
 		}
 		copy(piece.vertices, open_vertices[:])
 		copy(piece.indices, open_indices[:])
 		copy(piece.joint_map, open_map[:])
+		copy(piece.sources, open_sources[:])
 		append(finished, piece)
 
 		for joint in open_map do slot_of[joint] = -1
@@ -164,6 +167,7 @@ destroy_skinned_piece :: proc(piece:Skinned_Piece, allocator := context.allocato
 	delete(piece.vertices, allocator)
 	delete(piece.indices, allocator)
 	delete(piece.joint_map, allocator)
+	delete(piece.sources, allocator)
 }
 
 // The joints a triangle's weighted influences name that are not yet in the open piece (slot_of < 0), each once

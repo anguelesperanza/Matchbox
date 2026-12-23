@@ -451,7 +451,8 @@ accessor_sparse_parse :: proc(object: json.Object) -> (res: Accessor_Sparse, err
 
     for k, v in object {
         switch k {
-        case "count": // Not used by this implementation
+        case "count": // MATCHBOX PATCH: was skipped, and read_gltf_accessor needs it
+            res.count = Integer(v.(f64))
         case "indices":
             // Required. A single object, not an array -- see Accessor_Sparse's
             // own MATCHBOX PATCH comment in types.odin.
@@ -1401,37 +1402,16 @@ mesh_primitives_parse :: proc(array: json.Array) -> (res: []Mesh_Primitive, err:
                 res[idx].mode = Mesh_Primitive_Mode(val.(f64))
 
             case "targets":
-                // MATCHBOX PATCH. This read:
-                //
-                //     res[idx].targets = mesh_targets_parse(val.(json.Object)) or_return
-                //
-                // Two things wrong with it, and either one is a crash on any
-                // file that has morph targets -- which is every character
-                // exported from VRoid, because its facial expressions are
-                // blend shapes.
-                //
-                // `targets` is a JSON *array* of objects, one per morph
-                // target, not an object -- so the assertion above panics with
-                // "Invalid type assertion from Value to Object, actual type:
-                // Array" before the parse is even attempted. And
-                // `mesh_targets_parse` is `unimplemented`, so a file that got
-                // past the assertion would panic one line later. The
-                // `Mesh_Target` type it would fill in is marked "TODO: Verify
-                // if this is correct" in types.odin and does not match the
-                // shape the spec describes, which is a plain map of attribute
-                // name to accessor index exactly like `attributes`.
-                //
-                // Skipped rather than parsed, because Matchbox has nothing to
-                // do with the answer: morph targets are blend shapes, and
-                // blend shapes need a shader that interpolates between them,
-                // which nothing here does -- the skinning path deforms a mesh
-                // by a skeleton, not by weighted targets. The mesh still
-                // loads -- its base
-                // POSITION and NORMAL are what `model_load.odin` reads -- and
-                // arrives in its neutral pose, which is the right answer for
-                // an engine that cannot blend it into any other.
-                //
-                // `res[idx].targets` is left nil. Nothing in Matchbox reads it.
+                // MATCHBOX PATCH. This asserted an object and called an `unimplemented` procedure, a crash on every
+                // file with morph targets. `targets` is an *array* of objects, each a map of attribute name to
+                // accessor index exactly like `attributes`
+                targets := val.(json.Array)
+                res[idx].targets = make([]Mesh_Target, len(targets))
+                for target, target_idx in targets {
+                    for k, v in target.(json.Object) {
+                        res[idx].targets[target_idx][k] = Integer(v.(f64))
+                    }
+                }
 
             case EXTENSIONS_KEY:
                 res[idx].extensions = val
@@ -1465,13 +1445,12 @@ mesh_primitives_free :: proc(primitives: []Mesh_Primitive) {
         if len(primitive.attributes) > 0 {
             delete(primitive.attributes)
         }
+        for target in primitive.targets {
+            delete(target)
+        }
+        delete(primitive.targets)
     }
     delete(primitives)
-}
-
-@(require_results)
-mesh_targets_parse :: proc(object: json.Object) -> (res: []Mesh_Target, err: Error) {
-    unimplemented(#procedure)
 }
 
 /*

@@ -180,7 +180,7 @@ Accessor_Type :: enum {
     only by a hand-crafted file -- see improvements.md.
 */
 Accessor_Sparse :: struct {
-    //count: Integer, // Required
+    count:      Integer, // Required
     indices:    Accessor_Sparse_Indices, // Required
     values:     Accessor_Sparse_Values, // Required
     extensions: Extensions,
@@ -397,26 +397,8 @@ Mesh_Primitive_Mode :: enum {
     Triangle_Fan,
 }
 
-// TODO: Verify if this is correct
-Mesh_Target :: struct {
-    type:  Mesh_Target_Type,
-    index: Integer,
-    data:  Accessor,
-    name:  string,
-}
-
-// TODO: Verify if this is correct
-Mesh_Target_Type :: enum {
-    Invalid,
-    Position,
-    Normal,
-    Tangent,
-    TexCoord,
-    Color,
-    Joints,
-    Weights,
-    Custom,
-}
+// MATCHBOX PATCH: was a guess at the shape. A target is attribute name -> accessor index, as `attributes` is
+Mesh_Target :: map[string]Integer
 
 
 /*

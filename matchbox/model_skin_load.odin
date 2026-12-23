@@ -96,24 +96,31 @@ calculate_gltf_node_transform :: proc(node:gltf.Node) -> Transform {
 }
 
 /*
-	Every clip of the file: per channel, one track of times and values. Channels that drive morph targets
-	(`weights`), or a node the file does not have, or values that are not floats, are skipped
+	Every clip of the file: per channel, one track of times and values. A `weights` channel becomes a morph track when its node has any
+	of `morphs`. Channels for a node the file does not have, or whose values are not floats, are skipped
 */
 @(private)
-build_gltf_animations :: proc(file:^gltf.Data) -> []Model_Animation {
+build_gltf_animations :: proc(file:^gltf.Data, morphs:[]Model_Morph = nil) -> []Model_Animation {
 	if len(file.animations) == 0 do return nil
 
 	clips := make([]Model_Animation, len(file.animations))
 	for source, clip_index in file.animations {
 		tracks := make([dynamic]Animation_Track)
+		morph_tracks := make([dynamic]Morph_Track)
 		clip := &clips[clip_index]
 		clip.name = strings.clone(source.name.? or_else "")
 
 		for channel in source.channels {
 			node, has_node := channel.target.node.?
-			if has_node == false || int(node) >= len(file.nodes) || channel.target.path == .Weights do continue
+			if has_node == false || int(node) >= len(file.nodes) do continue
 			if int(channel.sampler) >= len(source.samplers) do continue
 			sampler := source.samplers[channel.sampler]
+			if channel.target.path == .Weights {
+				track := build_gltf_morph_track(file, node, sampler, morphs) or_continue
+				clip.duration = max(clip.duration, track.times[len(track.times) - 1])
+				append(&morph_tracks, track)
+				continue
+			}
 
 			times, times_ok := read_gltf_scalars(file, sampler.input)
 			if times_ok == false || len(times) == 0 do continue
@@ -150,6 +157,7 @@ build_gltf_animations :: proc(file:^gltf.Data) -> []Model_Animation {
 			append(&tracks, track)
 		}
 		clip.tracks = tracks[:]
+		clip.morph_tracks = morph_tracks[:]
 	}
 	return clips
 }
@@ -157,9 +165,19 @@ build_gltf_animations :: proc(file:^gltf.Data) -> []Model_Animation {
 @(private)
 read_gltf_scalars :: proc(file:^gltf.Data, index:gltf.Integer) -> (values:[]f32, ok:bool) {
 	bytes, stride, count := read_gltf_accessor(file, index) or_return
-	if file.accessors[index].component_type != .Float do return nil, false
+	if file.accessors[index].component_type == .Unsigned_Int do return nil, false
 	values = make([]f32, count)
-	for i in 0 ..< count do values[i] = (cast(^f32)&bytes[i * stride])^
+	for i in 0 ..< count {
+		at := &bytes[i * stride]
+		// Weights may be stored as normalised integers; times are always floats
+		#partial switch file.accessors[index].component_type {
+		case .Float: values[i] = (cast(^f32)at)^
+		case .Unsigned_Byte: values[i] = f32(at^) / 255
+		case .Unsigned_Short: values[i] = f32((cast(^u16)at)^) / 65535
+		case .Byte: values[i] = max(f32((cast(^i8)at)^) / 127, -1)
+		case .Short: values[i] = max(f32((cast(^i16)at)^) / 32767, -1)
+		}
+	}
 	return values, true
 }
 

@@ -27,8 +27,8 @@ package matchbox
 	  emissive factor (times KHR_materials_emissive_strength) and texture, and its normal texture and
 	  scale. A primitive's TANGENT is not read: the lit shaders build the tangents per pixel (mbsc's
 	  light_normal_map), so the mesh needs none.
-	  Skipped rather than failed on: cameras, morph targets, line and point primitives, and the other
-	  material channels. A skinned primitive keeps its vertices in the mesh's own space (see
+	  Skipped rather than failed on: cameras, line and point primitives, and the other
+	  material channels. Morph targets are morph_load_nri.odin's. A skinned primitive keeps its vertices in the mesh's own space (see
 	  model_skin_load.odin) and is cut into parts of at most the target's joint limit
 */
 
@@ -40,6 +40,7 @@ import "core:math/linalg"
 import "core:mem"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 
 import gltf "./gltf2"
@@ -174,7 +175,7 @@ read_gltf_model :: proc(path:string, joint_limit:int = 0) -> (data:Model_Data, o
 		for _, mesh in file.meshes do gather_gltf_mesh(file, gltf.Integer(mesh), linalg.MATRIX4F32_IDENTITY, &data, &images, joint_limit)
 	}
 	data.skeleton = build_gltf_skeleton(file)
-	data.animations = build_gltf_animations(file)
+	data.animations = build_gltf_animations(file, data.morphs[:])
 	turned := apply_vrm(file, &data.skeleton, data.animations)
 
 	if len(data.parts) == 0 {
@@ -200,9 +201,9 @@ gather_gltf_node :: proc(file:^gltf.Data, index:gltf.Integer, parent:matrix[4, 4
 		// A skinned mesh ignores its node's transform (glTF), so it is read in its own space, not baked into the model's
 		skin, is_skinned := node.skin.?
 		if is_skinned && int(skin) < len(file.skins) {
-			gather_gltf_mesh(file, mesh, linalg.MATRIX4F32_IDENTITY, data, images, joint_limit, int(skin), int(index))
+			gather_gltf_mesh(file, mesh, linalg.MATRIX4F32_IDENTITY, data, images, joint_limit, int(skin), int(index), int(index))
 		} else {
-			gather_gltf_mesh(file, mesh, world, data, images, joint_limit)
+			gather_gltf_mesh(file, mesh, world, data, images, joint_limit, node_index = int(index))
 		}
 	}
 	for child in node.children do gather_gltf_node(file, child, world, data, images, joint_limit)
@@ -210,12 +211,14 @@ gather_gltf_node :: proc(file:^gltf.Data, index:gltf.Integer, parent:matrix[4, 4
 
 /*One mesh's triangle primitives, each becoming a part with `world` baked into its vertices*/
 @(private)
-gather_gltf_mesh :: proc(file:^gltf.Data, index:gltf.Integer, world:matrix[4, 4]f32, data:^Model_Data, images:^map[gltf.Integer]int, joint_limit:int, skin:int = -1, mesh_node:int = -1) {
+gather_gltf_mesh :: proc(file:^gltf.Data, index:gltf.Integer, world:matrix[4, 4]f32, data:^Model_Data, images:^map[gltf.Integer]int, joint_limit:int, skin:int = -1, mesh_node:int = -1, node_index:int = -1) {
 	if int(index) >= len(file.meshes) do return
 
 	// Normals are directions: no translation, and under an uneven scale the inverse transpose,
 	// or they shear
 	normal_matrix := linalg.matrix4_inverse_transpose_f32(world)
+
+	first_morph := gather_gltf_morphs(file, file.meshes[index], node_index, data)
 
 	for primitive in file.meshes[index].primitives {
 		if primitive.mode != .Triangles do continue
@@ -253,13 +256,23 @@ gather_gltf_mesh :: proc(file:^gltf.Data, index:gltf.Integer, world:matrix[4, 4]
 		}
 
 		if skin >= 0 {
-			if gather_gltf_skinned_primitive(file, primitive, &part, indices, skin, mesh_node, count, joint_limit, data, images) do continue
+			first_part := len(data.parts)
+			sources := make([dynamic][]u32, context.temp_allocator)
+			if gather_gltf_skinned_primitive(file, primitive, &part, indices, skin, mesh_node, count, joint_limit, data, images, &sources) {
+				gather_gltf_morph_shapes(file, primitive, world, first_morph, normals, data.parts[first_part:], sources[:], false)
+				continue
+			}
 			// Nothing to skin it with: drawn as an ordinary part, in the mesh's own space
 		}
-		if has_normals == false do split_gltf_flat_normals(&part.vertices, indices)
+		source:[]u32
+		if has_normals == false {
+			source = slice.clone(indices, context.temp_allocator) // each corner is about to become a vertex
+			split_gltf_flat_normals(&part.vertices, indices)
+		}
 		set_gltf_part_indices(&part, indices, len(part.vertices))
 		read_gltf_material(file, primitive.material, &part, data, images)
 		append(&data.parts, part)
+		gather_gltf_morph_shapes(file, primitive, world, first_morph, normals, data.parts[len(data.parts) - 1:], {source}, has_normals == false)
 	}
 }
 
@@ -424,28 +437,53 @@ read_gltf_image_view :: proc(file:^gltf.Data, source:gltf.Integer) -> (bytes:[]b
 
 /*
 	Where one accessor's elements start, how far apart they are, and how many. A buffer view's
-	`byteStride`, when given, is the step between elements; otherwise the element's own size
+	`byteStride`, when given, is the step between elements; otherwise the element's own size.
+
+	A sparse accessor (a few elements written over a base, or over zeros: how Blender stores a shape key that moves little) comes back as
+	a filled-in copy in the temp allocator, so no caller has to know
 */
 @(private)
 read_gltf_accessor :: proc(file:^gltf.Data, index:gltf.Integer) -> (bytes:[]byte, stride, count:int, ok:bool) {
 	if int(index) >= len(file.accessors) do return
 	accessor := file.accessors[index]
-	if _, sparse := accessor.sparse.?; sparse {
-		print("Sparse glTF accessors are not read; that primitive is skipped")
-		return
+	element := calculate_gltf_component_size(accessor.component_type) * calculate_gltf_component_count(accessor.type)
+	count = int(accessor.count)
+	view_index, has_view := accessor.buffer_view.?
+	sparse, is_sparse := accessor.sparse.?
+	if has_view do bytes, stride = read_gltf_buffer_view(file, view_index, int(accessor.byte_offset), element, count) or_return
+	if is_sparse == false do return bytes, stride, count, has_view
+
+	index_size := calculate_gltf_component_size(sparse.indices.component_type)
+	places, place_stride := read_gltf_buffer_view(file, sparse.indices.buffer_view, int(sparse.indices.byte_offset), index_size, int(sparse.count)) or_return
+	values, value_stride := read_gltf_buffer_view(file, sparse.values.buffer_view, int(sparse.values.byte_offset), element, int(sparse.count)) or_return
+	filled := make([]byte, count * element, context.temp_allocator)
+	if has_view do for i in 0 ..< count do copy(filled[i * element:][:element], bytes[i * stride:])
+	for i in 0 ..< int(sparse.count) {
+		at := &places[i * place_stride]
+		place:int
+		#partial switch sparse.indices.component_type {
+		case .Unsigned_Byte: place = int(at^)
+		case .Unsigned_Short: place = int((cast(^u16)at)^)
+		case .Unsigned_Int: place = int((cast(^u32)at)^)
+		case: return nil, 0, 0, false
+		}
+		if place >= count do return nil, 0, 0, false
+		copy(filled[place * element:][:element], values[i * value_stride:])
 	}
-	view_index := accessor.buffer_view.? or_return
-	if int(view_index) >= len(file.buffer_views) do return
-	view := file.buffer_views[view_index]
+	return filled, element, count, true
+}
+
+// `count` elements of a buffer view from `offset` into it, checked to lie inside the buffer
+@(private = "file")
+read_gltf_buffer_view :: proc(file:^gltf.Data, index:gltf.Integer, offset, element, count:int) -> (bytes:[]byte, stride:int, ok:bool) {
+	if int(index) >= len(file.buffer_views) do return
+	view := file.buffer_views[index]
 	if int(view.buffer) >= len(file.buffers) do return
 	buffer := file.buffers[view.buffer].uri.([]byte) or_return
-
-	element := calculate_gltf_component_size(accessor.component_type) * calculate_gltf_component_count(accessor.type)
 	stride = int(view.byte_stride.? or_else gltf.Integer(element))
-	count = int(accessor.count)
-	start := int(accessor.byte_offset) + int(view.byte_offset)
-	if count == 0 || start + (count - 1) * stride + element > len(buffer) do return nil, 0, 0, false
-	return buffer[start:], stride, count, true
+	start := offset + int(view.byte_offset)
+	if count == 0 || start + (count - 1) * stride + element > len(buffer) do return nil, 0, false
+	return buffer[start:], stride, true
 }
 
 @(private)
@@ -586,7 +624,7 @@ read_gltf_indices :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, vertex
 	an ordinary part
 */
 @(private)
-gather_gltf_skinned_primitive :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, part:^Model_Data_Part, indices:[]u32, skin, mesh_node, count, joint_limit:int, data:^Model_Data, images:^map[gltf.Integer]int) -> bool {
+gather_gltf_skinned_primitive :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primitive, part:^Model_Data_Part, indices:[]u32, skin, mesh_node, count, joint_limit:int, data:^Model_Data, images:^map[gltf.Integer]int, sources:^[dynamic][]u32) -> bool {
 	influences, influences_ok := read_gltf_influences(file, primitive.attributes, count)
 	if influences_ok == false do return false
 
@@ -609,6 +647,8 @@ gather_gltf_skinned_primitive :: proc(file:^gltf.Data, primitive:gltf.Mesh_Primi
 		piece_part.mesh_node = mesh_node
 		piece_part.joint_map = piece.joint_map
 		append(&data.parts, piece_part)
+		append(sources, slice.clone(piece.sources, context.temp_allocator))
+		delete(piece.sources)
 	}
 	delete(part.vertices)
 	delete(indices)

@@ -47,6 +47,8 @@ Saved_State :: struct {
 
 @(private = "file")
 save_state :: proc() -> Saved_State {
+	// Both locks, this one first as the others take them: the graphics tests swap the whole of mbi.backend, this swapchain with it, holding only this one
+	sync.mutex_lock(&render_queue_lock)
 	sync.mutex_lock(&mbi_lock)
 	saved := Saved_State{mbi.gpu.swapchain, mbi.gpu.swapchain_interface, mbi.present_wait_settings}
 	fake_monitor = {result = .SUCCESS}
@@ -63,6 +65,7 @@ restore_state :: proc(saved:Saved_State) {
 	mbi.gpu.swapchain_interface = saved.swapchain_interface
 	mbi.present_wait_settings = saved.settings
 	sync.mutex_unlock(&mbi_lock)
+	sync.mutex_unlock(&render_queue_lock)
 }
 
 @(test)

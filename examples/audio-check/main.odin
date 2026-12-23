@@ -13,7 +13,7 @@ package audio_check
 
 		check: audio-check, failures 0
 
-	On a target with no sound yet it says so instead. ESCAPE, START or SELECT quits; SPACE, A or a tap plays the tone again,
+	With no sound to be had (a 3DS without its dspfirm.cdc, say) it says so instead. ESCAPE, START or SELECT quits; SPACE, A or a tap plays the tone again,
 	which is how to hear that the sound follows headphones being connected or taken away.
 */
 
@@ -111,7 +111,7 @@ main :: proc() {
 			case 3: voice = mb.play_audio(tone, {position = [3]f32{0, 0, 0}})
 			case 4: voice = mb.play_audio(tone); mb.play_audio(tone)
 			case 5: voice = mb.play_audio(tone)
-			case 6: mb.print("check: audio-check, no sound on this target yet" if silent else fmt.tprintf("check: audio-check, failures %v", failures))
+			case 6: mb.print("check: audio-check, no sound here" if silent else fmt.tprintf("check: audio-check, failures %v", failures))
 			}
 		}
 
@@ -119,7 +119,7 @@ main :: proc() {
 		mb.clear_background({0.08, 0.08, 0.1, 1})
 		mb.screen_start()
 		corner := mb.calculate_anchor_position(.TOP_LEFT, {8 * scale, -20 * scale})
-		mb.render_text(font, "no sound on this target yet" if silent else STEPS[max(step, 0)], corner)
+		mb.render_text(font, "no sound here" if silent else STEPS[max(step, 0)], corner)
 		if step == len(STEPS) - 1 do mb.render_text(font, fmt.tprintf("failures %v", failures), corner - {0, 16 * scale, 0})
 		mb.screen_end()
 		mb.render_end()

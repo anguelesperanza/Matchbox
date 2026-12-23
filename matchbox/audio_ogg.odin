@@ -2,7 +2,8 @@ package matchbox
 
 /*
 	OGG Vorbis, read with stb_vorbis. Not in audio.odin, whose mixer and WAV reader need no library: stb's comes with Odin for
-	the PC, and is built for Android by build_stb_android.bat and for the 3DS by 3ds_build.bat
+	the PC, and is built for Android by build_stb_android.bat and for the handhelds by
+	3ds_build.bat and vita_build.bat
 */
 
 import "core:c"

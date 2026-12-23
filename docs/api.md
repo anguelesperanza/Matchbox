@@ -49,7 +49,7 @@ load_animation_source :: proc(path:string, rest_pose_path := "") -> (source:Anim
 destroy_animation_source :: proc(source:Animation_Source)
 retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animation_Source, options:Retarget_Options = {}) -> (added:int)
 
-// Heard on PC, Android and the 3DS (which needs sdmc:/3ds/dspfirm.cdc, from the DSP1 app); on the Vita the same calls are silent and warn once. WAV and OGG
+// WAV and OGG, on every target. The 3DS needs sdmc:/3ds/dspfirm.cdc, from the DSP1 app, and is silent without it
 // Types: Audio, Audio_Voice, Audio_Settings{looping, volume, position, attenuation}, Audio_Attenuation{model, minimum_distance, maximum_distance, rolloff}
 load_audio :: proc(filename:string) -> (audio:Audio)
 load_audio_checked :: proc(filename:string) -> (audio:Audio, ok:bool)

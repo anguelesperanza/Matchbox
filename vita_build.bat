@@ -157,6 +157,12 @@ for %%b in (%BRIDGES%) do (
     if errorlevel 1 goto :fail
 )
 :: ---------------------------------------------------------------
+:: Matchbox: compile stb_vorbis, which reads OGG, from the source Odin ships it as, as 3ds_build.bat does
+:: ---------------------------------------------------------------
+for /f "delims=" %%r in ('odin root') do set "ODIN_FOLDER=%%r"
+arm-vita-eabi-gcc -c "%ODIN_FOLDER%vendor\stb\src\stb_vorbis.c" -o "%BUILD%\stb_vorbis.o" %ARCH% -O2 -w
+if errorlevel 1 goto :fail
+:: ---------------------------------------------------------------
 :: Link ELF (stub libs resolve SCE imports at load time)
 :: ---------------------------------------------------------------
 set OBJ=

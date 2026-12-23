@@ -297,3 +297,20 @@ a_44100_sound_keeps_its_pitch_at_48000 :: proc(t:^testing.T) {
 	}
 	testing.expectf(t, worst < 0.001, "off by up to %v", worst)
 }
+
+/*Stopped a moment ago and still fading, a loop held its slot, and the oldest sound still wanted was cut off in its place*/
+@(test)
+a_fading_voice_makes_way_before_a_playing_one :: proc(t:^testing.T) {
+	samples := make([]i16, 48000, context.temp_allocator)
+	mixer:Audio_Mixer
+	oldest := start_mixer_voice(&mixer, {samples, 1, 48000}, {})
+	loop := start_mixer_voice(&mixer, {samples, 1, 48000}, {looping = true})
+	for _ in 2 ..< MAX_AUDIO_VOICES do start_mixer_voice(&mixer, {samples, 1, 48000}, {})
+	find_mixer_voice(&mixer, loop).stopping = true
+
+	newest := start_mixer_voice(&mixer, {samples, 1, 48000}, {})
+	testing.expect_value(t, newest.slot, loop.slot)
+	testing.expect(t, find_mixer_voice(&mixer, oldest) != nil)
+	start_mixer_voice(&mixer, {samples, 1, 48000}, {})
+	testing.expect(t, find_mixer_voice(&mixer, oldest) == nil)
+}

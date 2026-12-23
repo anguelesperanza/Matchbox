@@ -22,8 +22,8 @@ package matchbox
 
 	It reads WAV and OGG. MP3 is not read: tools/mp3towav makes a WAV of one.
 
-	Sound comes out on PC (audio_windows.odin), Android (audio_android.odin) and the 3DS (audio_3ds_freestanding_arm32.odin),
-	whose sound chip does the mixing. On the Vita every call is there and silent, with one warning.
+	Each target's output is in its own file: audio_windows.odin, audio_android.odin, audio_vita_freestanding_arm32.odin, and
+	audio_3ds_freestanding_arm32.odin, where the 3DS's sound chip does the mixing.
 
 	This file is what no target owns: the types, the WAV reader, and the mixer, which adds the voices into one stereo stream
 	and never touches a device. So a test can mix into a slice and read the numbers, and a target's own audio only has to
@@ -90,7 +90,7 @@ Audio_Mixer_Voice :: struct {
 	order:u64, // counts up with every play, to find the oldest
 }
 
-/*Every voice and the listener. The caller keeps two threads out of it at once (audio_nri.odin's lock)*/
+/*Every voice and the listener. The caller keeps two threads out of it at once (audio_mixed.odin's lock)*/
 @(private)
 Audio_Mixer :: struct {
 	voices:[MAX_AUDIO_VOICES]Audio_Mixer_Voice,
@@ -99,18 +99,22 @@ Audio_Mixer :: struct {
 	plays:u64,
 }
 
-/*Puts `audio` in a free slot, or in the oldest voice's that does not loop. The zero voice when every one loops, or there is nothing to play*/
+/*Puts `audio` in a free slot, or that of a voice fading out, or of the oldest that does not loop. The zero voice when every one loops, or there is nothing to play*/
 @(private)
 start_mixer_voice :: proc(mixer:^Audio_Mixer, audio:Audio, settings:Audio_Settings) -> Audio_Voice {
 	if len(audio.samples) == 0 do return {}
 
 	chosen := -1
+	stopping := false
 	for &voice, slot in mixer.voices {
 		if !voice.playing {
 			chosen = slot
 			break
 		}
-		if !voice.looping && (chosen < 0 || voice.order < mixer.voices[chosen].order) do chosen = slot
+		if voice.stopping && !stopping {
+			chosen, stopping = slot, true // the game is done with it, so it goes before any the game still wants, loop or not
+		}
+		if !stopping && !voice.looping && (chosen < 0 || voice.order < mixer.voices[chosen].order) do chosen = slot
 	}
 	if chosen < 0 do return {}
 

@@ -55,6 +55,8 @@ when VITA {
 		screen_scene_open:bool,
 		pending_clear:Maybe([4]f32), // a clear_background asked for before the screen's scene opened
 		clip_stencil_reference:u32, // the stencil value the current clip's pixels were last marked with; a new clip takes the next (render_vita_freestanding_arm32.odin: set_scissor)
+		audio_mixer:Audio_Mixer, // what is playing (audio.odin)
+		audio_output:Audio_Output, // the port and the thread that feeds it (audio_vita_freestanding_arm32.odin)
 		skin_settings:Skin_Settings,
 		line_settings:Line_Settings,
 		quad_batch_settings:Quad_Batch_Settings,

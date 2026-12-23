@@ -25,7 +25,6 @@ Target_Gap :: enum {
 	VOLUMETRIC,  // PC only for now: a march through the shadow atlas per lit pixel, which neither handheld has the shadows or the time for
 	FADE, // PC only for now: the screen-door discard is a fragment-stage branch the 3DS's TEV cannot make
 	POST_PROCESSING, // PC only for now: bloom's extra full-screen passes have not been measured against either handheld's frame
-	AUDIO, // the Vita: SceAudioOut is not written yet (#151)
 }
 
 /*Once a run rather than once a call, so a game that asks every frame leaves one line rather than a log full of them*/

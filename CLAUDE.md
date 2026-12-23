@@ -307,7 +307,7 @@ counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (471 pass)
+       odin test matchbox                           (472 pass)
        odin test tools/mbsc                         (150 pass)
        odin test matchbox/level                     (71 pass)
        odin build examples/audio-check              -> plays a tone 6 ways and times it; "check: audio-check, failures 0"
@@ -322,6 +322,7 @@ PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the ve
 Vita:  vita_check.bat
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local -define:MATCHBOX_VITA=true
        vita_check.bat examples\handheld-boot
+       vita_build.bat examples\audio-check          -> MyGame.vpk; "check: audio-check, failures 0" in ux0:data/matchbox.log
        vita_build.bat examples\handheld-boot        -> MyGame.vpk; four boot: lines in Vita3K
 Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:android -minimum-os-version:29   (ODIN_ANDROID_NDK set)
        android_build.bat examples\android-check     -> androidcheck.apk; add `install` to put it on the phone adb has

@@ -102,6 +102,7 @@ when VITA {
 		before anything they read is freed, so both are waited on first
 	*/
 	shutdown :: proc() {
+		stop_audio_output() // first, while what its thread reads is all still there
 		gfx.finish()
 		sce.sceGxmDisplayQueueFinish()
 		destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)

@@ -130,6 +130,10 @@ check_node :: proc(checker: ^Checker, node: ^ast.Node) -> bool {
 			"a loop must run a count that is known when the shader is built (a constant, or an integer uniform on the 3DS); `while`-style and C-style loops can't promise that",
 			"write `for i in 0..<8 { ... }`")
 	case ^ast.Range_Stmt:
+		if n.unroll {
+			return reject(checker, node.pos, 6, "`#unroll` is not available in shaders", "no `#unroll`",
+				"mbsc decides how a loop is unrolled for each target", "write a plain `for i in 0..<N`")
+		}
 		range_ok := false
 		if binary, is_binary := n.expr.derived.(^ast.Binary_Expr); is_binary {
 			if binary.op.kind == .Range_Half || binary.op.kind == .Range_Full {
@@ -146,9 +150,6 @@ check_node :: proc(checker: ^Checker, node: ^ast.Node) -> bool {
 		if n.label != nil {
 			return reject_label(checker, n.label)
 		}
-	case ^ast.Inline_Range_Stmt:
-		return reject(checker, node.pos, 7, "`#unroll` is not available in shaders", "no `#unroll`",
-			"mbsc decides how a loop is unrolled for each target", "write a plain `for i in 0..<N`")
 	case ^ast.If_Stmt:
 		if n.label != nil {
 			return reject_label(checker, n.label)

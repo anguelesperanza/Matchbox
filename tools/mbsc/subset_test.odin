@@ -34,6 +34,7 @@ subset_rejects_what_the_shader_language_leaves_out :: proc(t: ^testing.T) {
 		{"while loop", "f :: proc() {\n\tfor true {\n\t}\n}\n", "MBS-E16", 2, 2, "form of `for`"},
 		{"c style loop", "f :: proc() {\n\tfor i := 0; i < 4; i += 1 {\n\t}\n}\n", "MBS-E16", 2, 2, "form of `for`"},
 		{"loop over an array", "f :: proc(a: [4]f32) {\n\tfor v in a {\n\t}\n}\n", "MBS-E16", 2, 2, "form of `for`"},
+		{"unroll", "f :: proc() {\n\t#unroll for i in 0..<4 {\n\t}\n}\n", "MBS-E16", 2, 3, "`#unroll`"}, // the parser puts the loop at the word, past its #
 		{"break", "f :: proc() {\n\tfor i in 0..<4 {\n\t\tbreak\n\t}\n}\n", "MBS-E16", 3, 3, "`break`"},
 		{"pointer", "P :: struct {\n\tp: ^f32,\n}\n", "MBS-E16", 2, 5, "pointers"},
 		{"string type", "P :: struct {\n\tname: string,\n}\n", "MBS-E16", 2, 8, "`string`"},

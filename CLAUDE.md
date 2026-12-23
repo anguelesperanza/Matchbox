@@ -308,7 +308,7 @@ counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
        odin test matchbox                           (497 pass)
-       odin test tools/mbsc                         (151 pass; mbsc does not build on Odin dev-2026-12, whose core:odin/ast dropped a type)
+       odin test tools/mbsc                         (151 pass; needs an Odin with commit dc767b601, December 2026, whose core:odin/ast has Range_Stmt.unroll)
        odin test matchbox/level                     (71 pass)
        odin build examples/audio-check              -> plays a tone 6 ways and a stream, and times them; "check: audio-check, failures 0"
        odin check examples/animation-layers         (a VRoid character with a reload over its walk; its two files are not committed, see its main.odin)

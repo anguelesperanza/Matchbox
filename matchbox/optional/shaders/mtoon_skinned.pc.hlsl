@@ -53,10 +53,17 @@ cbuffer render_block : register(b1) {
 cbuffer mbs_game : register(b2) {
     float3 toon_shade_color;
     float3 toon_shading;
+    float3 toon_rim_color;
+    float3 toon_rim;
+    float3 toon_matcap_color;
+    float3 toon_outline;
+    float3 toon_outline_color;
 };
 
 Texture2D tex : register(t0 MBS_TEXTURE_SPACE);
 Texture2D shade_texture : register(t1 MBS_TEXTURE_SPACE);
+Texture2D matcap_texture : register(t2 MBS_TEXTURE_SPACE);
+Texture2D outline_texture : register(t3 MBS_TEXTURE_SPACE);
 SamplerState mbs_sampler : register(s0 MBS_SAMPLER_SPACE);
 
 cbuffer mbs_lights_block : register(b3) {
@@ -541,15 +548,28 @@ Varying vertex_main(Vertex_In input) {
     float4 along = float4(input.normal.x, input.normal.y, input.normal.z, 0.0);
     float4 moved = float4(dot(row0, at), dot(row1, at), dot(row2, at), 1.0);
     float4 leaned = float4(dot(row0, along), dot(row1, along), dot(row2, along), 0.0);
-    float4 world = mul(render_model, moved);
-    output.position = mul(frame_view_projection, world);
+    float4 world_position = mul(render_model, moved);
     output.color = input.color * render_tint;
     output.paint = input.color.xyz;
     output.uv = lerp(render_uv_rectangle.xy, render_uv_rectangle.zw, input.uv);
+    float4 facing = mul(render_model, leaned);
+    float4 turned = mul(frame_view, facing);
+    output.quat = mbs_normal_quaternion(normalize(turned.xyz));
+    float4 world = world_position;
+    if (toon_outline.x > 0.0) {
+        float width = toon_outline.x * outline_texture.SampleLevel(mbs_sampler, output.uv, 0.0).x;
+        if (toon_outline.y > 0.5) {
+            float4 mbs_clip = mul(frame_view_projection, world);
+            float4 up = mul(float4(0.0, 1.0, 0.0, 0.0), frame_view);
+            float4 scale = mul(frame_view_projection, float4(up.x, up.y, up.z, 0.0));
+            width = ((width * 2.0) * mbs_clip.w) / abs(scale.y);
+        }
+        float3 mbs_out = normalize(facing.xyz) * width;
+        world = world + float4(mbs_out.x, mbs_out.y, mbs_out.z, 0.0);
+    }
+    output.position = mul(frame_view_projection, world);
     float4 eye = mul(frame_view, world);
     output.view = float3((-eye.x), (-eye.y), (-eye.z));
-    float4 turned = mul(frame_view, mul(render_model, leaned));
-    output.quat = mbs_normal_quaternion(normalize(turned.xyz));
     return output;
 }
 
@@ -560,8 +580,27 @@ float4 fragment_main(Varying v) : SV_TARGET {
     float4 surface = tex.Sample(mbs_sampler, v.uv) * v.color;
     float3 shade = (shade_texture.Sample(mbs_sampler, v.uv).xyz * toon_shade_color) * v.paint;
     float4 quat = mbs_light_normal_map(v.quat, v.view, v.uv);
-    float4 color = mbs_light_toon(quat, v.view, surface.xyz, shade, toon_shading) + mbs_light_emissive(v.uv);
-    color.w = surface.w;
+    float4 color = mbs_light_toon(quat, v.view, surface.xyz, shade, toon_shading);
+    float3 normal = float3((2.0 * ((quat.x * quat.z) + (quat.w * quat.y))), (2.0 * ((quat.y * quat.z) - (quat.w * quat.x))), (1.0 - (2.0 * ((quat.x * quat.x) + (quat.y * quat.y)))));
+    float3 eye = normalize(v.view);
+    float3 side = normalize(float3(eye.z, 0.0, (-eye.x)));
+    float3 above = cross(eye, side);
+    float2 ball = (float2(dot(side, normal), (-dot(above, normal))) * 0.495) + 0.5;
+    float edge = pow(saturate(((1.0 - abs(dot(normal, eye))) + toon_rim.y)), max(toon_rim.x, 1e-05));
+    float3 rim = (matcap_texture.Sample(mbs_sampler, ball).xyz * toon_matcap_color) + (toon_rim_color * edge);
+    if ((max(rim.x, max(rim.y, rim.z)) > 0.001) && (toon_rim.z > 0.0)) {
+        float3 white = float3(1.0, 1.0, 1.0);
+        rim = rim * lerp(white, mbs_light_toon(quat, v.view, white, white, toon_shading).xyz, toon_rim.z);
+    }
+    float4 glow = mbs_light_emissive(v.uv);
+    color = float4(((color.x + rim.x) + glow.x), ((color.y + rim.y) + glow.y), ((color.z + rim.z) + glow.z), surface.w);
+    if (toon_outline.x > 0.0) {
+        if (outline_texture.SampleLevel(mbs_sampler, v.uv, 0.0).x < 0.01) {
+            discard;
+        }
+        float3 mbs_line = toon_outline_color * lerp(float3(1.0, 1.0, 1.0), color.xyz, toon_outline.z);
+        color = float4(mbs_line.x, mbs_line.y, mbs_line.z, surface.w);
+    }
     color = mbs_light_finish(color, v.view);
     if (color.w < render_alpha_cutoff) {
         discard;

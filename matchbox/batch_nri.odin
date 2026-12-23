@@ -140,7 +140,7 @@ render_depth_items :: proc(items:[]Render_Item, pass:Depth_Pass, skip_group:int)
 
 @(private = "file")
 is_depth_item_drawn :: proc(item:Render_Item, pass:Depth_Pass, skip_group:int) -> bool {
-	if item.mesh.lines do return false // a line is not a surface
+	if item.mesh.lines || item.is_outline do return false // a line is not a surface, and an outline's part is drawn itself
 	switch pass {
 	case .OCCLUSION:
 		// These passes run the vertex stage alone, so a fade's stipple cannot reach them. A faded model is left out of this one,

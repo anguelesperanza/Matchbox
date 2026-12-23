@@ -75,6 +75,7 @@ Depth_Mode :: enum {
 Cull_Mode :: enum {
 	BACK, // Skips triangles not facing the camera
 	NONE, // Draws all triangles of a sprite and two-sided quads
+	FRONT, // Skips triangles facing the camera: a shell drawn round a thing as its outline (toon.odin), a room seen from outside
 }
 
 Render_Item :: struct {
@@ -99,6 +100,7 @@ Render_Item :: struct {
 	clip:Clip_Rectangle, // the pixels it is clipped to when `clipped` (clip.odin); a screen pass only
 	clipped:bool,
 	casts_shadow:bool, // set_shadow_casting's, as it was when this was queued (light.odin); PC draws it into the shadow map
+	is_outline:bool, // a toon part's outline (toon.odin): the depth-only passes leave it out, since the part itself is in them
 	shadow_group:int, // set_shadow_group's, as it was when this was queued: a light whose skip_shadow_group it is leaves it out of its tiles
 	depth_mode:Maybe(Depth_Mode), // set_depth_mode's, as it was when this was queued; nil leaves it to camera_end
 	stencil:Stencil_Settings, // set_stencil's, as it was when this was queued

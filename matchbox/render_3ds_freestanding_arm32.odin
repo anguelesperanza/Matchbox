@@ -870,6 +870,7 @@ when !VITA {
 		switch cull {
 		case .BACK: c3d.C3D_CullFace(.BACK_CCW)
 		case .NONE: c3d.C3D_CullFace(.NONE)
+		case .FRONT: c3d.C3D_CullFace(.FRONT_CCW)
 		}
 
 		test := pipeline.tev.alpha_test

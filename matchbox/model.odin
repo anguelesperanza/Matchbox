@@ -186,6 +186,7 @@ render_model_transform :: proc(model:Model, transform:Transform, tint:[4]f32 = {
 		if blend == .NONE && part.color.a * tint.a < 1 do blend = .ALPHA // a part set to another mode keeps it
 		set_toon_values(part, tint)
 		queue_render(part.mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
+		queue_toon_outline(part, part.mesh, model_matrix, tint, blend, fade = fade)
 	}
 }
 
@@ -209,7 +210,9 @@ render_model_animated :: proc(model:Model, animator:Animator, transform:Transfor
 			joint_offset, joint_count = push_skin_palette(animator.pose.palettes[index])
 		}
 		set_toon_values(part, tint)
-		queue_render(get_morphed_mesh(model, index, animator.pose.morphs), model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
+		mesh := get_morphed_mesh(model, index, animator.pose.morphs)
+		queue_render(mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
+		queue_toon_outline(part, mesh, model_matrix, tint, blend, joint_offset, joint_count, fade)
 	}
 }
 
@@ -334,7 +337,13 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 			model.parts[index].normal_scale = part.normal_scale
 		}
 		if toon, has_toon := part.toon.?; has_toon {
-			if shade, has_shade := part.shade_image.?; has_shade && shade >= 0 && shade < len(textures) do toon.shade_texture = textures[shade]
+			find :: proc(textures:[]Texture, image:Maybe(int)) -> Texture {
+				index, has_image := image.?
+				return textures[index] if has_image && index >= 0 && index < len(textures) else {}
+			}
+			toon.shade_texture = find(textures, part.shade_image)
+			toon.rim.matcap_texture = find(textures, part.matcap_image)
+			toon.outline.width_texture = find(textures, part.outline_image)
 			model.parts[index].toon = toon
 		}
 	}

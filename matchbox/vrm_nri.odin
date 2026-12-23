@@ -129,17 +129,45 @@ get_vrm_bone :: proc(name:string, version:Vrm_Version) -> Humanoid_Bone {
 */
 @(private)
 read_vrm_toon :: proc(file:^gltf.Data, material:int, part:^Model_Data_Part, data:^Model_Data, images:^map[gltf.Integer]int) {
+	find_image :: proc(file:^gltf.Data, holder:json.Object, key:string, data:^Model_Data, images:^map[gltf.Integer]int) -> Maybe(int) {
+		index, has_texture := get_json_node(holder, key, len(file.textures))
+		return find_gltf_image(file, gltf.Integer(index), data, images) if has_texture else nil
+	}
+	encode :: proc(color:[3]f32) -> [3]f32 {
+		return calculate_srgb_color({color.r, color.g, color.b, 1}).rgb
+	}
 	extensions, _ := file.materials[material].extensions.(json.Object)
 	if source, has_source := extensions["VRMC_materials_mtoon"].(json.Object); has_source {
-		shade := get_json_vector(source, "shadeColorFactor", {0, 0, 0})
-		part.toon = Toon_Material {
-			shade_color = calculate_srgb_color({shade.r, shade.g, shade.b, 1}).rgb,
+		shade, _ := source["shadeMultiplyTexture"].(json.Object)
+		matcap, _ := source["matcapTexture"].(json.Object)
+		width, _ := source["outlineWidthMultiplyTexture"].(json.Object)
+		part.shade_image = find_image(file, shade, "index", data, images)
+		part.matcap_image = find_image(file, matcap, "index", data, images)
+		part.outline_image = find_image(file, width, "index", data, images)
+		toon := Toon_Material {
+			shade_color = encode(get_json_vector(source, "shadeColorFactor", {0, 0, 0})),
 			shift = get_json_number(source, "shadingShiftFactor", 0),
 			toony = get_json_number(source, "shadingToonyFactor", 0.9),
 			evenness = get_json_number(source, "giEqualizationFactor", 0.9),
+			rim = {
+				color = encode(get_json_vector(source, "parametricRimColorFactor", {0, 0, 0})),
+				power = get_json_number(source, "parametricRimFresnelPowerFactor", 5),
+				lift = get_json_number(source, "parametricRimLiftFactor", 0),
+				lighting = get_json_number(source, "rimLightingMixFactor", 1),
+				matcap_color = encode(get_json_vector(source, "matcapFactor", {1, 1, 1})) if part.matcap_image != nil else {}, // no picture is black here, where no texture is white
+			},
+			outline = {
+				width = get_json_number(source, "outlineWidthFactor", 0),
+				color = encode(get_json_vector(source, "outlineColorFactor", {0, 0, 0})),
+				lighting = get_json_number(source, "outlineLightingMixFactor", 1),
+			},
 		}
-		texture, _ := source["shadeMultiplyTexture"].(json.Object)
-		if index, has_texture := get_json_node(texture, "index", len(file.textures)); has_texture do part.shade_image = find_gltf_image(file, gltf.Integer(index), data, images)
+		mode, _ := source["outlineWidthMode"].(json.String)
+		switch mode {
+		case "worldCoordinates": toon.outline.mode = .WORLD
+		case "screenCoordinates": toon.outline.mode = .SCREEN
+		}
+		part.toon = toon
 		return
 	}
 
@@ -151,15 +179,35 @@ read_vrm_toon :: proc(file:^gltf.Data, material:int, part:^Model_Data_Part, data
 	numbers, _ := source["floatProperties"].(json.Object)
 	colors, _ := source["vectorProperties"].(json.Object)
 	textures, _ := source["textureProperties"].(json.Object)
+	part.shade_image = find_image(file, textures, "_ShadeTexture", data, images)
+	part.matcap_image = find_image(file, textures, "_SphereAdd", data, images)
+	part.outline_image = find_image(file, textures, "_OutlineWidthTexture", data, images)
 	low := get_json_number(numbers, "_ShadeShift", 0)
 	high := math.lerp(f32(1), low, get_json_number(numbers, "_ShadeToony", 0.9))
-	part.toon = Toon_Material {
+	toon := Toon_Material {
 		shade_color = get_json_vector(colors, "_ShadeColor", {0.97, 0.81, 0.86}),
 		shift = clamp(-(high + low) / 2, -1, 1),
 		toony = clamp((2 - (high - low)) / 2, 0, 1),
 		evenness = clamp(1 - get_json_number(numbers, "_IndirectLightIntensity", 0.1), 0, 1),
+		rim = {
+			color = get_json_vector(colors, "_RimColor", {0, 0, 0}),
+			power = get_json_number(numbers, "_RimFresnelPower", 1),
+			lift = get_json_number(numbers, "_RimLift", 0),
+			lighting = 1, // the file's _RimLightingMix is 0 here and still a 1 once it is made 1.0, whose rim does not shine in the dark
+			matcap_color = {1, 1, 1} if part.matcap_image != nil else {},
+		},
+		outline = {
+			color = get_json_vector(colors, "_OutlineColor", {0, 0, 0}),
+			lighting = get_json_number(numbers, "_OutlineLightingMix", 1) if get_json_number(numbers, "_OutlineColorMode", 0) == 1 else 0, // mode 0 is "fixed colour", whatever the mix says
+		},
 	}
-	if index, has_texture := get_json_node(textures, "_ShadeTexture", len(file.textures)); has_texture do part.shade_image = find_gltf_image(file, gltf.Integer(index), data, images)
+	// 0.0's width is in centimetres, or hundredths of half the picture's height
+	width := get_json_number(numbers, "_OutlineWidth", 0) / 100
+	switch get_json_number(numbers, "_OutlineWidthMode", 0) {
+	case 1: toon.outline.mode, toon.outline.width = .WORLD, width
+	case 2: toon.outline.mode, toon.outline.width = .SCREEN, width / 2
+	}
+	part.toon = toon
 }
 
 /*

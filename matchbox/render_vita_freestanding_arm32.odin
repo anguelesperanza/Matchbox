@@ -762,6 +762,7 @@ when VITA {
 		switch cull {
 		case .BACK: sce.sceGxmSetCullMode(gfx.ctx, .CW)
 		case .NONE: sce.sceGxmSetCullMode(gfx.ctx, .NONE)
+		case .FRONT: sce.sceGxmSetCullMode(gfx.ctx, .CCW)
 		}
 	}
 

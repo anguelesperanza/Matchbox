@@ -7,10 +7,17 @@
 
 @(texture = 0) tex:Texture2D
 @(texture = 1) shade_texture:Texture2D
+@(texture = 2) matcap_texture:Texture2D
+@(texture = 3) outline_texture:Texture2D
 
-// render_model fills these from each part's Toon_Material (toon.odin), the colour in linear light and times the draw's tint
+// render_model fills these from each part's Toon_Material (toon.odin), the colours in linear light, the shade's and the outline's times the draw's tint
 @(uniform) toon_shade_color: [3]f32
 @(uniform) toon_shading: [3]f32 // the shift, the toony and the evenness, as light_toon takes them
+@(uniform) toon_rim_color: [3]f32
+@(uniform) toon_rim: [3]f32 // the power, the lift and how far the lights dim it
+@(uniform) toon_matcap_color: [3]f32
+@(uniform) toon_outline: [3]f32 // the width, 1 when that is a share of the picture's height, and how far it takes the surface's colour. A width of 0 is the part itself
+@(uniform) toon_outline_color: [3]f32
 
 // The attributes are in Lit_Vertex's order, so the normal is the fourth: the 3DS loads it as attribute 3 and the
 // first three line up with mesh.mbs's
@@ -80,22 +87,38 @@ vertex_main :: proc(input: Vertex_In) -> Varying {
 	moved := [4]f32{dot(row0, at), dot(row1, at), dot(row2, at), 1.0}
 	leaned := [4]f32{dot(row0, along), dot(row1, along), dot(row2, along), 0.0}
 
-	world := render.model * moved
-	output.position = frame.view_projection * world
+	world_position := render.model * moved
 	output.color = input.color * render.tint
 	output.paint = input.color.rgb
 	output.uv = lerp(render.uv_rectangle.xy, render.uv_rectangle.zw, input.uv)
-
-	// The eye sits at the origin of eye space, so the way back to it is the position negated
-	eye := frame.view * world
-	output.view = [3]f32{-eye.x, -eye.y, -eye.z}
 
 	// w = 0 turns the normal without moving it. The model matrix is used as it is rather than its inverse transpose:
 	// that is exact for a Transform scaled the same on every axis, which normalize then undoes. A model stretched
 	// along one axis gets normals leaning slightly the wrong way; the inverse transpose costs a matrix the engine
 	// doesn't upload yet, and no model here is stretched
-	turned := frame.view * (render.model * leaned)
+	facing := render.model * leaned
+	turned := frame.view * facing
 	output.quat = normal_quaternion(normalize(turned.xyz))
+
+	// The outline is this mesh pushed out along its normals. A share of the picture's height is a longer way the further off the vertex is:
+	// the picture there is 2 * clip w / (the projection's own scale) high, a scale found by projecting the way that is up to the eye
+	world := world_position
+	if toon_outline.x > 0.0 {
+		width := toon_outline.x * sample_lod(outline_texture, output.uv, 0.0).x
+		if toon_outline.y > 0.5 {
+			clip := frame.view_projection * world
+			up := [4]f32{0.0, 1.0, 0.0, 0.0} * frame.view
+			scale := frame.view_projection * [4]f32{up.x, up.y, up.z, 0.0}
+			width = width * 2.0 * clip.w / abs(scale.y)
+		}
+		out := normalize(facing.xyz) * width
+		world = world + [4]f32{out.x, out.y, out.z, 0.0}
+	}
+	output.position = frame.view_projection * world
+
+	// The eye sits at the origin of eye space, so the way back to it is the position negated
+	eye := frame.view * world
+	output.view = [3]f32{-eye.x, -eye.y, -eye.z}
 	return output
 }
 
@@ -104,8 +127,28 @@ fragment_main :: proc(v:Varying) -> [4]f32 {
 	surface := sample(tex, v.uv) * v.color
 	shade := sample(shade_texture, v.uv).rgb * toon_shade_color * v.paint
 	quat := light_normal_map(v.quat, v.view, v.uv)
-	color := light_toon(quat, v.view, surface.rgb, shade, toon_shading) + light_emissive(v.uv)
-	color.a = surface.a
+	color := light_toon(quat, v.view, surface.rgb, shade, toon_shading)
+
+	// The rim and the matcap, by how the surface faces the eye. The lights are gone through again only for the few pixels that have any
+	normal := [3]f32{2.0 * (quat.x * quat.z + quat.w * quat.y), 2.0 * (quat.y * quat.z - quat.w * quat.x), 1.0 - 2.0 * (quat.x * quat.x + quat.y * quat.y)}
+	eye := normalize(v.view)
+	side := normalize([3]f32{eye.z, 0.0, -eye.x})
+	above := cross(eye, side)
+	ball := [2]f32{dot(side, normal), -dot(above, normal)} * 0.495 + 0.5
+	edge := pow(saturate(1.0 - abs(dot(normal, eye)) + toon_rim.y), max(toon_rim.x, 0.00001)) // abs: a two-sided part's inside faces away and is no edge
+	rim := sample(matcap_texture, ball).rgb * toon_matcap_color + toon_rim_color * edge
+	if max(rim.x, max(rim.y, rim.z)) > 0.001 && toon_rim.z > 0.0 {
+		white := [3]f32{1.0, 1.0, 1.0}
+		rim = rim * lerp(white, light_toon(quat, v.view, white, white, toon_shading).rgb, toon_rim.z)
+	}
+	glow := light_emissive(v.uv)
+	color = [4]f32{color.x + rim.x + glow.x, color.y + rim.y + glow.y, color.z + rim.z + glow.z, surface.a}
+	if toon_outline.x > 0.0 {
+		// Where the width texture is black there is no line, and no shell either: left on the surface it would show through an open mesh's back
+		if sample_lod(outline_texture, v.uv, 0.0).x < 0.01 do discard()
+		line := toon_outline_color * lerp([3]f32{1.0, 1.0, 1.0}, color.rgb, toon_outline.z)
+		color = [4]f32{line.x, line.y, line.z, surface.a}
+	}
 	color = light_finish(color, v.view)
 	if color.a < render.alpha_cutoff do discard()
 	return color

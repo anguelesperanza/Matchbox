@@ -535,13 +535,20 @@ not a VRM works too: its parts have none, and are shaded with `mbi.model_setting
 - **Only the first sun shows the shade colour.** Other lights only add, or a second sun would light the side it cannot reach.
 - **A cast shadow is the shade colour too**, not a darkening of its own.
 - **Without a tonemap a surface gets no brighter than it was painted**, so a strong ambient does not bleach the skin.
+- **`rim`** is light along the edges, added on top: a thin one on VRoid's skin, hair and clothes. A matcap (a picture of a lit ball, for a painted-on
+  sheen) goes with it; VRoid's are all black, so they add nothing until a game gives a part one.
+- **`outline`** is a dark line round the part. VRoid gives the skin and clothes one 0.8 mm wide and the hair none, and keeps it off the eyes and mouth with a
+  picture. That is thin: at a distance it is less than a pixel. For a line as wide however far off the character is, a game sets
+  `mode = .SCREEN` and a `width` that is a share of the picture's height (0.004 is 4 pixels of 1000).
+- **An outline is a second draw of the part**, the mesh pushed out along its normals and inside out. It casts no shadow, and a see-through part, a
+  part drawn with no depth test and `render_model_instanced`'s copies have none.
 
 0.0's settings are changed to 1.0's as they are read; the two exports of one character come out the same to six digits.
 
 ## Not read from the file
 
 - **An expression's colours and texture shifts** (`materialValues`, `materialColorBinds`, `textureTransformBinds`): only its shapes are used. VRoid writes none.
-- **The rest of MToon**: the rim light, the matcap, outlines, the shading shift and shading grade textures and moving textures.
+- **The rest of MToon**: the shading shift, shading grade and rim multiply textures, and moving textures.
 - **`VRMC_node_constraint`**, twist bones that follow another, and **`meta`**, the author and licence.
 
 ## Related

@@ -491,3 +491,119 @@ the_toon_shader_draws_a_part_in_its_lit_or_its_shade_colour :: proc(t: ^testing.
 		testing.expectf(t, is_near(got, entry.want, 2), "%s: %v, not %v", entry.label, got, entry.want)
 	}
 }
+
+/*
+	The rim, the matcap and the outline, on a ball 8 units across in a picture 16 high, with the sun straight behind the eye. A row through its
+	middle is measured: the ball is pixels 4 to 11, and a line 2 units wide the two on each side of it
+*/
+@(test)
+the_toon_shader_draws_a_rim_and_an_outline :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device(OPTIONAL_ASSETS)
+	defer stop_device(saved)
+	if ok == false do return
+	sync.mutex_lock(&mbi_lock)
+	defer sync.mutex_unlock(&mbi_lock)
+	saved_lighting := mbi.lighting
+	defer mbi.lighting = saved_lighting
+	toon, loaded := load_shader_checked("mtoon")
+	if testing.expect(t, loaded, "optional/shaders/mtoon should load") == false do return
+	defer destroy_shader(toon)
+
+	target := create_render_target({width = SIZE, height = SIZE})
+	defer destroy_render_target(&target)
+	black, grey := [4]u8{0, 0, 0, 255}, [4]u8{128, 128, 128, 255}
+	black_texture, grey_texture := create_texture_from_pixels(&black, 1, 1, .POINT), create_texture_from_pixels(&grey, 1, 1, .POINT)
+	defer destroy_texture(black_texture)
+	defer destroy_texture(grey_texture)
+	ball := create_sphere_model(4)
+	defer destroy_model(ball)
+	ball.parts[0].color = {0, 0, 0.4, 1}
+	straight := Camera{position = {0, 0, 20}, target = {0, 0, 0}, up = {0, 1, 0}, view_height = 16, near = 0.1, far = 100, zoom = 1, projection = .ORTHOGRAPHIC}
+	// Far enough off that the ball is still about 8 pixels of 16, and a share of the height is still 2 of them
+	narrow := create_camera_3d({0, 0, 200}, {0, 0, 0}, math.to_degrees(2 * math.atan(f32(8.0 / 200))))
+
+	Case :: struct {
+		label:string,
+		toon:Toon_Material,
+		camera:Camera,
+		sun:bool,
+		tint:[4]f32,
+		outside, edge, middle:[4]u8, // pixels 2, 4 and 8 of the row
+	}
+	white, sky := [4]f32{1, 1, 1, 1}, [4]u8{0, 255, 0, 255}
+	body, line, red := [4]u8{0, 0, 102, 255}, [4]u8{204, 0, 102, 255}, [4]f32{1, 0, 0, 1}
+	base := Toon_Material{shade_color = {0, 0, 0}, toony = 0.9, shift = 0.9} // lit all over
+	world, screen, masked, hollow, glowing, dimmed, sheen := base, base, base, base, base, base, base
+	world.outline = {mode = .WORLD, width = 2, color = {0.8, 0, 0.4}}
+	screen.outline = {mode = .SCREEN, width = 0.125, color = {0.8, 0, 0.4}}
+	masked.outline = {mode = .WORLD, width = 2, color = {0.8, 0, 0.4}, width_texture = black_texture}
+	hollow.outline = {mode = .WORLD, width = 2, color = {1, 1, 1}, lighting = 1}
+	glowing.rim = {color = {0.5, 0, 0}, power = 100, lift = 0.6}
+	dimmed.rim = {color = {0.5, 0, 0}, power = 100, lift = 0.6, lighting = 1}
+	sheen.rim = {matcap_color = {1, 0, 0}, matcap_texture = grey_texture}
+	cases := []Case {
+		{"neither", base, straight, true, white, sky, body, body},
+		{"a line 2 units wide", world, straight, true, white, line, body, body},
+		{"the same as a share of the height", screen, straight, true, white, line, body, body},
+		{"the same share, in perspective", screen, narrow, true, white, line, body, body},
+		{"no width where the texture is black", masked, straight, true, white, sky, body, body},
+		{"a line in the surface's own colour", hollow, straight, true, white, body, body, body},
+		{"a tinted line", world, straight, true, red, {204, 0, 0, 255}, {0, 0, 0, 255}, {0, 0, 0, 255}},
+		{"a rim that keeps to the edge", glowing, straight, true, white, sky, {128, 0, 102, 255}, body},
+		{"a rim that shines in the dark", glowing, straight, false, white, sky, {128, 0, 0, 255}, {0, 0, 0, 255}},
+		{"a rim the lights dim", dimmed, straight, false, white, sky, {0, 0, 0, 255}, {0, 0, 0, 255}},
+		{"a matcap", sheen, straight, true, white, sky, {128, 0, 102, 255}, {128, 0, 102, 255}},
+	}
+	for entry in cases {
+		set_lights({create_directional_light({0, 0, -1})} if entry.sun else {})
+		set_lighting({enabled = true})
+		ball.parts[0].toon = entry.toon
+		render_target_start(&target, [4]f32{0, 1, 0, 1})
+		camera_start(entry.camera)
+		set_shader(toon)
+		render_model(ball, create_transform([3]f32{0, 0, 0}), entry.tint)
+		set_shader({})
+		camera_end()
+		render_target_end()
+		pixels := read_render_target_pixels(target, context.temp_allocator)
+		columns, names := [3]int{2, 4, 8}, [3]string{"outside", "edge", "middle"}
+		for want, index in ([3][4]u8{entry.outside, entry.edge, entry.middle}) {
+			got := read_pixel(pixels, columns[index], SIZE / 2)
+			testing.expectf(t, is_near(got, want, 2), "%s, %s: %v, not %v", entry.label, names[index], got, want)
+		}
+	}
+
+	// Which draws have one queued at all: a see-through part would show the shell through it, and with no depth test it would be on top
+	ball.parts[0].toon = world
+	Queued :: struct {
+		label:string,
+		tint:[4]f32,
+		blend:Maybe(Blend_Mode),
+		depth:Maybe(Depth_Mode),
+		want:int,
+	}
+	saved_draw_state := mbi.draw_state
+	defer mbi.draw_state = saved_draw_state
+	queued := []Queued {
+		{"an opaque part", white, nil, nil, 1},
+		{"a see-through tint", {1, 1, 1, 0.5}, nil, nil, 0},
+		{"a forced blend", white, .ADDITIVE, nil, 0},
+		{"no depth test", white, nil, .DISABLED, 0},
+	}
+	for entry in queued {
+		render_target_start(&target, [4]f32{0, 1, 0, 1})
+		camera_start(straight)
+		mbi.draw_state.blend, mbi.draw_state.depth = entry.blend, entry.depth
+		set_shader(toon)
+		render_model(ball, create_transform([3]f32{0, 0, 0}), entry.tint)
+		outlines := 0
+		for item in mbi.opaque_items do if item.is_outline do outlines += 1
+		for item in mbi.transparent_items do if item.is_outline do outlines += 1
+		testing.expectf(t, outlines == entry.want, "%s: %d outlines, not %d", entry.label, outlines, entry.want)
+		set_shader({})
+		mbi.draw_state = saved_draw_state
+		camera_end()
+		render_target_end()
+	}
+}

@@ -102,9 +102,12 @@ load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -
 	// glow stays sRGB, which leaves its normals a little off rather than its colours wrong
 	linear := make([]bool, len(data.images), context.temp_allocator)
 	for part in data.parts do if normal, has_normal := part.normal_image.?; has_normal && normal >= 0 do linear[normal] = true
+	// So is a toon outline's width
+	for part in data.parts do if outline, has_outline := part.outline_image.?; has_outline && outline >= 0 do linear[outline] = true
 	for part in data.parts {
 		if part.image >= 0 do linear[part.image] = false
 		if shade, has_shade := part.shade_image.?; has_shade && shade >= 0 do linear[shade] = false
+		if matcap, has_matcap := part.matcap_image.?; has_matcap && matcap >= 0 do linear[matcap] = false
 		if emissive, has_emissive := part.emissive_image.?; has_emissive && emissive >= 0 do linear[emissive] = false
 	}
 	textures := make([]Texture, len(data.images))

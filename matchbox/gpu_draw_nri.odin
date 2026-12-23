@@ -416,12 +416,13 @@ get_gpu_pipeline :: proc(key: Gpu_Pipeline_Key) -> ^nri.Pipeline {
 		{stage = {.VERTEX_SHADER}, bytecode = raw_data(program.vertex), size = u64(len(program.vertex)), entryPointName = program.vertex_entry},
 		{stage = {.FRAGMENT_SHADER}, bytecode = raw_data(program.fragment), size = u64(len(program.fragment)), entryPointName = program.fragment_entry},
 	}
+	culls := [Cull_Mode]nri.CullMode{.BACK = .BACK, .NONE = .NONE, .FRONT = .FRONT}
 	description := nri.GraphicsPipelineDesc{
 		pipelineLayout = gpu.draw.layout,
 		vertexInput = vertex_input_pointer,
 		inputAssembly = {topology = .LINE_LIST if key.lines else .TRIANGLE_LIST},
 		// Counter-clockwise is the front, as the D3D11 path's FrontCounterClockwise
-		rasterization = {fillMode = .SOLID, cullMode = .BACK if key.cull == .BACK else .NONE, frontCounterClockwise = true},
+		rasterization = {fillMode = .SOLID, cullMode = culls[key.cull], frontCounterClockwise = true},
 		multisample = &multisample,
 		outputMerger = {colors = &color, colorNum = color_count, depth = depth_state, stencil = stencil_state, depthStencilFormat = key.depth_format},
 		shaders = &shaders[0],

@@ -11,6 +11,7 @@ package matchbox
 import "core:os"
 import "core:sys/android"
 import glue "core:sys/android/native_app_glue"
+import "core:time"
 
 @(private)
 Platform_State :: struct {
@@ -22,11 +23,22 @@ Platform_State :: struct {
 	frame_pacing:Frame_Pacing, // set_target_frame_rate (frame_pacing_android.odin)
 	gamepads:[MAX_GAMEPADS]Gamepad_State, // by id (gamepad_android.odin)
 	warned_gaps:bit_set[Android_Gap], // warn_android_gap's, so each gap is logged once a run
+	audio_output:Audio_Output, // the thread that feeds the speakers (audio_android.odin)
+	audio_output_settings:Audio_Output_Settings,
 	log_file:^os.File, // matchbox_log.txt in the app's external files folder: print's lines and the logger's (window_android.odin)
 }
 
 /*Platform_State's initial values, part of BACKEND_DEFAULTS*/
-PLATFORM_DEFAULTS :: Platform_State{}
+PLATFORM_DEFAULTS :: Platform_State {
+	audio_output_settings = {
+		buffer = 20 * time.Millisecond,
+		step = 5 * time.Millisecond,
+		stall = 500 * time.Millisecond,
+		device_check = time.Second,
+		silent_step = 100 * time.Millisecond,
+		priority = -16,
+	},
+}
 
 /*
 	What a PC game may call that a phone has nothing for. Each is declared and does the nearest thing, logging one
@@ -38,7 +50,6 @@ Android_Gap :: enum {
 	WINDOW, // the window's mode, size, position, title and icon: an app is given the screen
 	CURSOR, // no pointer to shape, hide, move or lock
 	SHELL, // open_folder: a phone has no file browser
-	AUDIO, // no sound yet (#149)
 }
 
 @(private)

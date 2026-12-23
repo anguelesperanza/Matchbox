@@ -325,6 +325,7 @@ Vita:  vita_check.bat
 Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:android -minimum-os-version:29   (ODIN_ANDROID_NDK set)
        android_build.bat examples\android-check     -> androidcheck.apk; add `install` to put it on the phone adb has
        android_build.bat examples\android-ui        -> androidui.apk; the UI widgets (ui*.odin), the soft keyboard, clipboard, a link, rumble
+       android_build.bat examples\audio-check       -> audiocheck.apk; the same tones on the phone, "failures 0" on screen (audio_android.odin)
        android_build.bat examples\touch-check       -> touchcheck.apk; every finger (touch.odin): a ring a finger, the pinch
        android_build.bat examples\touch-controls    -> touchcontrols.apk; on-screen stick, d-pad and buttons as pad 0 (ui.odin)
        save-check (every target; 3ds_build, vita_build, android_build) -> run it twice: the second says "run 2" (save.odin)

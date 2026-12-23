@@ -45,7 +45,9 @@ poll_events :: proc() {
 
 	process_looper_events(wait = false)
 	if mbi.window == nil && mbi.app.destroyRequested == 0 {
+		set_audio_output_paused(true)
 		for mbi.window == nil && mbi.app.destroyRequested == 0 do process_looper_events(wait = true)
+		set_audio_output_paused(false)
 		// The time away is not a frame: without this the first frame back would move everything by minutes
 		mbi.clock.ticked = false
 		mbi.frame_pacing.next_deadline = 0

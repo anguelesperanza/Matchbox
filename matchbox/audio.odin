@@ -22,7 +22,8 @@ package matchbox
 
 	It reads WAV and OGG. MP3 is not read: tools/mp3towav makes a WAV of one.
 
-	Sound comes out on PC (audio_windows.odin). On Android and the handhelds every call is there and silent, with one warning.
+	Sound comes out on PC (audio_windows.odin) and Android (audio_android.odin). On the handhelds every call is there and
+	silent, with one warning.
 
 	This file is what no target owns: the types, the WAV reader, and the mixer, which adds the voices into one stereo stream
 	and never touches a device. So a test can mix into a slice and read the numbers, and a target's own audio only has to

@@ -13,7 +13,8 @@ package audio_check
 
 		check: audio-check, failures 0
 
-	On a target with no sound yet it says so instead. ESCAPE, START or SELECT quits; SPACE or A plays the tone again.
+	On a target with no sound yet it says so instead. ESCAPE, START or SELECT quits; SPACE, A or a tap plays the tone again,
+	which is how to hear that the sound follows headphones being connected or taken away.
 */
 
 import "core:fmt"
@@ -88,14 +89,15 @@ main :: proc() {
 	for mb.is_running() {
 		mb.poll_events()
 		if mb.is_key_pressed(.ESCAPE) || mb.is_gamepad_pressed(.START) || mb.is_gamepad_pressed(.SELECT) do mb.stop_running()
-		if mb.is_key_pressed(.SPACE) || mb.is_gamepad_pressed(.FACE_DOWN) do mb.play_audio(tone)
+		if mb.is_key_pressed(.SPACE) || mb.is_gamepad_pressed(.FACE_DOWN) || mb.is_mouse_pressed(.LEFT) do mb.play_audio(tone)
 
 		step_time += mb.get_delta_time()
 		if step >= 0 && step < len(STEPS) - 1 && mb.is_audio_playing(voice) do lasted = step_time
 		if step == 3 do mb.set_audio_position(voice, [2]f32{step_time * 10, 0})
 		if step == 5 && step_time > 0.5 do mb.stop_audio(voice)
 
-		if step < 0 || (step < len(STEPS) - 1 && step_time > 1.3) {
+		// The first waits a second: Bluetooth headphones take a third of one to wake, and play the sound that woke them late
+		if (step < 0 && step_time > 1) || (step >= 0 && step < len(STEPS) - 1 && step_time > 1.3) {
 			if step >= 0 && !silent {
 				wanted:f32 = 0.5 if step == 5 else 1
 				report(&failures, abs(lasted - wanted) < 0.08, fmt.tprintf("%s: lasted %.3f s, wanted %.1f", STEPS[step], lasted, wanted))
@@ -117,7 +119,7 @@ main :: proc() {
 		mb.clear_background({0.08, 0.08, 0.1, 1})
 		mb.screen_start()
 		corner := mb.calculate_anchor_position(.TOP_LEFT, {8 * scale, -20 * scale})
-		mb.render_text(font, "no sound on this target yet" if silent else STEPS[step], corner)
+		mb.render_text(font, "no sound on this target yet" if silent else STEPS[max(step, 0)], corner)
 		if step == len(STEPS) - 1 do mb.render_text(font, fmt.tprintf("failures %v", failures), corner - {0, 16 * scale, 0})
 		mb.screen_end()
 		mb.render_end()

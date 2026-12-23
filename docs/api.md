@@ -49,7 +49,7 @@ load_animation_source :: proc(path:string, rest_pose_path := "") -> (source:Anim
 destroy_animation_source :: proc(source:Animation_Source)
 retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animation_Source, options:Retarget_Options = {}) -> (added:int)
 
-// Heard on PC only for now; on Android and the handhelds the same calls are silent and warn once. WAV and OGG
+// Heard on PC and Android for now; on the handhelds the same calls are silent and warn once. WAV and OGG
 // Types: Audio, Audio_Voice, Audio_Settings{looping, volume, position, attenuation}, Audio_Attenuation{model, minimum_distance, maximum_distance, rolloff}
 load_audio :: proc(filename:string) -> (audio:Audio)
 load_audio_checked :: proc(filename:string) -> (audio:Audio, ok:bool)

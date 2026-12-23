@@ -163,6 +163,17 @@ for /f "delims=" %%r in ('odin root') do set "ODIN_FOLDER=%%r"
 arm-vita-eabi-gcc -c "%ODIN_FOLDER%vendor\stb\src\stb_vorbis.c" -o "%BUILD%\stb_vorbis.o" %ARCH% -O2 -w
 if errorlevel 1 goto :fail
 :: ---------------------------------------------------------------
+:: Box3D, for a game that calls it and no other: its functions are named in the assembly then.
+:: tools\build_box3d.ps1 makes the library the first time
+:: ---------------------------------------------------------------
+set BOX3D=
+findstr /m /c:"b3CreateWorld" "%ODINASM%\*.odin.s" >nul 2>nul
+if not errorlevel 1 (
+    pwsh -NoProfile -File tools\build_box3d.ps1 -Target vita
+    if errorlevel 1 goto :fail
+    set BOX3D=native\vita\libbox3d.a -Wl,--no-enum-size-warning
+)
+:: ---------------------------------------------------------------
 :: Link ELF (stub libs resolve SCE imports at load time)
 :: ---------------------------------------------------------------
 set OBJ=
@@ -175,7 +186,7 @@ echo Linking ELF...
 :: appends its SCE metadata to the code segment without checking that it fits; when
 :: the code ended just below a 64 KiB boundary it overflowed and the tool crashed
 :: (exit -1073740940, then "Cannot generate module NID" from vita-make-fself).
-arm-vita-eabi-gcc -o "%BUILD%\%TARGET%.elf" %OBJ% %ARCH% -Wl,-q -Wl,--defsym,__sce_headroom=0x10000 ^
+arm-vita-eabi-gcc -o "%BUILD%\%TARGET%.elf" %OBJ% %BOX3D% %ARCH% -Wl,-q -Wl,--defsym,__sce_headroom=0x10000 ^
     -lSceDisplay_stub -lSceGxm_stub -lSceSysmodule_stub -lSceCtrl_stub -lSceTouch_stub -lSceMotion_stub -lSceKernelThreadMgr_stub -lSceIofilemgr_stub -lSceAudio_stub ^
     -lScePgf_stub -lScePvf_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceAppUtil_stub -lScePower_stub -lSceSysmem_stub -lSceLibKernel_stub ^
     -lpng16 -lz -lm

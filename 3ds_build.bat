@@ -276,13 +276,24 @@ arm-none-eabi-gcc -c "%ODIN_FOLDER%vendor\stb\src\stb_vorbis.c" -o "%BUILD%\stb_
     -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -O2 -w
 if errorlevel 1 goto :fail
 :: ---------------------------------------------------------------
+:: Box3D, for a game that calls it and no other: its functions are named in the assembly then.
+:: tools\build_box3d.ps1 makes the library the first time
+:: ---------------------------------------------------------------
+set BOX3D=
+findstr /m /c:"b3CreateWorld" "%ODINASM%\*.odin.s" >nul 2>nul
+if not errorlevel 1 (
+    pwsh -NoProfile -File tools\build_box3d.ps1 -Target 3ds
+    if errorlevel 1 goto :fail
+    set BOX3D=native\3ds\libbox3d.a -Wl,--no-enum-size-warning
+)
+:: ---------------------------------------------------------------
 :: Collect all object files and link ELF
 :: ---------------------------------------------------------------
 set OBJ=
 for %%f in (%BUILD%\*.o) do set OBJ=!OBJ! %%f
 echo.
 echo Linking ELF...
-arm-none-eabi-gcc -o "app.elf" %OBJ% ^
+arm-none-eabi-gcc -o "app.elf" %OBJ% %BOX3D% ^
     -L"%DEVKITPRO%\libctru\lib" ^
     -lcitro3d -lctru -lm ^
     -specs=3dsx.specs ^

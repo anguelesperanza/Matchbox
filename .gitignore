@@ -21,6 +21,8 @@ assets/**
 build/
 romfs/
 odin_asm/
+# tools/build_box3d.ps1 builds Box3D for the handhelds here, from the source Odin ships
+native/
 *.elf
 *.smdh
 *.3dsx

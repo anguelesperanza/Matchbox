@@ -78,6 +78,9 @@ Gpu_Swapchain :: struct {
 	size: [2]u32,
 	textures: [MAX_SWAPCHAIN_TEXTURES]Gpu_Swapchain_Texture,
 	texture_count: u32,
+	waitable: bool, // made so that wait_for_gpu_present (present_wait_windows.odin) can wait on it: PC, with vsync on
+	present_id: u64, // the last frame handed to QueuePresent, counted from 1; 0 before the first
+	waits_owed: int, // how many times wait_for_gpu_present has still to wait: once a frame, and once more for the first
 }
 
 @(private)
@@ -242,6 +245,10 @@ on_gpu_abort :: proc "c" (user: rawptr) {
 create_gpu_swapchain :: proc(size: [2]u32) {
 	gpu := &mbi.gpu
 	swapchain := &gpu.swapchain
+	// Only the PC's poll_events waits (events_windows.odin), and a waitable swapchain nobody waits on is no use
+	swapchain.waitable = ODIN_OS == .Windows && !mbi.vsync_off && gpu.core.GetDeviceDesc(gpu.device).features.waitableSwapChain
+	flags := nri.SwapChainBits{.ALLOW_TEARING} if mbi.vsync_off else {.VSYNC} // set_vsync; tearing is what makes vsync off show a frame at once rather than queue it
+	if swapchain.waitable do flags += {.WAITABLE}
 	description := nri.SwapChainDesc{
 		window = get_swapchain_window(), // the platform's: an HWND on PC, an ANativeWindow on Android
 		queue = gpu.queue,
@@ -249,8 +256,8 @@ create_gpu_swapchain :: proc(size: [2]u32) {
 		height = nri.Dim_t(size[1]),
 		textureNum = mbi.gpu_settings.swapchain_texture_count,
 		format = .BT709_G22_8BIT, // plain 8-bit; NRI picks the RGBA or BGRA layout the backend has
-		flags = {.ALLOW_TEARING} if mbi.vsync_off else {.VSYNC}, // set_vsync; tearing is what makes vsync off show a frame at once rather than queue it
-		queuedFrameNum = MAX_GPU_FRAMES,
+		flags = flags,
+		queuedFrameNum = 1 if swapchain.waitable else MAX_GPU_FRAMES, // one waiting to be shown is what keeps the wait short
 	}
 	ensure(gpu.swapchain_interface.CreateSwapChain(gpu.device, &description, &swapchain.handle) == .SUCCESS, "CreateSwapChain failed")
 
@@ -274,6 +281,7 @@ destroy_gpu_swapchain :: proc() {
 	gpu := &mbi.gpu
 	swapchain := &gpu.swapchain
 	if swapchain.handle == nil do return
+	when ODIN_OS == .Windows do finish_present_wait()
 	for i in 0 ..< swapchain.texture_count {
 		gpu.core.DestroyFence(swapchain.textures[i].acquire_semaphore)
 		gpu.core.DestroyFence(swapchain.textures[i].release_semaphore)
@@ -540,7 +548,10 @@ end_gpu_frame :: proc() {
 	}
 	ensure(gpu.core.QueueSubmit(gpu.queue, &submit) == .SUCCESS, "QueueSubmit failed")
 	gpu.frame_index += 1
-	result := gpu.swapchain_interface.QueuePresent(gpu.swapchain.handle, swapchain_texture.release_semaphore, 0)
+	gpu.swapchain.present_id += 1
+	// A new swapchain starts out with one frame's room to spare. Left there, every frame would be shown one later than it could
+	gpu.swapchain.waits_owed += 2 if gpu.swapchain.present_id == 1 else 1
+	result := gpu.swapchain_interface.QueuePresent(gpu.swapchain.handle, swapchain_texture.release_semaphore, gpu.swapchain.present_id)
 	if result == .OUT_OF_DATE do mbi.did_resize = true
 	else do ensure(result == .SUCCESS, "QueuePresent failed")
 	show_window()
@@ -551,6 +562,7 @@ destroy_gpu :: proc() {
 	gpu := &mbi.gpu
 	if gpu.device == nil do return
 	gpu.core.QueueWaitIdle(gpu.queue)
+	when ODIN_OS == .Windows do stop_present_wait_thread()
 	destroy_frame_target()
 	destroy_gpu_swapchain()
 	destroy_gpu_draw_state()

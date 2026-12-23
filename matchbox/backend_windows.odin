@@ -7,6 +7,7 @@ package matchbox
 	messages, the cursors and icon Windows hands out, GameInput's pads, and the waitable timer frame pacing sleeps on
 */
 
+import "core:time"
 import win "core:sys/windows"
 
 import gi "vendor:windows/GameInput"
@@ -21,6 +22,8 @@ Platform_State :: struct {
 	cursors:[Cursor_Shape]win.HCURSOR, // loaded at init; nil until then, and WM_SETCURSOR leaves the cursor alone while one is nil
 	frame_pacing: Frame_Pacing, // set_target_frame_rate and the wait it makes poll_events do (frame_pacing_windows.odin)
 	frame_pacing_settings: Frame_Pacing_Settings,
+	present_wait: Present_Wait, // the wait for the monitor vsync makes poll_events do (present_wait_windows.odin)
+	present_wait_settings: Present_Wait_Settings,
 
 	// GameInput
 	input:^gi.IGameInput,
@@ -31,4 +34,5 @@ Platform_State :: struct {
 PLATFORM_DEFAULTS :: Platform_State {
 	// The high-resolution timer wakes within about half a millisecond; the rest is spun, which costs a core for that long
 	frame_pacing_settings = {spin_seconds = 0.001},
+	present_wait_settings = {timeout = 100 * time.Millisecond}, // several frames at any monitor rate, and still short of what feels like a freeze
 }

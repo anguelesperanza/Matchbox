@@ -301,6 +301,7 @@ add_typed_unit :: proc(unit: u16) {
 /*Process the events sent to the window (events/inputs/etc)*/
 poll_events :: proc() {
 
+	wait_for_gpu_present() // vsync's wait, before anything is read so the frame shows the newest input
 	wait_for_next_frame() // set_target_frame_rate's cap, before the clock is read so delta time includes the wait
 	tick_clock(&mbi.clock, read_performance_counter())
 

@@ -68,6 +68,8 @@ Matchbox_Info :: struct {
 	ui:UI_State, // the UI toolkit's pointer, scale, fonts and frame (ui.odin)
 	save_folder:string, // where save_bytes writes, ending in a slash; set by init from its title, empty before (save.odin)
 	clock:Clock, // frame timing, sampled by poll_events (clock.odin)
+	physics:Physics_State, // the world bodies live in; empty until create_physics (physics.odin)
+	physics_settings:Physics_Settings,
 	graphics_api:Maybe(Graphics_Api), // what set_graphics_api forced; nil for the default, D3D12 then D3D11 (graphics_api.odin)
 	// The logger init used: the game's own if its context had one, otherwise one init made (logger.odin). Matchbox's own
 	// messages fall back to it; a game takes it with `context.logger = mb.mbi.logger` for its own `log` calls
@@ -99,6 +101,7 @@ mbi := Matchbox_Info {
 			line_spacing = 0.15,
 		},
 	},
+	physics_settings = {longest_step = 1.0 / 30, most_steps = 4},
 	screen_settings = {
 		default_height = 12,
 		bottom_screen_aspect = 320.0 / 240.0,

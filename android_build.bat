@@ -71,18 +71,13 @@ echo ^</manifest^>
 :: Odin builds Android code only as a shared library. --no-undefined makes a missing
 :: symbol (an NRI one, say) a link error here rather than a crash on the phone
 :: ---------------------------------------------------------------
-:: Box3D, for a game that imports it and no other. Odin's bindings look for a library in Odin's own folder, which has none for
-:: Android, and stop the build; BOX3D_SHARED makes them ask the linker for "box3d" instead, which finds the static one built here
-set BOX3D=
-set LINK=-Wl,--no-undefined
-findstr /s /m /c:"vendor:box3d" "%GAME_DIR%\*.odin" >nul 2>nul
-if not errorlevel 1 (
-    pwsh -NoProfile -File tools\build_box3d.ps1 -Target android
-    if errorlevel 1 exit /b 1
-    set BOX3D=-define:BOX3D_SHARED=true
-    set "LINK=!LINK! -L%CD:\=/%/native/android"
-)
-odin build "%GAME_DIR%" %BOX3D% -target:linux_arm64 -subtarget:android -minimum-os-version:29 -build-mode:shared -out:%APP%\lib\arm64-v8a\libgame.so -extra-linker-flags:"%LINK%"
+:: Box3D, which Matchbox's physics imports. Odin's bindings look for a library in Odin's own folder, which has none for Android, and
+:: stop the build even of a game with no physics; BOX3D_SHARED makes them ask the linker for "box3d" instead, which finds the static
+:: one built here (once per Odin version). A game with no physics never asks, and carries none of it
+pwsh -NoProfile -File tools\build_box3d.ps1 -Target android
+if errorlevel 1 exit /b 1
+set "LINK=-Wl,--no-undefined -L%CD:\=/%/native/android"
+odin build "%GAME_DIR%" -define:BOX3D_SHARED=true -target:linux_arm64 -subtarget:android -minimum-os-version:29 -build-mode:shared -out:%APP%\lib\arm64-v8a\libgame.so -extra-linker-flags:"%LINK%"
 if errorlevel 1 exit /b 1
 odin bundle android %APP% -minimum-os-version:29 -out:%NAME%.apk
 if errorlevel 1 exit /b 1

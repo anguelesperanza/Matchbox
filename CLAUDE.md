@@ -10,7 +10,7 @@
 > 2026-12-07 the build section was brought up to date for NRI; on 2026-12-13 the logging note in "Practical notes" changed;
 > on 2026-12-16 Android (NRI's Vulkan, sharing the PC's `*_nri.odin` files) joined the build section;
 > on 2026-12-23 the user decided `eko`, `tether` and `Guidebook` become part of `package matchbox` here, not packages of their
-> own as the body below says. Audio (`audio*.odin`, its state in `mbi`) is done that way.
+> own as the body below says. Audio (`audio*.odin`) and physics (`physics.odin`), their state in `mbi`, are done that way.
 
 # Working in Matchbox
 
@@ -303,13 +303,13 @@ the G2 brief until 2026-11-29; they are kept here because the handoff is now
 rewritten for each session and would lose them.
 
 **Check everything.** Run these after any change, on every target. The
-counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 2026-12-23, with audio and VRM).
+counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 2026-12-23, with audio, VRM and physics).
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (498 pass)
+       odin test matchbox                           (512 pass)
        odin test tools/mbsc                         (151 pass; needs an Odin with commit dc767b601, December 2026, whose core:odin/ast has Range_Stmt.unroll)
-       odin test matchbox/level                     (71 pass)
+       odin test matchbox/level                     (72 pass)
        odin build examples/audio-check              -> plays a tone 6 ways and a stream, and times them; "check: audio-check, failures 0"
        odin check examples/animation-layers         (a VRoid character with a reload over its walk; its two files are not committed, see its main.odin)
        odin build examples/shia-test ; odin check demo.odin -file
@@ -325,7 +325,7 @@ Vita:  vita_check.bat
        vita_check.bat examples\handheld-boot
        vita_build.bat examples\audio-check          -> MyGame.vpk; "check: audio-check, failures 0" in ux0:data/matchbox.log
        vita_build.bat examples\handheld-boot        -> MyGame.vpk; four boot: lines in Vita3K
-Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:android -minimum-os-version:29   (ODIN_ANDROID_NDK set)
+Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:android -minimum-os-version:29 -define:BOX3D_SHARED=true   (ODIN_ANDROID_NDK set; the define since physics: Odin has no Box3D for Android)
        android_build.bat examples\android-check     -> androidcheck.apk; add `install` to put it on the phone adb has
        android_build.bat examples\android-ui        -> androidui.apk; the UI widgets (ui*.odin), the soft keyboard, clipboard, a link, rumble
        android_build.bat examples\audio-check       -> audiocheck.apk; the same tones on the phone, "failures 0" on screen (audio_android.odin)

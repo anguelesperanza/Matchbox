@@ -3,8 +3,8 @@ package physics_check
 /*
 	Physics check
 	=============
-	Whether Box3D, which Odin ships as `vendor:box3d`, runs on every target, and how long its step takes (#153). It calls the library itself: Matchbox has
-	no physics of its own yet.
+	Whether physics runs on every target, and how long its step takes (#153, #154). check_matchbox_physics asks Matchbox's own procedures (physics.odin). The
+	rest calls Box3D itself, which a game never needs to: the timing wants sleeping off, and the calls' own answers show a wrong calling convention.
 
 	First a few answers are checked, chosen for how they cross from Odin to C: floats by value, a small and a large struct returned, a
 	quaternion, a ray. A wrong calling convention gives garbage there and nothing else says so. Then scenes run for two seconds each, a step
@@ -27,6 +27,7 @@ import "core:math"
 import "core:math/linalg"
 
 import mb "../../matchbox"
+import "../../matchbox/level"
 import b3 "vendor:box3d"
 
 STEPS :: 120 // two seconds a scene; the first quarter, while things land, is not timed
@@ -154,6 +155,51 @@ check_calls :: proc(failures:^int) {
 	check(failures, ray.hit && is_near(ray.point, {0, 0.4, 0}, 0.02) && is_near(ray.normal, {0, 1, 0}), "a ray finds its top", ray.point)
 }
 
+/*Matchbox's physics as a game uses it: a level's floor and crate, a player that walks and falls, a ray, and a crate picked up and put down*/
+check_matchbox_physics :: proc(failures:^int) {
+	is_near :: proc(a, b:[3]f32, by:f32 = 0.03) -> bool {
+		return linalg.length(a - b) < by
+	}
+	Category :: enum {
+		WORLD,
+		PLAYER,
+	}
+	Categories :: bit_set[Category; u64]
+	world, player_category := mb.get_category_bits(Categories{.WORLD}), mb.get_category_bits(Categories{.PLAYER})
+
+	mb.create_physics()
+	defer mb.destroy_physics()
+	floor := level.create_collider_body({kind = .BOX, offset = {0, -0.5, 0}, half_extents = {50, 0.5, 50}, rotation = 1, density = 1, friction = 0.6}, world)
+	crate := mb.create_box_body(position = {0, 2, 0}, half_extents = {0.25, 0.25, 0.25}, offset = {0, 0.25, 0}, type = .DYNAMIC, category = world, rotation = linalg.quaternion_angle_axis_f32(math.PI / 2, {0, 1, 0}))
+	player := mb.create_capsule_body(position = {4, 3, 0}, radius = 0.4, type = .DYNAMIC, category = player_category, friction = 0, locks = {.ANGULAR_X, .ANGULAR_Y, .ANGULAR_Z})
+	for _ in 0 ..< 120 {
+		mb.set_body_linear_velocity(&player, {1, mb.get_body_linear_velocity(&player).y, 0})
+		mb.update_physics(1.0 / 60)
+	}
+	check(failures, is_near(mb.get_body_origin(&crate), {}), "mb: a crate is drawn on the floor", mb.get_body_origin(&crate))
+	turn := mb.get_body_rotation(&crate)
+	check(failures, abs(abs(turn.y) - 0.7071) < 0.01, "mb: and is still turned", turn)
+	check(failures, is_near(mb.get_body_position(&player), {6, 0.9, 0}, 0.06), "mb: a player walks and falls", mb.get_body_position(&player))
+
+	down := mb.Ray{{6, 5, 0}, {0, -1, 0}}
+	seen := mb.cast_ray(down, 10)
+	check(failures, mb.is_body_hit(seen, &player) && is_near(seen.point, {6, 1.8, 0}, 0.08), "mb: a ray sees the player", seen.point)
+	seen = mb.cast_ray(down, 10, world)
+	check(failures, mb.is_body_hit(seen, &floor) && is_near(seen.normal, {0, 1, 0}), "mb: and not through its mask", seen.normal)
+	check(failures, mb.cast_ray(down, 1).hit == false, "mb: nor past its distance", false)
+
+	for _ in 0 ..< 30 {
+		mb.hold_body(&crate, {-3, 2, 1})
+		mb.update_physics(1.0 / 60)
+	}
+	check(failures, is_near(mb.get_body_position(&crate), {-3, 2, 1}), "mb: a held crate stays", mb.get_body_position(&crate))
+	placed := mb.place_body(&crate, mb.cast_ray({{-5, 3, 0}, {0, -1, 0}}, 10, world))
+	for _ in 0 ..< 60 do mb.update_physics(mb.get_delta_time() if mb.get_delta_time() > 0 else 1.0 / 60)
+	check(failures, placed && is_near(mb.get_body_position(&crate), {-5, 0.25, 0}), "mb: and is put down", mb.get_body_position(&crate))
+	mb.destroy(&crate)
+	check(failures, crate == {}, "mb: and is taken out", crate.id)
+}
+
 main :: proc() {
 	mb.init("Matchbox physics check", 960, 544)
 	defer mb.shutdown()
@@ -170,6 +216,7 @@ main :: proc() {
 
 	failures := 0
 	check_calls(&failures)
+	check_matchbox_physics(&failures)
 
 	scenes := [?]Scene {
 		{"a game", 5, true},

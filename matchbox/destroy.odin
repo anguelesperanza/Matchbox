@@ -30,4 +30,5 @@ destroy :: proc {
 	destroy_tilemap,
 	destroy_skinned_piece,
 	destroy_spring_bones,
+	destroy_body,
 }

@@ -8,58 +8,18 @@ package level
 	the walls that were built in the editor. Stargate's `level_editor_plan.md`
 	section 5.21 is the design.
 
-	**The level describes bodies; it does not make them.** Nothing here imports
-	Tether, and nothing here imports `vendor:box3d`. `get_level_colliders` hands
-	back a list of `Collider_Description`, each one a world-space description of a body
-	that does not exist yet, and the game makes it:
+	**The level describes bodies, and makes one when asked.** `get_level_colliders`
+	hands back a list of `Collider_Description`, each a world-space description of
+	a body that does not exist yet:
 
 		for description in level.get_level_colliders(&yard, context.temp_allocator) {
-			switch description.kind {
-			case .BOX:
-				tether.create_box_body(
-					position     = description.position,
-					offset       = description.offset,
-					half_extents = description.half_extents,
-					rotation     = description.rotation,
-					type         = tether.Body_Type(description.body),
-					density      = description.density,
-					friction     = description.friction,
-				)
-			case .CAPSULE:
-				tether.create_capsule_body(
-					position    = description.center,
-					radius      = description.radius,
-					half_height = description.half_height,
-					rotation    = description.rotation,
-					type        = tether.Body_Type(description.body),
-					density     = description.density,
-					friction    = description.friction,
-				)
-			}
+			level.create_collider_body(description)
 		}
 
-	**Why not build the bodies here.** Tether is a Matchbox package now --
-	`matchbox/tether`, which this file could reach as `../tether` -- so the
-	original reason, that it was a path out of the repository, went away on
-	2026-09-17 when it moved in. Two reasons did not, and the first is enough on
-	its own:
-
-	- **Importing `tether` here would link Box3D into every game that loads a
-	  level.** `level` is what a game imports to draw a scene somebody built in
-	  an editor, and plenty of those never want physics at all. That is the same
-	  cost that keeps `tether` out of `package matchbox` in the first place
-	  (CLAUDE.md, Scope), and it does not get cheaper by being paid one package
-	  further in.
-	- **A description survives a game that uses something else**, or nothing.
-	  `Collider_Description` is a box and a capsule in world space; it names no solver.
-
-	The price is ten lines per game, which is `tether.md`'s "Colliders from a
-	level" and, run for real, Stargate's `editor/collision.odin`.
-
-	**If those ten lines ever want a home**, it is a small package of its own
-	importing both -- not this one, and not `tether`, since `tether` importing
-	`level` would link Matchbox into a game that only wanted physics. Nobody has
-	written the same ten lines twice yet, so nobody has needed it.
+	Loading a level makes none by itself. The game may want only some of them,
+	a category on each, or to keep the bodies to take them out again when the
+	next level loads. It also keeps Box3D out of a game that loads levels and
+	has no physics: only a game that calls `create_collider_body` links it.
 
 	**A collider is not a shape** (shape.odin). A shape is an area the game asks
 	questions about -- is the player inside this trigger, where is this camera
@@ -70,7 +30,7 @@ package level
 	trigger area is a shape with no collider, a wall is a collider with no
 	shape, and a crate that is both solid and watched for carries both.
 
-	**Box and capsule, because that is what Tether has.** A collider kind this
+	**Box and capsule, because that is what physics has.** A collider kind this
 	package invented but nothing could build would be a field the editor offers
 	and a game silently drops.
 */
@@ -94,16 +54,19 @@ Collider_Kind :: enum {
 /*
 	What the solver is to do with the body.
 
-	The names and their order are Tether's `Body_Type`, so that a game converts
-	with a cast rather than a switch that could fall out of step with it. The
-	editor's `collision_test.odin` asserts the two agree, which is the only
-	place both packages are in scope at once.
+	The names and their order are `mb.Physics_Body_Type`'s, so converting is a
+	cast; the asserts below hold them together. A type of its own because its
+	names are written in level files.
 */
 Collider_Body :: enum {
 	STATIC,    // never moves, still collides -- floors, walls, scenery
 	KINEMATIC, // moved by the game, pushes dynamic bodies, pushed by nothing
 	DYNAMIC,   // moved by the solver -- gravity, contacts, velocity
 }
+
+#assert(int(Collider_Body.STATIC) == int(mb.Physics_Body_Type.STATIC))
+#assert(int(Collider_Body.KINEMATIC) == int(mb.Physics_Body_Type.KINEMATIC))
+#assert(int(Collider_Body.DYNAMIC) == int(mb.Physics_Body_Type.DYNAMIC))
 
 /*
 	A collider on an entity: a shape, a size and how the solver treats it.
@@ -117,12 +80,12 @@ Collider_Body :: enum {
 	so one colour for all of them says as much as a colour each, and leaving it
 	out keeps four numbers per collider out of every level file.
 
-	**No category, and no motion locks.** Tether has both, and a level has no use
+	**No category, and no motion locks.** Physics has both, and a level has no use
 	for either yet: a ray's mask is the game's own enum, which a level cannot
 	know, and the mapping a game actually writes is one line off the body type
-	(`tether.md`: scenery when static, a prop when dynamic). Locks belong to
+	(scenery when static, a prop when dynamic). Locks belong to
 	the player's capsule, which the game makes and the level never sees. Each
-	arrives here when a level needs it rather than because Tether has it.
+	arrives here when a level needs it rather than because physics has it.
 */
 Collider_Component :: struct {
 	kind: Collider_Kind,
@@ -139,11 +102,11 @@ Collider_Component :: struct {
 	// `fit_collider_to_model` fills this in from the model's own bounds.
 	offset: [3]f32,
 
-	// Only relative to other bodies: how hard things push each other. Tether's
-	// default, 1, rather than Box3D's 1000.
+	// Only relative to other bodies: how hard things push each other. The
+	// default is 1, rather than Box3D's 1000.
 	density: f32,
 
-	// Tether's default, 0.6. Unread for a static body's own motion, but it is
+	// The default is 0.6. Unread for a static body's own motion, but it is
 	// half of every contact a static body takes part in, so a floor's friction
 	// is what slows a crate sliding on it.
 	friction: f32,
@@ -157,7 +120,7 @@ Collider_Defaults :: struct {
 }
 
 /*
-	Half a metre, and Tether's own density and friction. What a collider with
+	Half a metre, and `create_box_body`'s own density and friction. What a collider with
 	nothing filled in gets on load, and what the editor puts on a new one.
 
 	`min_size` is different in kind: it is not a default but a floor, the
@@ -171,7 +134,7 @@ COLLIDER_DEFAULTS :: Collider_Defaults{size = 0.5, min_size = 0.01, density = 1,
 	One body a game should make, in world space, with everything a physics
 	engine needs to make it and nothing it does not.
 
-	`position` and `offset` are split the way Tether splits them, rather than
+	`position` and `offset` are split the way `create_box_body` takes them, rather than
 	handed over as the one point they add up to: a dynamic body is drawn from
 	`get_body_origin`, which backs the offset out again, so a game that passed
 	the centre as the position would draw a falling crate a foot above itself.
@@ -189,15 +152,15 @@ Collider_Description :: struct {
 	kind: Collider_Kind,
 	body: Collider_Body,
 
-	// Where the entity is drawn, in the world: Tether's `position`.
+	// Where the entity is drawn, in the world: `create_box_body`'s `position`.
 	position: [3]f32,
 
-	// The collider's centre relative to that, scaled but not turned: Tether's
+	// The collider's centre relative to that, scaled but not turned: its
 	// `offset`, which it turns by the rotation below.
 	offset: [3]f32,
 
 	// `position` with the turned `offset` added: where the collider's centre
-	// actually is. A capsule has no offset argument in Tether, so this is the
+	// actually is. `create_capsule_body` has no offset argument, so this is the
 	// point a capsule body is made at.
 	center: [3]f32,
 
@@ -278,6 +241,43 @@ get_level_colliders :: proc(level: ^Level, allocator := context.allocator) -> [d
 		if description, ok := get_collider_description(level, handle); ok do append(&descriptions, description)
 	}
 	return descriptions
+}
+
+/*
+	Makes the body a collider describes. `mb.create_physics` first.
+
+	Keep what it returns for a body the game moves, draws or takes out again;
+	scenery can be made and forgotten. `mb.get_body_origin` is where to draw the
+	entity, for a capsule too: its offset is filled in here, since
+	`create_capsule_body` does not take one.
+*/
+create_collider_body :: proc(description: Collider_Description, category: u64 = max(u64)) -> (body: mb.Physics_Body) {
+	switch description.kind {
+	case .BOX:
+		body = mb.create_box_body(
+			position = description.position,
+			offset = description.offset,
+			half_extents = description.half_extents,
+			rotation = description.rotation,
+			type = mb.Physics_Body_Type(description.body),
+			category = category,
+			density = description.density,
+			friction = description.friction,
+		)
+	case .CAPSULE:
+		body = mb.create_capsule_body(
+			position = description.center,
+			radius = description.radius,
+			half_height = description.half_height,
+			rotation = description.rotation,
+			type = mb.Physics_Body_Type(description.body),
+			category = category,
+			density = description.density,
+			friction = description.friction,
+		)
+		body.offset = description.offset
+	}
+	return
 }
 
 /*

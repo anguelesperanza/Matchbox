@@ -166,7 +166,7 @@ test_a_turned_entity_turns_its_collider_and_its_offset :: proc(t: ^testing.T) {
 	desc, _ := get_collider_description(&level, Entity_Handle{index = 0, id = 1})
 
 	// `position` is still where the entity is drawn; `offset` is still in the
-	// entity's own space, unturned. Tether turns it.
+	// entity's own space, unturned. create_box_body turns it.
 	testing.expectf(t, near(desc.position, {5, 0, 0}), "position %v", desc.position)
 	testing.expectf(t, near(desc.offset, {0, 1, 0}), "offset %v", desc.offset)
 
@@ -535,4 +535,32 @@ test_the_collider_enums_are_written_by_name :: proc(t: ^testing.T) {
 @(private = "file")
 model_with_bounds :: proc(low, high: [3]f32) -> mb.Model {
 	return mb.Model{bounds_min = low, bounds_max = high}
+}
+
+/*
+	The bodies the descriptions make, in a real world: a turned capsule keeps the entity's own origin to draw at, and a crate from the level
+	rests on the level's floor. The one test here with a world, so it needs no lock
+*/
+@(test)
+a_levels_colliders_become_bodies :: proc(t: ^testing.T) {
+	q := linalg.quaternion_angle_axis_f32(math.PI * 0.5, {0, 0, 1})
+	level := level_with_colliders(
+		collided(1, "floor", {0, 0, 0}, Collider_Component{kind = .BOX, body = .STATIC, size = {20, 0.5, 20}, offset = {0, -0.5, 0}, density = 1, friction = 0.6}),
+		collided(2, "crate", {0, 2, 0}, Collider_Component{kind = .BOX, body = .DYNAMIC, size = {0.5, 0.5, 0.5}, offset = {0, 0.5, 0}, density = 1, friction = 0.6}),
+		collided(3, "log", {5, 4, 0}, Collider_Component{kind = .CAPSULE, body = .STATIC, size = {0.25, 0.5, 0}, offset = {0, 1, 0}, density = 1, friction = 0.6}, rotation = {q.x, q.y, q.z, q.w}),
+	)
+	defer destroy_level(&level)
+
+	mb.create_physics()
+	defer mb.destroy_physics()
+	bodies: [3]mb.Physics_Body
+	for description, i in get_level_colliders(&level, context.temp_allocator) do bodies[i] = create_collider_body(description)
+
+	// The log's centre is a unit along its turned up, -X; where it is drawn is where the level has it
+	testing.expectf(t, near(mb.get_body_position(&bodies[2]), {4, 4, 0}, 1e-3), "log's centre %v", mb.get_body_position(&bodies[2]))
+	testing.expectf(t, near(mb.get_body_origin(&bodies[2]), {5, 4, 0}, 1e-3), "log is drawn at %v", mb.get_body_origin(&bodies[2]))
+
+	for _ in 0 ..< 180 do mb.update_physics(1.0 / 60)
+	testing.expectf(t, near(mb.get_body_origin(&bodies[1]), {0, 0, 0}, 0.02), "crate is drawn at %v, want on the floor", mb.get_body_origin(&bodies[1]))
+	testing.expectf(t, near(mb.get_body_origin(&bodies[0]), {0, 0, 0}, 1e-3), "floor moved to %v", mb.get_body_origin(&bodies[0]))
 }

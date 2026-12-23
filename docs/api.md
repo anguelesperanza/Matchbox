@@ -79,6 +79,31 @@ update_spring_bones :: proc(springs:^Spring_Bones, model:Model, animator:^Animat
 reset_spring_bones :: proc(springs:^Spring_Bones) // after moving a character in one jump
 destroy_spring_bones :: proc(springs:Spring_Bones)
 
+// Physics (physics.odin): Box3D on every target. A game that makes none carries none of it. Once a frame: update_physics(get_delta_time());
+// 1.0 / 60 instead gives the same result to the last bit on every device. Categories decide what a ray sees, not what collides
+// Types: Physics_Body{id, shape, offset, half_extents}, Physics_Body_Type{STATIC, KINEMATIC, DYNAMIC}, Motion_Locks (a bit_set of LINEAR_X.. ANGULAR_Z),
+// Ray_Hit{hit, body, shape, point, normal}
+create_physics :: proc(gravity:[3]f32 = {0, -10, 0})
+update_physics :: proc(delta_time:f32, sub_steps:i32 = 4)
+destroy_physics :: proc()
+create_box_body :: proc(position:[3]f32 = {}, half_extents:[3]f32 = {0.5, 0.5, 0.5}, offset:[3]f32 = {}, type:Physics_Body_Type = .STATIC, category:u64 = max(u64), density:f32 = 1, friction:f32 = 0.6, locks:Motion_Locks = {}, rotation:quaternion128 = 1) -> Physics_Body
+create_capsule_body :: proc(position:[3]f32 = {}, radius:f32 = 0.5, half_height:f32 = 0.5, type:Physics_Body_Type = .STATIC, category:u64 = max(u64), density:f32 = 1, friction:f32 = 0.6, locks:Motion_Locks = {}, rotation:quaternion128 = 1) -> Physics_Body
+destroy_body :: proc(body:^Physics_Body)
+get_body_position :: proc(body:^Physics_Body) -> [3]f32 // the collider's centre
+get_body_origin :: proc(body:^Physics_Body) -> [3]f32 // where to draw its model
+get_body_rotation :: proc(body:^Physics_Body) -> quaternion128
+get_body_linear_velocity :: proc(body:^Physics_Body) -> [3]f32
+set_body_transform :: proc(body:^Physics_Body, position:[3]f32, rotation:quaternion128 = 1)
+set_body_type :: proc(body:^Physics_Body, type:Physics_Body_Type)
+set_body_linear_velocity :: proc(body:^Physics_Body, velocity:[3]f32)
+set_body_angular_velocity :: proc(body:^Physics_Body, velocity:[3]f32)
+cast_ray :: proc(ray:Ray, distance:f32, mask:u64 = max(u64)) -> Ray_Hit
+is_body_hit :: proc(hit:Ray_Hit, body:^Physics_Body) -> bool
+hold_body :: proc(body:^Physics_Body, point:[3]f32, rotation:quaternion128 = 1) // every frame it is held
+place_body :: proc(body:^Physics_Body, hit:Ray_Hit) -> bool
+get_category_bits :: proc(categories:$T/bit_set[$E; u64]) -> u64
+// level.create_collider_body(description, category) makes the body a level's collider describes (level/collider.odin)
+
 // WAV and OGG, on every target. The 3DS needs sdmc:/3ds/dspfirm.cdc, from the DSP1 app, and is silent without it
 // Types: Audio, Audio_Voice, Audio_Settings{looping, volume, position, attenuation}, Audio_Attenuation{model, minimum_distance, maximum_distance, rolloff}
 load_audio :: proc(filename:string) -> (audio:Audio)

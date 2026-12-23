@@ -417,6 +417,8 @@ CRLF (the worktree checks them out LF, which cmd can't run). The other tools
   The 3DS's A is the `A` key, B is `S`; hold ~0.3 s. Prints show on the bottom screen.
 - Vita3K: install with `Vita3K.exe -i "<path>.vpk"` (stop it after ~15 s), run
   with `Vita3K.exe -r <TITLE_ID>`. Dismiss its "update available" notice with OK.
+  Use build 4397 or later (`C:\Users\King-\Documents\vita3k`): in 4233 (`Documents\windows-latest`) `shutdown` never
+  returns on Vulkan, as its sceGxmDestroyContext waits for a thread that is never told to end (#172).
   Cross is `X`.
 - PC: `powershell -NoProfile -File tools/capture_window.ps1 -exe build/<x>.exe -out shot.png [-keys l]`,
   then read pixels with Python/PIL. **The PC framebuffer is sRGB**; the handhelds are linear.

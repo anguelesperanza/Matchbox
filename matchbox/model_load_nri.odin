@@ -32,6 +32,7 @@ package matchbox
 	  model_skin_load.odin) and is cut into parts of at most the target's joint limit
 */
 
+import "core:encoding/endian"
 import "core:encoding/json"
 import "core:image"
 import "core:image/jpeg"
@@ -402,6 +403,25 @@ get_gltf_wrap :: proc(file:^gltf.Data, texture:gltf.Integer) -> Wrap_Mode {
 }
 
 /*
+	A PNG without the bytes after its end; anything else as it came. three.js's exporter counts the padding after an image as part of it, and
+	Odin's PNG reader refuses a byte past the IEND chunk since December 2026, so those parts drew white. The chunks are walked, each by its own
+	length: trimming zeros, or searching for "IEND", could cut into the picture. A PNG with no whole IEND is left for the decoder to refuse
+*/
+@(private)
+trim_png :: proc(encoded:[]u8) -> []u8 {
+	if strings.has_prefix(string(encoded), "\x89PNG\r\n\x1a\n") == false do return encoded
+	start := 8
+	for start + 12 <= len(encoded) { // a chunk is its length, its name, its data and a checksum: 12 bytes besides the data
+		length, _ := endian.get_u32(encoded[start:], .Big)
+		end := start + 12 + int(length)
+		if end > len(encoded) do break
+		if string(encoded[start + 4:][:4]) == "IEND" do return encoded[:end]
+		start = end
+	}
+	return encoded
+}
+
+/*
 	The image a glTF texture shows, added to data.images the first time it is named, so parts
 	sharing a texture share the copy. -1 when the image can't be found as bytes
 */
@@ -421,6 +441,7 @@ find_gltf_image :: proc(file:^gltf.Data, texture:gltf.Integer, data:^Model_Data,
 		return -1
 	}
 
+	encoded = trim_png(encoded)
 	index := len(data.images)
 	append(&data.images, make([]u8, len(encoded)))
 	copy(data.images[index], encoded)

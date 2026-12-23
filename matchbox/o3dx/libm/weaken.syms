@@ -1,0 +1,10 @@
+o3dx_fma
+o3dx_fmaf
+o3dx_trunc
+o3dx_truncf
+o3dx_floor
+o3dx_floorf
+o3dx_ceil
+o3dx_ceilf
+o3dx_nearbyint
+o3dx_nearbyintf

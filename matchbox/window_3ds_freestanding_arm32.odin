@@ -146,6 +146,7 @@ when !VITA {
 		// The last frame may still be executing on the GPU, and the frees below hand its meshes and shader programs back. The Vita
 		// waits (gfx.finish); without this the heavier scenes froze or crashed the 3DS on quit
 		wait_for_last_frame()
+		stop_audio_output()
 		destroy_ui_fonts(&mbi.ui.fonts) // the UI's fonts are textures, so they go while there is still a GPU (ui.odin)
 		delete(mbi.save_folder) // init's, from the title (save.odin)
 		mbi.save_folder = ""

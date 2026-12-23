@@ -131,7 +131,10 @@ for %%f in (%ODINASM%\*.odin.s) do (
     REM unless the ABI attributes are dropped. Floats cross into SCE libs via bridge.c.
     REM libm calls made by Odin (sinf, fmaxf, ...) are renamed to the vito_* wrappers
     REM in matchbox\vito\libm\bridge.c, which convert between the two float conventions.
-    arm-vita-eabi-objcopy --remove-section .ARM.attributes --redefine-syms="%LIB%\libm\redefine.syms" "%BUILD%\%%~nf.o"
+    REM Weak, since Odin defines a few of them itself on freestanding (fmaf, floorf: nightly
+    REM of 2026-12), in software: the wrappers, which use the FPU, have to be the ones that win.
+    REM Only those by name: weakening all would also let a wrapper that is missing link, as a jump to 0.
+    arm-vita-eabi-objcopy --remove-section .ARM.attributes --weaken-symbols="%LIB%\libm\weaken.syms" --redefine-syms="%LIB%\libm\redefine.syms" "%BUILD%\%%~nf.o"
     if errorlevel 1 goto :fail
 )
 :: ---------------------------------------------------------------

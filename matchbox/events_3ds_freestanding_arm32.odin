@@ -25,6 +25,8 @@ when !VITA {
 
 		free_all(context.temp_allocator)
 
+		update_audio_channels()
+
 		left_thumbstick:ctru.circlePosition
 		right_thumbstick:ctru.circlePosition
 

@@ -72,6 +72,9 @@ when !VITA {
 		line_batch:Line_Batch, // this pass's 3D lines (lines_handheld_freestanding_arm32.odin)
 		quad_batch:Quad_Batch, // this frame's memory for batched lines and sprites (batch_handheld_freestanding_arm32.odin)
 
+		audio_mixer:Audio_Mixer, // the voices and the listener (audio.odin); a voice's slot is its channel
+		audio_output:Audio_Output, // the sound chip (audio_3ds_freestanding_arm32.odin)
+
 		// Fixed values the 3DS backend works with
 		display_settings:Display_Settings,
 		print_log_settings:Print_Log_Settings,

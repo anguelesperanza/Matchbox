@@ -103,7 +103,7 @@ when !VITA {
 		case .IMAGE:
 			return build_path(buffer, mbi.asset_path, "gfx/", strip_extension(filename), ".t3x")
 		case .AUDIO:
-			return build_path(buffer, mbi.asset_path, "audio/", filename) // untested; mp3 becomes .wav in the build
+			return build_path(buffer, mbi.asset_path, "audio/", filename) // an .mp3 is a .wav by now: 3ds_build.bat converts it
 		case .MODEL:
 			// The build turned models/<name>.gltf or .glb into romfs:/models/<name>.mbm (tools/modelpack.odin)
 			return build_path(buffer, mbi.asset_path, "models/", strip_extension(filename), ".mbm")

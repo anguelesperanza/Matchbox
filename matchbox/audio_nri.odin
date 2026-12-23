@@ -13,10 +13,7 @@ package matchbox
 */
 
 import "base:runtime"
-import "core:c"
 import "core:sync"
-
-import stb_vorbis "vendor:stb/vorbis"
 
 /*
 	The sound `filename` names in assets/audio, WAV or OGG, decoded whole into memory: a minute of 44.1 kHz stereo is 10 MB.
@@ -153,27 +150,4 @@ set_audio_listener_3d :: proc(position:[3]f32, forward := [3]f32{0, 0, -1}) {
 
 set_audio_listener_2d :: proc(position:[2]f32) {
 	set_audio_listener_3d({position.x, position.y, 0})
-}
-
-/*An OGG Vorbis file's sound, past two channels mixed down to two*/
-@(private)
-read_ogg :: proc(bytes:[]u8, allocator := context.allocator) -> (audio:Audio, ok:bool) {
-	error:stb_vorbis.Error
-	file := stb_vorbis.open_memory(raw_data(bytes), c.int(len(bytes)), &error, nil)
-	if file == nil do return {}, false
-	defer stb_vorbis.close(file)
-
-	information := stb_vorbis.get_info(file)
-	channels := min(int(information.channels), 2)
-	length := int(stb_vorbis.stream_length_in_samples(file))
-	if channels == 0 || length == 0 do return {}, false
-
-	samples := make([]i16, length * channels, allocator)
-	filled := 0
-	for filled < len(samples) {
-		frames := stb_vorbis.get_samples_short_interleaved(file, c.int(channels), raw_data(samples[filled:]), c.int(len(samples) - filled))
-		if frames == 0 do break // a file cut short: the rest stays silent
-		filled += int(frames) * channels
-	}
-	return {samples, channels, int(information.sample_rate)}, true
 }

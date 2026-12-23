@@ -1,0 +1,10 @@
+vito_fma
+vito_fmaf
+vito_trunc
+vito_truncf
+vito_floor
+vito_floorf
+vito_ceil
+vito_ceilf
+vito_nearbyint
+vito_nearbyintf

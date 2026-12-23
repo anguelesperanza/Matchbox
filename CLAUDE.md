@@ -317,6 +317,7 @@ PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the ve
        3ds_check.bat examples\handheld-boot
        3ds_build.bat examples\handheld-boot         -> app.3dsx; four boot: lines in Azahar
        3ds_build.bat examples\render-check          -> app.3dsx; "check: 28 probes, 2 bottom, 11 facts, text, failures 0" on Azahar's bottom screen
+       3ds_build.bat examples\audio-check           -> app.3dsx; "check: audio-check, failures 0". Sound needs /3ds/dspfirm.cdc on the SD card (the DSP1 app); in Azahar any file of that name will do
        3ds_build.bat examples\shia-test             -> app.3dsx; idles at 60 FPS in Azahar, SELECT quits
 Vita:  vita_check.bat
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local -define:MATCHBOX_VITA=true

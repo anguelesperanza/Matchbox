@@ -22,8 +22,8 @@ package matchbox
 
 	It reads WAV and OGG. MP3 is not read: tools/mp3towav makes a WAV of one.
 
-	Sound comes out on PC (audio_windows.odin) and Android (audio_android.odin). On the handhelds every call is there and
-	silent, with one warning.
+	Sound comes out on PC (audio_windows.odin), Android (audio_android.odin) and the 3DS (audio_3ds_freestanding_arm32.odin),
+	whose sound chip does the mixing. On the Vita every call is there and silent, with one warning.
 
 	This file is what no target owns: the types, the WAV reader, and the mixer, which adds the voices into one stereo stream
 	and never touches a device. So a test can mix into a slice and read the numbers, and a target's own audio only has to
@@ -33,8 +33,9 @@ package matchbox
 import "core:math"
 import "core:math/linalg"
 
-// How many voices can play at once: the size of the mixer's array of them. Past it play_audio takes the oldest that does not loop
-MAX_AUDIO_VOICES :: 64
+// How many voices can play at once: the size of the mixer's array of them. Past it play_audio takes the oldest that does not loop.
+// On the 3DS each is one of its sound chip's channels, and it has 24
+MAX_AUDIO_VOICES :: 24 when ODIN_OS == .Freestanding && !VITA else 64
 
 /*A sound, whole and decoded, as 16-bit samples: one a frame for mono, left then right for stereo. The zero value plays nothing*/
 Audio :: struct {
@@ -312,7 +313,8 @@ read_wav :: proc(bytes:[]u8, allocator := context.allocator) -> (audio:Audio, ok
 	if frame_count == 0 do return {}, false
 
 	kept := min(int(channels), 2)
-	samples := make([]i16, frame_count * kept, allocator)
+	samples, failed := make([]i16, frame_count * kept, allocator)
+	if failed != nil do return {}, false
 	for frame in 0 ..< frame_count {
 		for channel in 0 ..< kept {
 			at := data[frame * frame_size + channel * sample_size:]

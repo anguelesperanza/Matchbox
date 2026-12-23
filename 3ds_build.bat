@@ -114,7 +114,8 @@ if exist %ROMFS%\target_assets.txt del %ROMFS%\target_assets.txt
 call :list_target_assets assets\3ds %ROMFS%\target_assets.txt
 if not "%SRC%"=="." call :list_target_assets %SRC%\assets\3ds %ROMFS%\target_assets.txt
 if not exist %GFXOUT%   mkdir %GFXOUT%
-if not exist %AUDIOOUT% mkdir %AUDIOOUT%
+if exist %AUDIOOUT% rd /s /q %AUDIOOUT%
+mkdir %AUDIOOUT%
 mkdir %ODINASM%
 echo.
 echo === Building %TARGET% ===
@@ -166,25 +167,22 @@ for /r %AUDIO% %%f in (*.mp3) do set MP3_FOUND=1
 if "%MP3_FOUND%"=="1" (
     for /r %AUDIO% %%f in (*.mp3) do (
         echo  - %%f
-        "%MP3TOWAV%" "%%f" "%AUDIO%\%%~nf.wav"
+        "%MP3TOWAV%" "%%f" "%%~dpnf.wav"
         if errorlevel 1 goto :fail
     )
 ) else (
     echo  - No MP3 files found, skipping.
 )
 :: ---------------------------------------------------------------
-:: Copy WAV/OGG audio → romfs\audio  (MP3 excluded — convert above)
+:: Copy WAV/OGG audio → romfs\audio  (MP3 excluded — convert above), subfolders kept, since
+:: load_audio("ui\click.wav") looks there. Emptied first, so a sound taken out of assets goes too
 :: ---------------------------------------------------------------
 echo.
 echo Copying audio...
 set AUDIO_FOUND=0
 for /r %AUDIO% %%f in (*.wav *.ogg) do set AUDIO_FOUND=1
 if "%AUDIO_FOUND%"=="1" (
-    for /r %AUDIO% %%f in (*.wav *.ogg) do (
-        echo  - %%f
-        copy /Y "%%f" "%AUDIOOUT%\%%~nxf" >nul
-        if errorlevel 1 goto :fail
-    )
+    for %%e in (wav ogg) do xcopy /S /Y "%AUDIO%\*.%%e" "%AUDIOOUT%\" 2>nul
 ) else (
     echo  - No audio found in %AUDIO%, skipping.
 )
@@ -239,7 +237,10 @@ for %%f in (%ODINASM%\*.odin.s) do (
     if errorlevel 1 goto :fail
     REM Odin calls libm/libgcc float helpers soft-float style; devkitARM's are
     REM hard-float. Rename them to the o3dx_* wrappers in o3dx\libm\bridge.c.
-    arm-none-eabi-objcopy --redefine-syms="%LIB%\libm\redefine.syms" "%BUILD%\%%~nf.o"
+    REM Weak, since Odin defines a few of them itself on freestanding (fmaf, floorf: nightly
+    REM of 2026-12), in software: the wrappers, which use the FPU, have to be the ones that win.
+    REM Only those by name: weakening all would also let a wrapper that is missing link, as a jump to 0.
+    arm-none-eabi-objcopy --weaken-symbols="%LIB%\libm\weaken.syms" --redefine-syms="%LIB%\libm\redefine.syms" "%BUILD%\%%~nf.o"
     if errorlevel 1 goto :fail
 )
 :: ---------------------------------------------------------------
@@ -266,6 +267,13 @@ arm-none-eabi-gcc -c "%LIB%\c3d\bridge.c" -o "%BUILD%\c3d_bridge.o" ^
 if errorlevel 1 goto :fail
 arm-none-eabi-gcc -c "%LIB%\libm\bridge.c" -o "%BUILD%\libm_bridge.o" ^
     -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -O2
+if errorlevel 1 goto :fail
+:: ---------------------------------------------------------------
+:: Compile stb_vorbis, which reads OGG, from the source Odin ships it as
+:: ---------------------------------------------------------------
+for /f "delims=" %%r in ('odin root') do set "ODIN_FOLDER=%%r"
+arm-none-eabi-gcc -c "%ODIN_FOLDER%vendor\stb\src\stb_vorbis.c" -o "%BUILD%\stb_vorbis.o" ^
+    -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -O2 -w
 if errorlevel 1 goto :fail
 :: ---------------------------------------------------------------
 :: Collect all object files and link ELF

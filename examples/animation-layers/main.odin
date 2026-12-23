@@ -176,5 +176,6 @@ main :: proc() {
 		}
 		mb.screen_end()
 		mb.render_end()
+		free_all(context.temp_allocator) // the lines of text above
 	}
 }

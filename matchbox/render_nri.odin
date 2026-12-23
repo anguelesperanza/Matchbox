@@ -15,6 +15,7 @@ package matchbox
 	and issues the draw calls.
 */
 
+import "base:runtime"
 import "core:mem"
 import "core:slice"
 
@@ -162,6 +163,7 @@ create_skinned_mesh_from_linear :: proc(vertices:[]Skinned_Vertex, indices:[]$I)
 */
 @(private)
 update_morph_mesh :: proc(entry:^Morph_Mesh, part:Model_Part, base:[]$V, weights:[]f32) {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD() // a mesh a frame while a face moves, given back as in camera_end
 	blended := slice.clone(base, context.temp_allocator)
 	blend_morph_shapes(blended, part.morphs.shapes, weights)
 	if entry.made {
@@ -343,6 +345,9 @@ camera_start :: proc(camera:Camera) {
 
 /*Sorts and draws everything queued since camera_start*/
 camera_end :: proc() {
+	// The skin rows and the screen pass's order below are temporary copies, hundreds of KB a frame with a character in view. poll_events does not
+	// empty the temp allocator here as it does on the handhelds, so they are given back as this returns; what the game has in it stays
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	ensure(mbi.camera_active == true, "camera_end called without camera_start")
 
 	// A hidden pass was queued but is never drawn

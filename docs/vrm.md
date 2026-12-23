@@ -471,10 +471,29 @@ one that snaps shows up in the second.
   against the other hand's prop, which is not a relationship this table can
   name.
 
+## Hair and clothing
+
+`spring_bones.odin` moves them, from the settings `vrm_nri.odin` reads:
+
+```odin
+hair := mb.create_spring_bones(model)
+mb.update_animator(&animator, model, delta_time)
+mb.update_spring_bones(&hair, model, &animator, transform, delta_time)
+```
+
+- **The step is the VRM specification's**, checked against `tools/verify_spring_bones.py`, collisions included, to a fiftieth of a millimetre.
+- **The two versions agree.** The 0.0 and 1.0 exports of one character keep these settings in unlike forms and with unlike axes; walked on the spot
+  for three seconds, all 66 joints they share end within a thousandth of a millimetre. (0.0 writes a collider's offset with z the
+  other way from the rest of the file.)
+- **VRoid ties its springs to the character's root** (`center` is node 0 in both exports), so as written a run or a turn does not move the hair. `travel`
+  gives some of that back: 0.25 by default, a soft sway at a walk and swept-back hair at a sprint. At 1 a sprint holds it out flat.
+- **Frame rate.** The specification moves by a share a frame, whatever its length. Here its numbers mean what they do at 60, and at 30, 144 or 240 the
+  worst joint of a turning walk is up to 2 cm from there at the default travel, a shirt hem in full swing.
+- Costs about 10 microseconds a character on the PC, beside 4 for the animator.
+
 ## Not read from the file
 
 - **Expressions** (`blendShapeMaster`, `expressions`): these are named mixes of morph targets, which no target here draws yet.
-- **Spring bones** (`secondaryAnimation`, `VRMC_springBone`), for hair and clothing. Their joints are in the skeleton and stay at rest.
 - **MToon** (`materialProperties`, `VRMC_materials_mtoon`): drawn as the ordinary glTF material beside it.
 - **`VRMC_node_constraint`**, twist bones that follow another, and **`meta`**, the author and licence.
 

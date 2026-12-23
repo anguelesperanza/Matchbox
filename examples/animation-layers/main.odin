@@ -16,6 +16,7 @@ package animation_layers
 	- walk (WASD), then run (Shift). The clip changes when the state does
 	- hold R while walking: the arms reload and the legs carry on, as the layer's mask is the chest and what hangs from it
 	- hold R standing still, then start walking: the reload carries on over the new clip
+	- H changes how much of the character's travel its hair and clothes feel: none (as VRoid ties them), a quarter, all of it
 	- drag the mouse to orbit, wheel to zoom, F for how the camera steers, 1 2 3 for the shoulder. Escape quits
 */
 
@@ -52,6 +53,10 @@ main :: proc() {
 
 	animator := mb.create_animator(model)
 	defer mb.destroy_animator(&animator)
+
+	// Its hair and clothing, from the springs in the file. A character without any gets one that does nothing
+	hair := mb.create_spring_bones(model)
+	defer mb.destroy(hair)
 
 	// The chest by role, not by name, so any VRM works. Two ancestors share the seam, or the waist creases where the clips meet
 	upper_body:[]f32
@@ -110,13 +115,17 @@ main :: proc() {
 		if mb.is_key_held(.R) == false do mb.stop_animation_layer(&animator, 0)
 		mb.update_animator(&animator, model, delta_time)
 
+		if mb.is_key_pressed(.H) do hair.travel = 0.25 if hair.travel == 0 else 1 if hair.travel < 1 else 0
+		// A VRoid character faces +Z once loaded, whichever version of VRM it is
+		transform := mb.create_transform(position, mb.calculate_facing_rotation(rig.facing, .POS_Z))
+		mb.update_spring_bones(&hair, model, &animator, transform, delta_time) // after the clips, or they put the hair back
+
 		mb.render_start()
 		mb.clear_background(mb.CORNFLOWER_BLUE)
 		mb.camera_start(rig.camera)
 		mb.render_model(ground, [3]f32{0, 0, 0}, tint = {0.42, 0.47, 0.40, 1})
 		mb.render_grid(30, 2, {1, 1, 1, 0.2}, 0.01)
-		// A VRoid character faces +Z once loaded, whichever version of VRM it is
-		mb.render_model(model, animator, mb.create_transform(position, mb.calculate_facing_rotation(rig.facing, .POS_Z)))
+		mb.render_model(model, animator, transform)
 		mb.camera_end()
 
 		mb.screen_start()
@@ -125,7 +134,7 @@ main :: proc() {
 		lines := [?]string {
 			"WASD to walk, Shift to run, drag the mouse to orbit, wheel to zoom",
 			"hold R to reload: upper body only, the legs carry on",
-			fmt.tprintf("%v  layer %.0f%%  camera steering %v", state, animator.layers[0].fade.level * 100, rig.steering),
+			fmt.tprintf("%v  layer %.0f%%  camera steering %v  hair feels %.2f of the travel (H)", state, animator.layers[0].fade.level * 100, rig.steering, hair.travel),
 		}
 		for line in lines {
 			mb.render_text(font, line, {visible_min.x + 0.2, baseline, 0})

@@ -53,6 +53,15 @@ load_animation_source :: proc(path:string, rest_pose_path := "") -> (source:Anim
 destroy_animation_source :: proc(source:Animation_Source)
 retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animation_Source, options:Retarget_Options = {}) -> (added:int)
 
+// Hair and clothing that sway, from a VRM file's springs. Call update after update_animator and before the draw, with the transform it is drawn with.
+// Every target has it, but a .mbm carries no springs, so on the 3DS and Vita it does nothing. `travel` (0..1, a field too) is how much of the
+// character's movement through the world the springs feel; 0 is as VRoid ties them. A model without springs costs nothing
+// Type: Spring_Bones, one per character. The settings are the Model's (skeleton.springs)
+create_spring_bones :: proc(model:Model, travel:f32 = 0.25) -> (springs:Spring_Bones)
+update_spring_bones :: proc(springs:^Spring_Bones, model:Model, animator:^Animator, transform:Transform, delta_time:f32)
+reset_spring_bones :: proc(springs:^Spring_Bones) // after moving a character in one jump
+destroy_spring_bones :: proc(springs:Spring_Bones)
+
 // WAV and OGG, on every target. The 3DS needs sdmc:/3ds/dspfirm.cdc, from the DSP1 app, and is silent without it
 // Types: Audio, Audio_Voice, Audio_Settings{looping, volume, position, attenuation}, Audio_Attenuation{model, minimum_distance, maximum_distance, rolloff}
 load_audio :: proc(filename:string) -> (audio:Audio)

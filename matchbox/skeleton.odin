@@ -155,6 +155,7 @@ Skeleton :: struct {
 	names:[]string,
 	skins:[]Model_Skin,
 	roles:[]Humanoid_Bone, // the humanoid role a VRM file gives each node; nil from any other file, and from a .mbm, as only retargeting reads it
+	springs:Model_Springs, // hair and clothing that sway, from a VRM file (spring_bones.odin); empty from any other, and from a .mbm
 }
 
 /*Whether a model has a skeleton at all. A cube does not*/
@@ -175,6 +176,7 @@ destroy_skeleton :: proc(skeleton:Skeleton) {
 	}
 	delete(skeleton.skins)
 	delete(skeleton.roles)
+	destroy_model_springs(skeleton.springs)
 }
 
 destroy_model_animations :: proc(animations:[]Model_Animation) {
@@ -284,7 +286,13 @@ resolve_skeleton_pose :: proc(model:Model, locals:[]Transform, globals:[]matrix[
 			globals[node] = globals[parent] * local
 		}
 	}
+	resolve_skeleton_palettes(model, globals, palettes)
+}
 
+/*The palettes alone, for a pose whose globals are already right: update_spring_bones moves a few nodes after the rest are settled*/
+@(private)
+resolve_skeleton_palettes :: proc(model:Model, globals:[]matrix[4, 4]f32, palettes:[][]matrix[4, 4]f32) {
+	skeleton := model.skeleton
 	for part, index in model.parts {
 		if part.mesh.skinned == false || part.skin < 0 || part.skin >= len(skeleton.skins) do continue
 		if len(palettes[index]) == 0 do continue

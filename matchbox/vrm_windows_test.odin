@@ -217,3 +217,43 @@ a_file_without_a_vrm_block_is_not_a_vrm :: proc(t:^testing.T) {
 	value, _ := json.parse_string(`{"humanoid":{"humanBones":[]}}`)
 	testing.expect(t, create_vrm_roles(value.(json.Object), .V0, 4) == nil)
 }
+
+/*
+	The same springs written both ways: J0 (node 2) and J1 (node 3) sway, J2 (node 4) is the end, and a ball sits on the armature (node 1).
+	0.0 keeps one set of settings for a root and what is under it, swaps the ball's z, and gives J2 an end of its own
+*/
+@(test)
+both_vrm_versions_give_the_same_springs :: proc(t:^testing.T) {
+	block_v0 := `"VRM":{"secondaryAnimation":{"boneGroups":[{"stiffiness":0.7,"gravityPower":0.5,"gravityDir":{"x":0,"y":-1,"z":0},"dragForce":0.4,"center":0,"hitRadius":0.02,"bones":[2],"colliderGroups":[0]}],"colliderGroups":[{"node":1,"colliders":[{"offset":{"x":0.1,"y":0.2,"z":0.3},"radius":0.05}]}]}}`
+	block_v1 := `"VRMC_vrm":{},"VRMC_springBone":{"colliders":[{"node":1,"shape":{"plane":{}}},{"node":1,"shape":{"sphere":{"offset":[-0.1,0.2,0.3],"radius":0.05}}},{"node":1,"shape":{"capsule":{"offset":[0,0,0],"tail":[0,1,0],"radius":0.1}}}],"colliderGroups":[{"colliders":[1]}],"springs":[{"center":0,"colliderGroups":[0],"joints":[{"node":2,"stiffness":0.7,"gravityPower":0.5,"dragForce":0.4,"hitRadius":0.02},{"node":3,"stiffness":0.7,"gravityPower":0.5,"dragForce":0.4,"hitRadius":0.02},{"node":4}]}]}`
+
+	datas:[2]Model_Data
+	for block, index in ([2]string{block_v0, block_v1}) {
+		path, wrote := write_vrm(t, fmt.tprintf("matchbox_springs_%d.vrm", index), "tools/testdata/models/test_arm.glb", block)
+		if wrote == false do return
+		defer os.remove(path)
+		ok:bool
+		datas[index], ok = read_gltf_model(path)
+		if testing.expect(t, ok, "a .vrm did not read") == false do return
+	}
+	defer for data in datas do destroy_model_data(data)
+	v0, v1 := datas[0].skeleton.springs, datas[1].skeleton.springs
+
+	if testing.expect_value(t, len(v0.joints), 3) == false || testing.expect_value(t, len(v1.joints), 2) == false do return
+	for joint, index in v1.joints {
+		other := v0.joints[index]
+		testing.expect_value(t, joint.node, u32(index + 2))
+		expect_half_turn(t, "far end", other.tail, joint.tail)
+		testing.expect(t, linalg.length(joint.tail) > 0.1, "a far end on top of its own bone")
+		other.tail = joint.tail
+		testing.expect_value(t, other, joint)
+	}
+	testing.expectf(t, abs(linalg.length(v0.joints[2].tail) - 0.07) < 1e-6, "the last bone's end is %v away", linalg.length(v0.joints[2].tail))
+
+	testing.expect_value(t, v0.springs[0].center, 0)
+	testing.expect_value(t, v1.springs[0].center, 0)
+	if testing.expect_value(t, len(v1.springs[0].colliders), 1) == false || testing.expect_value(t, len(v0.springs[0].colliders), 1) == false do return
+	// The unknown shape kept its number, so the group still names the ball
+	testing.expect_value(t, v1.colliders[v1.springs[0].colliders[0]], v0.colliders[v0.springs[0].colliders[0]])
+	testing.expect_value(t, v1.colliders[2].tail, [3]f32{0, 1, 0})
+}

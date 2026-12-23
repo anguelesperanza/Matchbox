@@ -6,8 +6,8 @@ package matchbox
 	VRM (PC)
 	========
 	What a `.vrm` character (VRoid Studio's export) says beyond an ordinary glTF one: which node plays which humanoid
-	role, and, for VRM 0.0, that it faces the other way. Everything else in the file (blend shapes, spring bones, MToon
-	materials, the licence in `meta`) is skipped.
+	role, how its hair and clothing sway, and, for VRM 0.0, that it faces the other way. Everything else in the file (blend
+	shapes, MToon materials, the licence in `meta`) is skipped.
 
 	The two versions of VRM are told apart by the block in the file's `extensions`, never by the file's name, so a
 	plain glTF pays one lookup. The vendored parser keeps those blocks as raw JSON, which is all this needs.
@@ -18,6 +18,7 @@ package matchbox
 */
 
 import "core:encoding/json"
+import "core:math/linalg"
 import "core:reflect"
 import "core:strings"
 
@@ -40,10 +41,13 @@ apply_vrm :: proc(file:^gltf.Data, skeleton:^Skeleton, animations:[]Model_Animat
 	if version == .NONE do return false
 
 	skeleton.roles = create_vrm_roles(block, version, len(skeleton.rest))
-	if version != .V0 do return false
-	turn_skeleton_half_way(skeleton)
-	turn_animations_half_way(animations)
-	return true
+	if version == .V0 {
+		turn_skeleton_half_way(skeleton)
+		turn_animations_half_way(animations)
+	}
+	// After the turn, as where a bone's far end is comes from the nodes
+	skeleton.springs = create_vrm_springs(file.extensions, version, skeleton^)
+	return version == .V0
 }
 
 /*The file's VRM block and its version. A file carrying both is read as 1.0, whose facing is glTF's*/
@@ -111,6 +115,182 @@ get_vrm_bone :: proc(name:string, version:Vrm_Version) -> Humanoid_Bone {
 	}
 	bone, _ := reflect.enum_from_name(Humanoid_Bone, strings.to_screaming_snake_case(name, context.temp_allocator))
 	return bone
+}
+
+/*
+	The file's springs. 1.0 lists every joint of a chain with its own settings; the last is only the end of the one before. 0.0 gives
+	one set of settings for some root bones and everything under them, and a bone with nothing under it an end 7 cm further on, as
+	UniVRM does. A joint listed twice keeps its first
+*/
+@(private)
+create_vrm_springs :: proc(extensions:gltf.Extensions, version:Vrm_Version, skeleton:Skeleton) -> (result:Model_Springs) {
+	node_count := len(skeleton.rest)
+	if node_count == 0 do return
+	object := extensions.(json.Object)
+
+	springs := make([dynamic]Model_Spring)
+	joints := make([dynamic]Model_Spring_Joint)
+	colliders := make([dynamic]Model_Spring_Collider)
+	groups := make([dynamic][]u32, context.temp_allocator) // collider group -> its colliders
+	taken := make([]bool, node_count, context.temp_allocator)
+	globals := make([]matrix[4, 4]f32, node_count, context.temp_allocator)
+	calculate_pose_globals(skeleton, skeleton.rest, globals)
+
+	#partial switch version {
+	case .V1:
+		block, _ := object["VRMC_springBone"].(json.Object)
+		// A shape this does not know still takes its number, or the ones after it would answer to the wrong one
+		for value in get_json_array(block, "colliders") {
+			entry, _ := value.(json.Object)
+			shape, _ := entry["shape"].(json.Object)
+			collider := Model_Spring_Collider{radius = -1}
+			if node, has_node := get_json_node(entry, "node", node_count); has_node {
+				if sphere, is_sphere := shape["sphere"].(json.Object); is_sphere {
+					offset := get_json_vector(sphere, "offset", {})
+					collider = {node, offset, offset, get_json_number(sphere, "radius", 0)}
+				} else if capsule, is_capsule := shape["capsule"].(json.Object); is_capsule {
+					collider = {node, get_json_vector(capsule, "offset", {}), get_json_vector(capsule, "tail", {}), get_json_number(capsule, "radius", 0)}
+				}
+			}
+			append(&colliders, collider)
+		}
+		for value in get_json_array(block, "colliderGroups") {
+			group, _ := value.(json.Object)
+			append(&groups, get_json_indices(group, "colliders", len(colliders)))
+		}
+		for value in get_json_array(block, "springs") {
+			entry, _ := value.(json.Object)
+			chain := get_json_array(entry, "joints")
+			first := len(joints)
+			for index in 0 ..< len(chain) - 1 {
+				settings, _ := chain[index].(json.Object)
+				after, _ := chain[index + 1].(json.Object)
+				node, has_node := get_json_node(settings, "node", node_count)
+				next, has_next := get_json_node(after, "node", node_count)
+				if has_node == false || has_next == false || taken[node] do continue
+				end := linalg.inverse(globals[node]) * globals[next][3]
+				taken[node] = true
+				append(&joints, Model_Spring_Joint {
+					node = node,
+					spring = u32(len(springs)),
+					tail = end.xyz,
+					stiffness = get_json_number(settings, "stiffness", 1),
+					gravity = get_json_vector(settings, "gravityDir", {0, -1, 0}) * get_json_number(settings, "gravityPower", 0),
+					drag = get_json_number(settings, "dragForce", 0.5),
+					radius = get_json_number(settings, "hitRadius", 0),
+				})
+			}
+			if len(joints) > first do append(&springs, create_vrm_spring(entry, groups[:], node_count))
+		}
+
+	case .V0:
+		vrm, _ := object["VRM"].(json.Object)
+		block, _ := vrm["secondaryAnimation"].(json.Object)
+		for value in get_json_array(block, "colliderGroups") {
+			entry, _ := value.(json.Object)
+			first := len(colliders)
+			if node, has_node := get_json_node(entry, "node", node_count); has_node {
+				for ball_value in get_json_array(entry, "colliders") {
+					ball, _ := ball_value.(json.Object)
+					// 0.0 writes this one vector with z pointing the other way from the rest of the file, so the half turn leaves z as written
+					offset := get_json_vector(ball, "offset", {})
+					offset.x = -offset.x
+					append(&colliders, Model_Spring_Collider{node, offset, offset, get_json_number(ball, "radius", 0)})
+				}
+			}
+			group := make([]u32, len(colliders) - first, context.temp_allocator)
+			for &collider, index in group do collider = u32(first + index)
+			append(&groups, group)
+		}
+		for value in get_json_array(block, "boneGroups") {
+			entry, _ := value.(json.Object)
+			first := len(joints)
+			settings := Model_Spring_Joint {
+				spring = u32(len(springs)),
+				stiffness = get_json_number(entry, "stiffiness", 1), // the specification's own spelling
+				gravity = calculate_half_turn(get_json_vector(entry, "gravityDir", {0, -1, 0})) * get_json_number(entry, "gravityPower", 0),
+				drag = get_json_number(entry, "dragForce", 0.5),
+				radius = get_json_number(entry, "hitRadius", 0),
+			}
+			under := make([]bool, node_count, context.temp_allocator)
+			for root in get_json_indices(entry, "bones", node_count) do under[root] = true
+			for node in skeleton.order {
+				if parent := skeleton.parents[node]; parent >= 0 && under[parent] do under[node] = true
+				if under[node] == false || taken[node] do continue
+				taken[node] = true
+				settings.node = node
+				settings.tail = linalg.normalize0(skeleton.rest[node].position) * 0.07
+				for parent, child in skeleton.parents {
+					if parent != i32(node) do continue
+					settings.tail = skeleton.rest[child].position
+					break
+				}
+				append(&joints, settings)
+			}
+			if len(joints) > first do append(&springs, create_vrm_spring(entry, groups[:], node_count))
+		}
+	}
+
+	// A bone of no length has no direction to swing
+	for index := len(joints) - 1; index >= 0; index -= 1 do if linalg.length(joints[index].tail) < 1e-5 do ordered_remove(&joints, index)
+	return {springs[:], joints[:], colliders[:]}
+}
+
+@(private = "file")
+create_vrm_spring :: proc(entry:json.Object, groups:[][]u32, node_count:int) -> Model_Spring {
+	spring := Model_Spring{center = -1}
+	if center, has_center := get_json_node(entry, "center", node_count); has_center do spring.center = i32(center)
+	colliders := make([dynamic]u32)
+	for group in get_json_indices(entry, "colliderGroups", len(groups)) do append(&colliders, ..groups[group])
+	spring.colliders = colliders[:]
+	return spring
+}
+
+@(private = "file")
+get_json_array :: proc(object:json.Object, key:string) -> json.Array {
+	array, _ := object[key].(json.Array)
+	return array
+}
+
+@(private = "file")
+get_json_number :: proc(object:json.Object, key:string, otherwise:f32) -> f32 {
+	number, has_number := object[key].(json.Float)
+	return f32(number) if has_number else otherwise
+}
+
+// A number naming one of `count` nodes. 0.0 writes -1 for none
+@(private = "file")
+get_json_node :: proc(object:json.Object, key:string, count:int) -> (node:u32, found:bool) {
+	number, has_number := object[key].(json.Float)
+	if has_number == false || number < 0 || int(number) >= count do return 0, false
+	return u32(number), true
+}
+
+// 1.0 writes a vector as an array and 0.0 as an object of x, y and z
+@(private = "file")
+get_json_vector :: proc(object:json.Object, key:string, otherwise:[3]f32) -> (vector:[3]f32) {
+	#partial switch value in object[key] {
+	case json.Array:
+		if len(value) < 3 do return otherwise
+		for &axis, index in vector {
+			number, _ := value[index].(json.Float)
+			axis = f32(number)
+		}
+		return
+	case json.Object:
+		return {get_json_number(value, "x", 0), get_json_number(value, "y", 0), get_json_number(value, "z", 0)}
+	}
+	return otherwise
+}
+
+// The indices below `count` in an array of numbers. Temp-allocated
+@(private = "file")
+get_json_indices :: proc(object:json.Object, key:string, count:int) -> []u32 {
+	indices := make([dynamic]u32, context.temp_allocator)
+	for value in get_json_array(object, key) {
+		if number, is_number := value.(json.Float); is_number && number >= 0 && int(number) < count do append(&indices, u32(number))
+	}
+	return indices[:]
 }
 
 /*

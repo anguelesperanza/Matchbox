@@ -15,7 +15,7 @@ import "core:testing"
 make_steady_audio :: proc(value:i16, frames:int) -> Audio {
 	samples := make([]i16, frames, context.temp_allocator)
 	for &sample in samples do sample = value
-	return {samples, 1, 48000}
+	return {samples = samples, channels = 1, sample_rate = 48000}
 }
 
 @(private = "file")
@@ -68,7 +68,7 @@ a_sound_ends_after_its_length_and_its_voice_goes_stale :: proc(t:^testing.T) {
 a_loop_carries_on_from_its_start :: proc(t:^testing.T) {
 	mixer:Audio_Mixer
 	samples := [3]i16{0, 8192, 16384}
-	voice := start_mixer_voice(&mixer, {samples[:], 1, 48000}, {looping = true})
+	voice := start_mixer_voice(&mixer, {samples = samples[:], channels = 1, sample_rate = 48000}, {looping = true})
 	output:[14]f32
 	mix_audio(&mixer, output[:], 48000)
 	for wanted, frame in ([7]f32{0, 0.25, 0.5, 0, 0.25, 0.5, 0}) do expect_near(t, output[frame * 2], wanted, "a looped frame")
@@ -85,7 +85,7 @@ a_loop_carries_on_from_its_start :: proc(t:^testing.T) {
 a_sound_at_half_the_rate_plays_at_its_own_speed :: proc(t:^testing.T) {
 	mixer:Audio_Mixer
 	samples := [4]i16{0, 8192, 16384, 24576}
-	start_mixer_voice(&mixer, {samples[:], 1, 24000}, {})
+	start_mixer_voice(&mixer, {samples = samples[:], channels = 1, sample_rate = 24000}, {})
 	output:[20]f32
 	mix_audio(&mixer, output[:], 48000)
 	for wanted, frame in ([10]f32{0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.75, 0, 0}) do expect_near(t, output[frame * 2], wanted, "a resampled frame")
@@ -96,7 +96,7 @@ stereo_keeps_its_sides_and_a_placed_one_does_not :: proc(t:^testing.T) {
 	mixer:Audio_Mixer
 	samples := [8]i16{16384, 0, 16384, 0, 16384, 0, 16384, 0} // left only
 	output:[4]f32
-	voice := start_mixer_voice(&mixer, {samples[:], 2, 48000}, {looping = true})
+	voice := start_mixer_voice(&mixer, {samples = samples[:], channels = 2, sample_rate = 48000}, {looping = true})
 	mix_audio(&mixer, output[:], 48000)
 	expect_near(t, output[0], 0.5, "left")
 	expect_near(t, output[1], 0, "right")
@@ -288,7 +288,7 @@ a_44100_sound_keeps_its_pitch_at_48000 :: proc(t:^testing.T) {
 	samples := make([]i16, 44100, context.temp_allocator)
 	for &sample, i in samples do sample = i16(16384 * math.sin(math.TAU * 440 * f64(i) / 44100))
 	mixer:Audio_Mixer
-	start_mixer_voice(&mixer, {samples, 1, 44100}, {})
+	start_mixer_voice(&mixer, {samples = samples, channels = 1, sample_rate = 44100}, {})
 	output := make([]f32, 960, context.temp_allocator)
 	worst:f64
 	for block in 0 ..< 90 {
@@ -303,14 +303,103 @@ a_44100_sound_keeps_its_pitch_at_48000 :: proc(t:^testing.T) {
 a_fading_voice_makes_way_before_a_playing_one :: proc(t:^testing.T) {
 	samples := make([]i16, 48000, context.temp_allocator)
 	mixer:Audio_Mixer
-	oldest := start_mixer_voice(&mixer, {samples, 1, 48000}, {})
-	loop := start_mixer_voice(&mixer, {samples, 1, 48000}, {looping = true})
-	for _ in 2 ..< MAX_AUDIO_VOICES do start_mixer_voice(&mixer, {samples, 1, 48000}, {})
+	oldest := start_mixer_voice(&mixer, {samples = samples, channels = 1, sample_rate = 48000}, {})
+	loop := start_mixer_voice(&mixer, {samples = samples, channels = 1, sample_rate = 48000}, {looping = true})
+	for _ in 2 ..< MAX_AUDIO_VOICES do start_mixer_voice(&mixer, {samples = samples, channels = 1, sample_rate = 48000}, {})
 	find_mixer_voice(&mixer, loop).stopping = true
 
-	newest := start_mixer_voice(&mixer, {samples, 1, 48000}, {})
+	newest := start_mixer_voice(&mixer, {samples = samples, channels = 1, sample_rate = 48000}, {})
 	testing.expect_value(t, newest.slot, loop.slot)
 	testing.expect(t, find_mixer_voice(&mixer, oldest) != nil)
-	start_mixer_voice(&mixer, {samples, 1, 48000}, {})
+	start_mixer_voice(&mixer, {samples = samples, channels = 1, sample_rate = 48000}, {})
 	testing.expect(t, find_mixer_voice(&mixer, oldest) == nil)
+}
+
+// A third of a second of two rising tones, stereo at 44.1 kHz, so no two places in it are alike and its length is no whole number of pieces
+@(private = "file")
+SWEEP_OGG :: #load("testdata/audio/sweep.ogg")
+
+/*Against the whole file read at once, over three times round, at a rate that lands between samples and in pieces that line up with nothing*/
+@(test)
+a_stream_mixes_as_the_whole_sound_does :: proc(t:^testing.T) {
+	whole, whole_ok := read_ogg(SWEEP_OGG)
+	stream, stream_ok := open_ogg_stream(SWEEP_OGG)
+	defer delete(whole.samples)
+	defer close_ogg_stream(stream.stream)
+	testing.expect(t, whole_ok && stream_ok)
+	testing.expect_value(t, stream.channels, 2)
+	testing.expect_value(t, stream.sample_rate, 44100)
+
+	for sample_rate in ([?]int{48000, 44100, 11025}) {
+		wanted, got:Audio_Mixer
+		start_mixer_voice(&wanted, whole, {looping = true})
+		start_mixer_voice(&got, stream, {looping = true})
+		worst, loudest:f32
+		for _ in 0 ..< sample_rate / 300 {
+			a, b:[331 * 2]f32
+			mix_audio(&wanted, a[:], sample_rate)
+			mix_audio(&got, b[:], sample_rate)
+			for sample, i in a {
+				worst = max(worst, abs(sample - b[i]))
+				loudest = max(loudest, abs(sample))
+			}
+		}
+		testing.expect(t, loudest > 0.2, "there was nothing to compare")
+		testing.expectf(t, worst < 0.0002, "at %v the stream is off by up to %v", sample_rate, worst)
+	}
+}
+
+/*It ends with the file, and a loop turned off part way through its second time round ends with that*/
+@(test)
+a_stream_ends_where_its_file_does :: proc(t:^testing.T) {
+	whole, _ := read_ogg(SWEEP_OGG)
+	defer delete(whole.samples)
+	length := len(whole.samples) / 2
+	stream, _ := open_ogg_stream(SWEEP_OGG)
+	defer close_ogg_stream(stream.stream)
+
+	for loops in 0 ..= 1 {
+		mixer:Audio_Mixer
+		voice := start_mixer_voice(&mixer, stream, {looping = loops == 1})
+		frames := 0
+		for find_mixer_voice(&mixer, voice) != nil && frames < length * 4 {
+			output:[2]f32
+			mix_audio(&mixer, output[:], 44100)
+			frames += 1
+			if frames == length + length / 2 do find_mixer_voice(&mixer, voice).looping = false
+		}
+		testing.expect_value(t, frames, length * (loops + 1) + 1) // one more, which finds nothing left
+	}
+}
+
+/*The first playing fades out, and only then does the second start, from the beginning*/
+@(test)
+a_stream_played_again_starts_over :: proc(t:^testing.T) {
+	stream, _ := open_ogg_stream(SWEEP_OGG)
+	defer close_ogg_stream(stream.stream)
+	mixer:Audio_Mixer
+	beginning, output:[256]f32
+	first := start_mixer_voice(&mixer, stream, {})
+	mix_audio(&mixer, beginning[:], 44100)
+	for _ in 0 ..< 40 do mix_audio(&mixer, output[:], 44100)
+
+	second := start_mixer_voice(&mixer, stream, {})
+	testing.expect(t, find_mixer_voice(&mixer, first) == nil, "the first still plays")
+	mix_audio(&mixer, output[:], 44100)
+	mix_audio(&mixer, output[:], 44100)
+	testing.expect(t, find_mixer_voice(&mixer, second) != nil, "the second does not play")
+	// Its slot is after the first's, so it began in the mix that ended the first, and this is its second
+	mixer = {}
+	start_mixer_voice(&mixer, stream, {})
+	again:[256]f32
+	mix_audio(&mixer, again[:], 44100)
+	testing.expect_value(t, again, beginning)
+	mix_audio(&mixer, again[:], 44100)
+	testing.expect_value(t, output, again)
+}
+
+@(test)
+a_stream_needs_an_ogg :: proc(t:^testing.T) {
+	_, ok := open_ogg_stream(transmute([]u8)string("RIFF, which is a WAV"))
+	testing.expect(t, !ok)
 }

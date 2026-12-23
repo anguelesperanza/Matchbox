@@ -54,6 +54,9 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 load_audio :: proc(filename:string) -> (audio:Audio)
 load_audio_checked :: proc(filename:string) -> (audio:Audio, ok:bool)
 create_audio :: proc(bytes:[]u8) -> (audio:Audio, ok:bool)
+load_audio_stream :: proc(filename:string) -> (audio:Audio) // an OGG decoded as it plays, for music: about 1 MB a minute, not 10. Plays once at a time
+load_audio_stream_checked :: proc(filename:string) -> (audio:Audio, ok:bool)
+create_audio_stream :: proc(bytes:[]u8) -> (audio:Audio, ok:bool) // `bytes` must stay until destroy_audio
 destroy_audio :: proc(audio:Audio)
 play_audio :: proc(audio:Audio, settings := Audio_Settings{}) -> Audio_Voice
 stop_audio :: proc(voice:Audio_Voice)

@@ -3,10 +3,11 @@ package audio_check
 /*
 	Audio check
 	===========
-	audio.odin through the speakers. It makes its own sound, so it needs no assets, and plays through these a second or so each,
+	audio.odin through the speakers. It makes its own sound and has the OGG built in, so it needs no assets, and plays through these a second or so each,
 	saying on screen what should be heard:
 
-		a tone in the middle, on the left, on the right, moving off to the right, two at once, then stopped short
+		a tone in the middle, on the left, on the right, moving off to the right, two at once, one stopped short, then a
+		rising sweep three times over, streamed from an OGG
 
 	It also measures what a program can: a one-second sound must last a second, which it only does when the device is taking the
 	mix at the right rate, and one that was stopped must say so.
@@ -57,6 +58,7 @@ STEPS := [?]string {
 	"moving off to the right",
 	"two at once, twice as loud",
 	"stopped half way",
+	"a sweep, three times, streamed",
 	"done",
 }
 
@@ -74,6 +76,8 @@ main :: proc() {
 	tone, ok := mb.create_audio(bytes)
 	delete(bytes)
 	defer mb.destroy(tone)
+	sweep, sweep_ok := mb.create_audio_stream(#load("../../matchbox/testdata/audio/sweep.ogg"))
+	defer mb.destroy(sweep)
 
 	failures := 0
 	report :: proc(failures:^int, passed:bool, line:string) {
@@ -81,6 +85,7 @@ main :: proc() {
 		if !passed do failures^ += 1
 	}
 	report(&failures, ok, "the tone was read")
+	report(&failures, sweep_ok, "the stream was opened")
 
 	step := -1
 	step_time, lasted:f32
@@ -95,12 +100,13 @@ main :: proc() {
 		if step >= 0 && step < len(STEPS) - 1 && mb.is_audio_playing(voice) do lasted = step_time
 		if step == 3 do mb.set_audio_position(voice, [2]f32{step_time * 10, 0})
 		if step == 5 && step_time > 0.5 do mb.stop_audio(voice)
+		if step == 6 && step_time > 0.85 do mb.set_audio_looping(voice, false) // in its third time round, of 0.35 s each
 
 		// The first waits a second: Bluetooth headphones take a third of one to wake, and play the sound that woke them late
 		if (step < 0 && step_time > 1) || (step >= 0 && step < len(STEPS) - 1 && step_time > 1.3) {
 			if step >= 0 && !silent {
-				wanted:f32 = 0.5 if step == 5 else 1
-				report(&failures, abs(lasted - wanted) < 0.08, fmt.tprintf("%s: lasted %.3f s, wanted %.1f", STEPS[step], lasted, wanted))
+				wanted:f32 = 0.5 if step == 5 else 1.05 if step == 6 else 1
+				report(&failures, abs(lasted - wanted) < 0.08, fmt.tprintf("%s: lasted %.3f s, wanted %.2f", STEPS[step], lasted, wanted))
 			}
 			step += 1
 			step_time, lasted = 0, 0
@@ -111,7 +117,8 @@ main :: proc() {
 			case 3: voice = mb.play_audio(tone, {position = [3]f32{0, 0, 0}})
 			case 4: voice = mb.play_audio(tone); mb.play_audio(tone)
 			case 5: voice = mb.play_audio(tone)
-			case 6: mb.print("check: audio-check, no sound here" if silent else fmt.tprintf("check: audio-check, failures %v", failures))
+			case 6: voice = mb.play_audio(sweep, {looping = true, volume = 0.25})
+			case 7: mb.print("check: audio-check, no sound here" if silent else fmt.tprintf("check: audio-check, failures %v", failures))
 			}
 		}
 

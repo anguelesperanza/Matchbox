@@ -57,8 +57,8 @@ when VITA {
 			sce.sceKernelDeleteLwMutex(&output.lock)
 			return false
 		}
-		// Ahead of the game's own thread (lower goes first): late here is a gap in the sound, and the work is short
-		output.thread = sce.sceKernelCreateThread("matchbox_audio", run_audio_thread, sce.THREAD_DEFAULT_PRIORITY_USER - 32, sce.THREAD_DEFAULT_STACK_SIZE, 0, 0, nil)
+		// Twice the usual stack, as stb_vorbis decodes on it. Ahead of the game's own thread (lower goes first): late here is a gap in the sound, and the work is short
+		output.thread = sce.sceKernelCreateThread("matchbox_audio", run_audio_thread, sce.THREAD_DEFAULT_PRIORITY_USER - 32, 2 * sce.THREAD_DEFAULT_STACK_SIZE, 0, 0, nil)
 		if output.thread < 0 || sce.sceKernelStartThread(output.thread, 0, nil) < 0 {
 			log_message(.Warning, "matchbox: no sound, as the audio thread could not start (%x)", u32(output.thread))
 			if output.thread >= 0 do sce.sceKernelDeleteThread(output.thread)

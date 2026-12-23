@@ -76,6 +76,7 @@ when NRI_TARGET || VITA {
 			end_mixer_voices_of(&mbi.audio_mixer, audio)
 		}
 		delete(audio.samples, get_audio_allocator())
+		close_ogg_stream(audio.stream, get_audio_allocator())
 	}
 
 	/*

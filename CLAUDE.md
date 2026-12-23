@@ -307,10 +307,10 @@ counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (472 pass)
+       odin test matchbox                           (476 pass)
        odin test tools/mbsc                         (150 pass)
        odin test matchbox/level                     (71 pass)
-       odin build examples/audio-check              -> plays a tone 6 ways and times it; "check: audio-check, failures 0"
+       odin build examples/audio-check              -> plays a tone 6 ways and a stream, and times them; "check: audio-check, failures 0"
        odin build examples/shia-test ; odin check demo.odin -file
 3DS:   3ds_check.bat                                (the demo at the root)
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local

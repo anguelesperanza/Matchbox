@@ -13,6 +13,8 @@ package matchbox
 		mb.set_audio_volume(song, 0.2)
 		mb.stop_audio(song)
 
+	A long song is better streamed (load_audio_stream, audio_ogg.odin): decoded as it plays, so only the file is in memory.
+
 	An Audio is the sound itself. Each play_audio starts a voice, one playing of it, and answers with an Audio_Voice to change
 	or stop that one by; a game that only wants the noise ignores it. A voice that has ended is not an error to hold on to:
 	every call on it does nothing, and is_audio_playing answers false.
@@ -37,9 +39,10 @@ import "core:math/linalg"
 // On the 3DS each is one of its sound chip's channels, and it has 24
 MAX_AUDIO_VOICES :: 24 when ODIN_OS == .Freestanding && !VITA else 64
 
-/*A sound, whole and decoded, as 16-bit samples: one a frame for mono, left then right for stereo. The zero value plays nothing*/
+/*A sound, whole and decoded, as 16-bit samples: one a frame for mono, left then right for stereo. Or a stream, which has none here. The zero value plays nothing*/
 Audio :: struct {
 	samples:[]i16,
+	stream:^Ogg_Stream, // from load_audio_stream; nil for a sound that is whole
 	channels:int, // 1 or 2
 	sample_rate:int, // frames a second
 }
@@ -102,7 +105,11 @@ Audio_Mixer :: struct {
 /*Puts `audio` in a free slot, or that of a voice fading out, or of the oldest that does not loop. The zero voice when every one loops, or there is nothing to play*/
 @(private)
 start_mixer_voice :: proc(mixer:^Audio_Mixer, audio:Audio, settings:Audio_Settings) -> Audio_Voice {
-	if len(audio.samples) == 0 do return {}
+	if len(audio.samples) == 0 && audio.stream == nil do return {}
+	// A stream is read from one place at a time, so a second play of it starts it over
+	if audio.stream != nil {
+		for &voice in mixer.voices do if voice.playing && voice.audio.stream == audio.stream do voice.stopping = true
+	}
 
 	chosen := -1
 	stopping := false
@@ -146,8 +153,22 @@ find_mixer_voice :: proc(mixer:^Audio_Mixer, handle:Audio_Voice) -> ^Audio_Mixer
 @(private)
 end_mixer_voices_of :: proc(mixer:^Audio_Mixer, audio:Audio) {
 	for &voice in mixer.voices {
-		if voice.playing && raw_data(voice.audio.samples) == raw_data(audio.samples) do voice.playing = false
+		if voice.playing && is_same_audio(voice.audio, audio) do voice.playing = false
 	}
+}
+
+@(private)
+is_same_audio :: proc(a, b:Audio) -> bool {
+	return a.stream == b.stream && raw_data(a.samples) == raw_data(b.samples)
+}
+
+/*Whether an earlier voice has yet to fade out of the stream `voice` is waiting to start over*/
+@(private = "file")
+is_stream_taken :: proc(mixer:^Audio_Mixer, voice:^Audio_Mixer_Voice) -> bool {
+	for &other in mixer.voices {
+		if other.playing && other.audio.stream == voice.audio.stream && other.order < voice.order do return true
+	}
+	return false
 }
 
 @(private)
@@ -214,20 +235,33 @@ mix_audio :: proc(mixer:^Audio_Mixer, output:[]f32, sample_rate:int) {
 
 	for &voice in mixer.voices {
 		if !voice.playing do continue
+		stream := voice.audio.stream
+		if stream != nil && !voice.mixed {
+			if is_stream_taken(mixer, &voice) do continue
+			rewind_ogg_stream(stream)
+		}
 
 		target := [2]f32{} if voice.stopping else calculate_voice_gains(mixer^, voice)
 		gains := voice.gains if voice.mixed else target // a new voice starts at its volume: its first sample is usually near zero
 		glide := (target - gains) / f32(frame_count)
 
 		_, placed := voice.position.?
-		samples := voice.audio.samples
+		samples := voice.audio.samples if stream == nil else get_ogg_stream_piece(stream)
 		channels := voice.audio.channels
 		length := len(samples) / channels
 		step := f64(voice.audio.sample_rate) / f64(sample_rate)
 
 		for frame in 0 ..< frame_count {
+			// From a stream's last frame on, what it is blended with is in the next piece
+			for stream != nil && voice.cursor >= f64(length - 1) {
+				moved, more := advance_ogg_stream(stream, voice.looping)
+				voice.cursor -= f64(moved)
+				samples = get_ogg_stream_piece(stream)
+				length = len(samples) / channels
+				if !more do break
+			}
 			if voice.cursor >= f64(length) {
-				if !voice.looping {
+				if !voice.looping || stream != nil {
 					voice.playing = false
 					break
 				}
@@ -235,7 +269,7 @@ mix_audio :: proc(mixer:^Audio_Mixer, output:[]f32, sample_rate:int) {
 			}
 			current := int(voice.cursor)
 			next := current + 1
-			if next >= length do next = 0 if voice.looping else current
+			if next >= length do next = 0 if voice.looping && stream == nil else current
 			blend := f32(voice.cursor - f64(current))
 
 			// The straight line between the two samples either side, which is what plays a 44.1 kHz file at 48
@@ -331,5 +365,5 @@ read_wav :: proc(bytes:[]u8, allocator := context.allocator) -> (audio:Audio, ok
 			samples[frame * kept + channel] = sample
 		}
 	}
-	return {samples, kept, int(sample_rate)}, true
+	return {samples = samples, channels = kept, sample_rate = int(sample_rate)}, true
 }

@@ -517,7 +517,7 @@ pica_reciprocal_of :: proc(h: ^Pica, b: Pica_Operand, lanes: int) -> Pica_Operan
 	return pica_scalar_op(h, "rcp", b, lanes)
 }
 
-// pica_builtin writes the instruction sequence of a built-in. The sequences are the ones of tools/mbsc_probe.odin,
+// pica_builtin writes the instruction sequence of a built-in. The sequences are the ones measured in docs/shader_capabilities.md,
 // which picasso accepts; the tests check the numbers they give.
 pica_builtin :: proc(h: ^Pica, e: ^IR_Expr, node: IR_Builtin_Call) -> Pica_Value {
 	args := make([]Pica_Operand, len(node.args))

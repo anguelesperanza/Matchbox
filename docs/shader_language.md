@@ -344,7 +344,7 @@ on any target.
 
 # Part 2: built-in functions
 
-Every mark in this part comes from a probe, not from a manual: `tools/mbsc_probe.odin` compiled a tiny shader per
+Every mark in this part comes from a probe, not from a manual: `mbsc_probe` (docs/shader_capabilities.md) compiled a tiny shader per
 built-in with `d3dcompiler` (PC), `psp2cgc` (Vita) and `picasso` (3DS). The last run was 87 probes with no 3DS
 mismatch. A pass means the target's compiler accepted the code; whether a lowering computes the right number is
 tested by mbsc itself (S2 onwards), and the 3DS ones are checked on the New 3DS LL (S5).

@@ -71,7 +71,7 @@ both_vrm_versions_say_which_node_plays_which_role :: proc(t:^testing.T) {
 		name, block:string,
 	}
 	for test_case in ([]Case{{"matchbox_roles_v0.vrm", ARM_V0}, {"matchbox_roles_v1.vrm", ARM_V1}}) {
-		path := write_vrm(t, test_case.name, "tools/testdata/models/test_arm.glb", test_case.block) or_continue
+		path := write_vrm(t, test_case.name, "development/testdata/models/test_arm.glb", test_case.block) or_continue
 		defer os.remove(path)
 		data, ok := read_gltf_model(path)
 		if testing.expectf(t, ok, "%s did not read", test_case.name) == false do continue
@@ -106,15 +106,15 @@ both_vrm_versions_say_which_node_plays_which_role :: proc(t:^testing.T) {
 */
 @(test)
 a_vrm_0_model_is_turned_half_way_round_and_a_vrm_1_model_is_not :: proc(t:^testing.T) {
-	original, original_ok := read_gltf_model("tools/testdata/models/test_arm.glb")
+	original, original_ok := read_gltf_model("development/testdata/models/test_arm.glb")
 	if testing.expect(t, original_ok, "the test rig did not read") == false do return
 	defer destroy_model_data(original)
 	testing.expect_value(t, original.skeleton.parents[original.parts[0].mesh_node], -1)
 
-	path_v0, wrote_v0 := write_vrm(t, "matchbox_turn_v0.vrm", "tools/testdata/models/test_arm.glb", ARM_V0)
+	path_v0, wrote_v0 := write_vrm(t, "matchbox_turn_v0.vrm", "development/testdata/models/test_arm.glb", ARM_V0)
 	if wrote_v0 == false do return
 	defer os.remove(path_v0)
-	path_v1, wrote_v1 := write_vrm(t, "matchbox_turn_v1.vrm", "tools/testdata/models/test_arm.glb", ARM_V1)
+	path_v1, wrote_v1 := write_vrm(t, "matchbox_turn_v1.vrm", "development/testdata/models/test_arm.glb", ARM_V1)
 	if wrote_v1 == false do return
 	defer os.remove(path_v1)
 	v0, v0_ok := read_gltf_model(path_v0)
@@ -164,10 +164,10 @@ a_vrm_0_model_is_turned_half_way_round_and_a_vrm_1_model_is_not :: proc(t:^testi
 /*An unskinned VRM 0.0 file (a hat, an avatar's prop) turns as well, and has no skeleton to give roles to*/
 @(test)
 an_unskinned_vrm_0_model_turns_too :: proc(t:^testing.T) {
-	original, original_ok := read_gltf_model("tools/testdata/models/test_crate.glb")
+	original, original_ok := read_gltf_model("development/testdata/models/test_crate.glb")
 	if testing.expect(t, original_ok, "the crate did not read") == false do return
 	defer destroy_model_data(original)
-	path, wrote := write_vrm(t, "matchbox_crate_v0.vrm", "tools/testdata/models/test_crate.glb", ARM_V0)
+	path, wrote := write_vrm(t, "matchbox_crate_v0.vrm", "development/testdata/models/test_crate.glb", ARM_V0)
 	if wrote == false do return
 	defer os.remove(path)
 	turned, turned_ok := read_gltf_model(path)
@@ -232,7 +232,7 @@ both_vrm_versions_give_the_same_springs :: proc(t:^testing.T) {
 
 	datas:[2]Model_Data
 	for block, index in ([2]string{block_v0, block_v1}) {
-		path, wrote := write_vrm(t, fmt.tprintf("matchbox_springs_%d.vrm", index), "tools/testdata/models/test_arm.glb", block)
+		path, wrote := write_vrm(t, fmt.tprintf("matchbox_springs_%d.vrm", index), "development/testdata/models/test_arm.glb", block)
 		if wrote == false do return
 		defer os.remove(path)
 		ok:bool
@@ -271,7 +271,7 @@ both_vrm_versions_give_the_same_expressions :: proc(t:^testing.T) {
 	block_v0 := `"VRM":{"blendShapeMaster":{"blendShapeGroups":[{"name":"Joy","presetName":"joy","isBinary":false,"binds":[{"mesh":0,"index":0,"weight":100},{"mesh":1,"index":0,"weight":50},{"mesh":0,"index":2,"weight":100},{"mesh":9,"index":0,"weight":100}]},{"name":"Blink","presetName":"blink","binds":[{"mesh":0,"index":1,"weight":75}]},{"name":"Surprised","presetName":"unknown","isBinary":true,"binds":[{"mesh":0,"index":0,"weight":20}]},{"name":"Smirk","presetName":"unknown","binds":[{"mesh":0,"index":0,"weight":40}]}]}}`
 	block_v1 := `"VRMC_vrm":{"expressions":{"preset":{"happy":{"isBinary":false,"morphTargetBinds":[{"node":0,"index":0,"weight":1},{"node":5,"index":0,"weight":0.5},{"node":0,"index":2,"weight":1},{"node":2,"index":0,"weight":1}]},"blink":{"morphTargetBinds":[{"node":0,"index":1,"weight":0.75}]},"surprised":{"isBinary":true,"overrideBlink":"block","morphTargetBinds":[{"node":0,"index":0,"weight":0.2}]}},"custom":{"Smirk":{"overrideBlink":"blend","morphTargetBinds":[{"node":0,"index":0,"weight":0.4}]}}}}`
 	for block, version in ([2]string{block_v0, block_v1}) {
-		path, wrote := write_vrm(t, fmt.tprintf("matchbox_expressions_%d.vrm", version), "tools/testdata/models/test_morph.glb", block)
+		path, wrote := write_vrm(t, fmt.tprintf("matchbox_expressions_%d.vrm", version), "development/testdata/models/test_morph.glb", block)
 		if wrote == false do return
 		defer os.remove(path)
 		data, ok := read_gltf_model(path)
@@ -319,7 +319,7 @@ ARM_ANIMATION :: `"VRMC_vrm_animation":{"specVersion":"1.0","humanoid":{"humanBo
 
 @(test)
 a_vrm_animation_says_its_bones_and_its_expressions :: proc(t:^testing.T) {
-	path, wrote := write_vrm(t, "matchbox_wave.vrma", "tools/testdata/models/test_arm.glb", ARM_ANIMATION)
+	path, wrote := write_vrm(t, "matchbox_wave.vrma", "development/testdata/models/test_arm.glb", ARM_ANIMATION)
 	if wrote == false do return
 	defer os.remove(path)
 	source, ok := load_animation_source(path)

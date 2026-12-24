@@ -342,6 +342,10 @@ Android: odin check matchbox -no-entry-point -target:linux_arm64 -subtarget:andr
 one's `Platform_State`. In shared untagged files, `when NRI_TARGET` (target.odin) is the PC-and-Android branch.
 The Android check needs Odin's stb built once per Odin install (`vendor\stb\src\build_stb_android.bat`).
 
+**`tools/` is for games, `development/` for Matchbox.** `farlite init` and `farlite update` copy all of `tools/` into a game, so only what a
+game uses goes there. Test models and what makes them, scripts that check the numbers in a test, and anything else only
+Matchbox needs go in `development/`.
+
 **Handheld-only examples.** Five examples read a handheld's own libraries, so `odin check` on PC fails for them and that
 is not a breakage: check them on their target instead. A build tag can't skip them on PC (every file excluded gives
 "Undefined entry point"). `examples/shader-language` holds only an `.mbs` and has nothing to check.
@@ -402,8 +406,8 @@ match. Rebuild them only when moving NRI to a new commit, and then the bindings
 too: NRI changes its structs without changing its version number.
 
 ```
-powershell -NoProfile -File tools/build_nri.ps1 -Source <nri checkout> -Target windows
-powershell -NoProfile -File tools/build_nri.ps1 -Source <nri checkout> -Target android
+powershell -NoProfile -File development/build_nri.ps1 -Source <nri checkout> -Target windows
+powershell -NoProfile -File development/build_nri.ps1 -Source <nri checkout> -Target android
 ```
 
 **The PC's graphics API.** init tries D3D12, then D3D11; `set_graphics_api`
@@ -414,7 +418,7 @@ three and compares them.
 **Building:** `cmd /c ".\3ds_build.bat examples\<x>"` writes `app.3dsx`;
 `cmd /c ".\vita_build.bat examples\<x>"` writes `<TARGET>.vpk`. The 3DS build
 needs the untracked `tools/*.exe` (tritex, mp3towav, modelpack) and
-`assets/models/test_crate.glb` (git-ignored; `python tools/make_test_model.py`
+`assets/models/test_crate.glb` (git-ignored; `python development/make_test_model.py`
 writes it). In a fresh worktree, copy both in, and convert the `.bat` files to
 CRLF (the worktree checks them out LF, which cmd can't run). The other tools
 (`sheetpack`, `console_deploy` and the rest) are built as `tools/howto.md` says.
@@ -427,7 +431,7 @@ CRLF (the worktree checks them out LF, which cmd can't run). The other tools
   Use build 4397 or later (`C:\Users\King-\Documents\vita3k`): in 4233 (`Documents\windows-latest`) `shutdown` never
   returns on Vulkan, as its sceGxmDestroyContext waits for a thread that is never told to end (#172).
   Cross is `X`.
-- PC: `powershell -NoProfile -File tools/capture_window.ps1 -exe build/<x>.exe -out shot.png [-keys l]`,
+- PC: `powershell -NoProfile -File development/capture_window.ps1 -exe build/<x>.exe -out shot.png [-keys l]`,
   then read pixels with Python/PIL. **The PC framebuffer is sRGB**; the handhelds are linear.
 - Android: the emulator is `C:\Users\King-\other-tools\android\sdk\emulator\emulator.exe -avd matchbox_api35 -gpu host`
   (Android 35, x86_64, runs arm64 apps through ARM translation; `adb root` works, so `/data/tombstones` can be read).

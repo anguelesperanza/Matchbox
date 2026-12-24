@@ -1,7 +1,7 @@
-"""Writes tools/testdata/models/test_arm.glb and test_rope.glb: the skinned models Matchbox's animation is tested with,
+"""Writes development/testdata/models/test_arm.glb and test_rope.glb: the skinned models Matchbox's animation is tested with,
 and prints the joint palettes an independent implementation (numpy, no Matchbox code) works out for them.
 
-    python tools/make_test_skinned_model.py
+    python development/make_test_skinned_model.py
 
 test_arm.glb -- three joints in a chain along +X, under a plain "armature" node that is NOT a joint and sits at (0, 1, 0)
 (VRoid hangs its skeleton under a node like that, and dropping it loses the transform that stands the character up).
@@ -114,7 +114,7 @@ def make_arm(path):
     track(samplers_nod, channels_nod, 4, "rotation", times([0, 1]), quats([quat_z(0), quat_z(30)]), "LINEAR")
 
     document = {
-        "asset": {"version": "2.0", "generator": "tools/make_test_skinned_model.py"},
+        "asset": {"version": "2.0", "generator": "development/make_test_skinned_model.py"},
         "scene": 0, "scenes": [{"nodes": [0, 1]}],
         "nodes": [{"name": "arm", "mesh": 0, "skin": 0}, {"name": "armature", "translation": [0, 1, 0], "children": [2]},
                   {"name": "J0", "children": [3]}, {"name": "J1", "translation": [1, 0, 0], "children": [4]},
@@ -213,7 +213,7 @@ def make_rope(path, joint_count=40):
         if i > 0: node["translation"] = [0, 1, 0]
         if i < joint_count - 1: node["children"] = [len(nodes) + 1]
         nodes.append(node)
-    document = {"asset": {"version": "2.0", "generator": "tools/make_test_skinned_model.py"},
+    document = {"asset": {"version": "2.0", "generator": "development/make_test_skinned_model.py"},
                 "scene": 0, "scenes": [{"nodes": [0, 1]}], "nodes": nodes, "meshes": [{"primitives": [primitive]}],
                 "skins": [{"joints": list(range(1, joint_count + 1)), "inverseBindMatrices": ibm}],
                 "bufferViews": b.views, "accessors": b.accessors}

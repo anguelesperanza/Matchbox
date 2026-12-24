@@ -7,8 +7,8 @@ package model_check
 	`vita_build.bat examples\model-check`.
 
 	test_crate.glb is loaded from assets/models, which git ignores (assets are the game's own).
-	`python tools/make_test_model.py` writes it there, beside the tracked copy the tests read in
-	tools/testdata/models.
+	`python development/make_test_model.py` writes it there, beside the tracked copy the tests read in
+	development/testdata/models.
 
 	What should show, left to right on a grey floor (create_plane_model):
 	- a cube (create_cube_model), tinted blue

@@ -507,7 +507,7 @@ mb.update_animator(&animator, model, delta_time)
 mb.update_spring_bones(&hair, model, &animator, transform, delta_time)
 ```
 
-- **The step is the VRM specification's**, checked against `tools/verify_spring_bones.py`, collisions included, to a fiftieth of a millimetre.
+- **The step is the VRM specification's**, checked against `development/verify_spring_bones.py`, collisions included, to a fiftieth of a millimetre.
 - **The two versions agree.** The 0.0 and 1.0 exports of one character keep these settings in unlike forms and with unlike axes; walked on the spot
   for three seconds, all 66 joints they share end within a thousandth of a millimetre. (0.0 writes a collider's offset with z the
   other way from the rest of the file.)
@@ -581,4 +581,4 @@ not a VRM works too: its parts have none, and are shaded with `mbi.model_setting
 ## Related
 
 - `docs/cascadeur_vroid_mapping.md`: rigging a VRoid export in Cascadeur, and getting its clips back onto the character.
-- `tools/verify_retarget.py`: the independent check of the maths.
+- `development/verify_retarget.py`: the independent check of the maths.

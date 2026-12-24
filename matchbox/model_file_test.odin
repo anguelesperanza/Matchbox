@@ -7,7 +7,7 @@ import "core:testing"
 /*What the PC reads from glTF, written as a .mbm and read back, is the same model the handhelds get*/
 @(test)
 a_model_file_reads_back_what_was_written :: proc(t:^testing.T) {
-	original, ok := read_gltf_model("tools/testdata/models/test_crate.glb")
+	original, ok := read_gltf_model("development/testdata/models/test_crate.glb")
 	defer destroy_model_data(original)
 	if testing.expect(t, ok) == false do return
 
@@ -91,7 +91,7 @@ a_model_file_holds_gltf_linear_colours_as_srgb :: proc(t:^testing.T) {
 /*A file cut short anywhere, or one that isn't a model, is refused rather than read as garbage*/
 @(test)
 a_short_or_foreign_model_file_is_refused :: proc(t:^testing.T) {
-	original, ok := read_gltf_model("tools/testdata/models/test_crate.glb")
+	original, ok := read_gltf_model("development/testdata/models/test_crate.glb")
 	defer destroy_model_data(original)
 	if testing.expect(t, ok) == false do return
 	bytes := write_model_file(original, []string{"models/test_crate_0.png"})
@@ -111,7 +111,7 @@ a_short_or_foreign_model_file_is_refused :: proc(t:^testing.T) {
 /*A skinned model's skeleton, clips and cut parts survive the file the handhelds read (G6: .mbm version 3)*/
 @(test)
 a_skinned_model_file_reads_back_its_skeleton_clips_and_parts :: proc(t:^testing.T) {
-	for path in ([?]string{"tools/testdata/models/test_arm.glb", "tools/testdata/models/test_rope.glb"}) {
+	for path in ([?]string{"development/testdata/models/test_arm.glb", "development/testdata/models/test_rope.glb"}) {
 		// The rope with the 3DS's limit, so there are several parts each with a joint map of its own
 		original, ok := read_gltf_model(path, 22)
 		defer destroy_model_data(original)

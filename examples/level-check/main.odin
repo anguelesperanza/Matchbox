@@ -8,7 +8,7 @@ package level_check
 	The level is assets/levels/level_check.json in this folder, written by hand. The handheld builds pack it from here
 	(romfs:/levels/, app0:/assets/levels/); PC reads the path from the working directory and does not look in an example's
 	own folder, so on PC copy it to the root's assets/levels first. Its models are the root's assets/models/test_crate.glb
-	(`python tools/make_test_model.py` writes it) and a generated sphere.
+	(`python development/make_test_model.py` writes it) and a generated sphere.
 
 	What should show, unlit on a dark grey background: an orange/white checkered crate on the left, the same crate tinted
 	blue on the right, and a green sphere between them. Two crates share one model, so the level loads two models for three

@@ -14,7 +14,7 @@ import "core:testing"
 	- A pair of rigs built by hand, small enough to check on paper, with expected values from numpy using rotation *matrices*
 	  where retarget_nri.odin uses quaternions (the snippet is in the comment on `retarget_a_hand_built_pair`).
 	- The game's own files (psx_humanoid_male.glb, retargeted_animations.glb and the rest pose), with expected world positions from
-	  tools/verify_retarget.py, which parses the glTF itself. Those files are not in this repository, so the test runs only
+	  development/verify_retarget.py, which parses the glTF itself. Those files are not in this repository, so the test runs only
 	  when MATCHBOX_THE_GAME_CHARACTERS names the folder holding them and otherwise says so and passes
 
 	None of it touches the GPU: a Model is built by hand from the loaded data, which is all an animator reads
@@ -226,7 +226,7 @@ path_join :: proc(folder, file:string) -> string {
 }
 
 /*
-	The game's clips on the game's character, played by an Animator, against tools/verify_retarget.py: the world position of six
+	The game's clips on the game's character, played by an Animator, against development/verify_retarget.py: the world position of six
 	nodes at the time of the clip's sixth key. Rotation only first, which is what numpy reproduces exactly, then the
 	proportion pass, which must leave all four alone: in none of them are the hands held together, so a correction that
 	moved them would be the exact harm the contact weight exists to prevent

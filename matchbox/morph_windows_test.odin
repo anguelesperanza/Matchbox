@@ -9,7 +9,7 @@ import "core:testing"
 import nri "nri"
 
 /*
-	Morphs, on tools/testdata/models/test_morph.glb. tools/make_test_morph_model.py writes it and says what is in it; the numbers here are
+	Morphs, on development/testdata/models/test_morph.glb. development/make_test_morph_model.py writes it and says what is in it; the numbers here are
 	those, worked by hand
 */
 
@@ -22,7 +22,7 @@ Test_Morph :: struct {
 // A Model that borrows the data, with no mesh on a GPU. The test frees the data
 @(private = "file")
 load_morph_model :: proc(t:^testing.T) -> (test:Test_Morph, ok:bool) {
-	test.data, ok = read_gltf_model("tools/testdata/models/test_morph.glb")
+	test.data, ok = read_gltf_model("development/testdata/models/test_morph.glb")
 	if testing.expect(t, ok, "test_morph.glb did not read") == false do return
 	parts := make([]Model_Part, len(test.data.parts), context.temp_allocator)
 	for part, index in test.data.parts {
@@ -194,7 +194,7 @@ two_characters_sharing_a_model_hold_different_shapes :: proc(t:^testing.T) {
 @(private = "file")
 check_two_shapes :: proc(t:^testing.T, api:nri.GraphicsAPIEnum) {
 	set_lighting({enabled = false})
-	data, ok := read_gltf_model("tools/testdata/models/test_morph.glb")
+	data, ok := read_gltf_model("development/testdata/models/test_morph.glb")
 	if testing.expect(t, ok) == false do return
 	model := create_model_from_data(data, nil)
 	destroy_model_data_leftovers(data)

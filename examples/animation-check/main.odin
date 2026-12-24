@@ -5,7 +5,7 @@ package animation_check
 	ones in assets/), on PC with `odin run examples/animation-check`; on the handhelds with
 	`3ds_build.bat examples\animation-check` / `vita_build.bat examples\animation-check`.
 
-	It draws test_arm.glb, which `python tools/make_test_skinned_model.py` writes (tools/testdata/models) and which is
+	It draws test_arm.glb, which `python development/make_test_skinned_model.py` writes (development/testdata/models) and which is
 	copied into assets/models, git-ignored like all of assets: a ribbon of three joints bending in a chain,
 	standing in an "armature" node that is not a joint. A different rig can be tried on the PC (and on a handheld
 	built with it in assets/models) with `-define:MODEL=arms_rig.glb`.

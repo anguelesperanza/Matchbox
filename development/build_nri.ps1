@@ -1,6 +1,6 @@
 # Builds NRI's static libraries into matchbox/nri/lib/<target>/ from an NRI checkout at the commit the bindings match (06ff6f6).
-#   powershell -NoProfile -File tools/build_nri.ps1 -Source <nri checkout> -Target windows
-#   powershell -NoProfile -File tools/build_nri.ps1 -Source <nri checkout> -Target android
+#   powershell -NoProfile -File development/build_nri.ps1 -Source <nri checkout> -Target windows
+#   powershell -NoProfile -File development/build_nri.ps1 -Source <nri checkout> -Target android
 # NRI changes its structs without changing its version number, so the libraries and matchbox/nri/*.odin must come from one commit.
 param(
 	[Parameter(Mandatory)][string]$Source,

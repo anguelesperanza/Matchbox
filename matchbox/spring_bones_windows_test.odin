@@ -6,7 +6,7 @@ import "core:math"
 import "core:math/linalg"
 import "core:testing"
 
-/*A head and a chain of two springs under it, with a ball on the head they must stay out of. The same rig as tools/verify_spring_bones.py*/
+/*A head and a chain of two springs under it, with a ball on the head they must stay out of. The same rig as development/verify_spring_bones.py*/
 @(private = "file")
 make_spring_model :: proc() -> Model {
 	allocator := context.temp_allocator
@@ -68,7 +68,7 @@ play_springs :: proc(model:Model, rate:int, time:f32, rest:f32 = 0, scale:f32 = 
 	return get_spring_ends(model, animator)
 }
 
-/*At sixty updates a second, feeling all of its travel, a spring is the specification's own. The numbers are tools/verify_spring_bones.py's*/
+/*At sixty updates a second, feeling all of its travel, a spring is the specification's own. The numbers are development/verify_spring_bones.py's*/
 @(test)
 springs_move_as_the_vrm_specification_says :: proc(t:^testing.T) {
 	Expected :: struct {

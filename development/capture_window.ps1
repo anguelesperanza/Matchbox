@@ -1,7 +1,7 @@
 # capture_window.ps1: starts a PC build, waits, optionally sends keys, saves its window as a PNG, then stops it.
 # Used to measure what the PC renderer draws (G2 L4-4 onwards): read the PNG's pixels with Python (PIL).
 # The PC framebuffer is sRGB, so a value worked out in linear light is converted before comparing.
-#   powershell -NoProfile -File tools/capture_window.ps1 -exe build/model_check.exe -out shot.png [-wait 4] [-keys l]
+#   powershell -NoProfile -File development/capture_window.ps1 -exe build/model_check.exe -out shot.png [-wait 4] [-keys l]
 # -keys goes through SendKeys after the window is brought forward ("l" presses L once).
 # -arguments is passed to the exe as its command line (the NRI spike takes the graphics API this way).
 param([string]$exe, [string]$out, [int]$wait = 4, [string]$keys = "", [string]$arguments = "")

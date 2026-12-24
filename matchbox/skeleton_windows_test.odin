@@ -8,9 +8,9 @@ import "core:sync"
 import "core:testing"
 
 /*
-	Skinned animation, against numbers that did not come from this code. tools/make_test_skinned_model.py writes
-	tools/testdata/models/test_arm.glb and test_rope.glb and works out, with numpy and the glTF spec's own formulas,
-	what each joint's palette must be; the numbers below are its output (`python tools/make_test_skinned_model.py`
+	Skinned animation, against numbers that did not come from this code. development/make_test_skinned_model.py writes
+	development/testdata/models/test_arm.glb and test_rope.glb and works out, with numpy and the glTF spec's own formulas,
+	what each joint's palette must be; the numbers below are its output (`python development/make_test_skinned_model.py`
 	prints them). The arm is three joints in a chain along +X under a non-joint "armature" node at (0, 1, 0), a
 	two-second clip "Wave" (rotation LINEAR, translation STEP, scale CUBICSPLINE) and a one-second "Bend".
 	None of this touches the GPU: a Model is built by hand from the loaded data, which is all the animator reads
@@ -48,7 +48,7 @@ expect_palette :: proc(t:^testing.T, label:string, palette:matrix[4, 4]f32, rows
 
 @(test)
 a_skinned_file_reads_as_its_skeleton_clips_and_weights :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -104,7 +104,7 @@ a_skinned_file_reads_as_its_skeleton_clips_and_weights :: proc(t:^testing.T) {
 
 @(test)
 a_model_with_no_clip_playing_stands_in_its_bind_pose :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 	animator := create_animator(arm.model)
@@ -118,11 +118,11 @@ a_model_with_no_clip_playing_stands_in_its_bind_pose :: proc(t:^testing.T) {
 
 @(test)
 the_wave_clip_gives_the_palettes_numpy_works_out :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
-	// Straight from `python tools/make_test_skinned_model.py`. t = 0.5 is LINEAR halfway to 90 degrees and the CUBICSPLINE
+	// Straight from `python development/make_test_skinned_model.py`. t = 0.5 is LINEAR halfway to 90 degrees and the CUBICSPLINE
 	// scale at 1.75 on its way to 2 (zero in-tangent at the far key, 2 out of the near one); t = 1 has the STEP translation
 	// taken; t = 1.5 is on the way back, the STEP still held
 	cases := [?]struct {
@@ -160,7 +160,7 @@ the_wave_clip_gives_the_palettes_numpy_works_out :: proc(t:^testing.T) {
 
 @(test)
 a_clip_that_is_not_looping_finishes_and_one_that_is_wraps :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -192,7 +192,7 @@ angle_about_z :: proc(rotation:quaternion128) -> f32 {
 
 @(test)
 changing_clip_fades_over_the_blend_duration_with_the_old_one_still_moving :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 	animator := create_animator(arm.model) // blend on, 0.2 s
@@ -228,7 +228,7 @@ changing_clip_fades_over_the_blend_duration_with_the_old_one_still_moving :: pro
 
 @(test)
 two_animators_on_one_model_keep_their_own_poses :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -247,7 +247,7 @@ two_animators_on_one_model_keep_their_own_poses :: proc(t:^testing.T) {
 
 @(test)
 a_node_is_found_by_name_and_is_not_a_joint_index :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -270,13 +270,13 @@ a_node_is_found_by_name_and_is_not_a_joint_index :: proc(t:^testing.T) {
 @(test)
 a_primitive_with_more_joints_than_a_draw_allows_is_cut_into_parts :: proc(t:^testing.T) {
 	// 40 joints in a chain, 41 rows of two vertices, 240 indices
-	whole, whole_ok := load_test_model(t, "tools/testdata/models/test_rope.glb", 256)
+	whole, whole_ok := load_test_model(t, "development/testdata/models/test_rope.glb", 256)
 	if whole_ok == false do return
 	defer destroy_model_data(whole.data)
 	testing.expect_value(t, len(whole.data.parts), 1)
 	testing.expect_value(t, len(whole.data.parts[0].joint_map), 40)
 
-	cut, cut_ok := load_test_model(t, "tools/testdata/models/test_rope.glb", 22)
+	cut, cut_ok := load_test_model(t, "development/testdata/models/test_rope.glb", 22)
 	if cut_ok == false do return
 	defer destroy_model_data(cut.data)
 	testing.expect(t, len(cut.data.parts) >= 2)
@@ -380,7 +380,7 @@ the_joint_arena_hands_the_shader_row_arrays_padded_with_the_identity :: proc(t:^
 }
 
 /*
-	Animation layers, against `python tools/make_test_skinned_model.py`'s layered cases (numpy, the glTF formulas, no Matchbox code). Every case
+	Animation layers, against `python development/make_test_skinned_model.py`'s layered cases (numpy, the glTF formulas, no Matchbox code). Every case
 	has "Wave" as the base, stopped at t = 1 (J0 raised half a unit, J1 at 90 degrees, J2 scaled 2 in x) so the base is the same on every
 	frame of the case, and a layer over it. Node numbers on the arm: 1 armature, 2 J0, 3 J1, 4 J2
 */
@@ -403,7 +403,7 @@ expect_arm_palettes :: proc(t:^testing.T, label:string, animator:Animator, palet
 
 @(test)
 a_replace_layer_takes_over_its_masked_joints_and_leaves_the_base_the_rest :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -458,7 +458,7 @@ a_replace_layer_takes_over_its_masked_joints_and_leaves_the_base_the_rest :: pro
 
 @(test)
 an_additive_layer_adds_its_clips_change_from_its_first_frame :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -499,7 +499,7 @@ an_additive_layer_adds_its_clips_change_from_its_first_frame :: proc(t:^testing.
 
 @(test)
 a_layer_fades_in_and_out_and_a_one_shot_is_polled_not_called :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -560,7 +560,7 @@ a_layer_fades_in_and_out_and_a_one_shot_is_polled_not_called :: proc(t:^testing.
 
 @(test)
 asking_for_a_layer_clip_again_changes_nothing_and_another_clip_snaps_to_it :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -594,7 +594,7 @@ asking_for_a_layer_clip_again_changes_nothing_and_another_clip_snaps_to_it :: pr
 
 @(test)
 two_animators_with_different_layers_do_not_touch_each_other :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -611,7 +611,7 @@ two_animators_with_different_layers_do_not_touch_each_other :: proc(t:^testing.T
 
 @(test)
 mask_builders_cover_a_subtree_a_ramp_and_named_nodes :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 
@@ -629,7 +629,7 @@ mask_builders_cover_a_subtree_a_ramp_and_named_nodes :: proc(t:^testing.T) {
 	testing.expect_value(t, nothing[3], 0)
 
 	// A subtree counted by hand: the rope is 40 joints in a chain from node 1; R5 is node 6, and 6 up to 40 is 35 nodes
-	rope, rope_ok := load_test_model(t, "tools/testdata/models/test_rope.glb", 256)
+	rope, rope_ok := load_test_model(t, "development/testdata/models/test_rope.glb", 256)
 	if rope_ok == false do return
 	defer destroy_model_data(rope.data)
 	below := calculate_animation_mask_below(rope.model, 6)
@@ -640,7 +640,7 @@ mask_builders_cover_a_subtree_a_ramp_and_named_nodes :: proc(t:^testing.T) {
 
 @(test)
 only_the_layers_a_target_allows_are_made :: proc(t:^testing.T) {
-	arm, ok := load_test_model(t, "tools/testdata/models/test_arm.glb", 256)
+	arm, ok := load_test_model(t, "development/testdata/models/test_arm.glb", 256)
 	if ok == false do return
 	defer destroy_model_data(arm.data)
 

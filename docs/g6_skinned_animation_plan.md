@@ -15,7 +15,7 @@ vertex shader with a small bone limit; measure before choosing"). The plan forma
 | Vertices | `Vertex` (36 B), `Lit_Vertex` (48 B, `Vertex` + normal). A `Mesh` holds `u16` indices | `Vertex3D_Skinned` (64 B: joints as `[4]u32`, weights as `[4]f32`) |
 | Shaders | `mesh`, `mesh_lit`, `mesh_lit_opaque`, `mesh_vertex_lit` (`.mbs`, compiled by `mbsc` to HLSL, PICA + `.tev`, Cg) | `mesh_skinned.vert.hlsl` over a `StructuredBuffer<float4x4>` joint palette (`joint_offset` push constant) |
 | Model file for the handhelds | `.mbm` version 2 (`model_file.odin`): `Lit_Vertex` per vertex, no skeleton | n/a (SDL3 reads glTF everywhere) |
-| Test asset | `tools/testdata/models/test_crate.glb/.gltf` (made by `tools/make_test_model.py`): **no skin, no animation** | a VRoid and a Mesh2Motion export (not in this repo; `examples/walk-level` has only a cube) |
+| Test asset | `development/testdata/models/test_crate.glb/.gltf` (made by `development/make_test_model.py`): **no skin, no animation** | a VRoid and a Mesh2Motion export (not in this repo; `examples/walk-level` has only a cube) |
 
 So G6 is a port plus two things `main` never had to solve: skinning on **three** targets with very different uniform budgets, and a
 **model file** the 3DS and Vita can read (`.mbm` has to carry the skeleton and the clips, or the handhelds show a T-pose forever).
@@ -249,12 +249,12 @@ this is the one place the 3DS differs, written in the doc comment of `Lighting_M
 
 ## The test asset
 
-There is no skinned glTF in the repo. Options: (a) a downloaded rig (untrusted data, licence and size questions, and not reproducible); (b) **a generated one**, as `tools/make_test_model.py` does for the crate.
-**Proposed:** extend `make_test_model.py` (or a sibling `make_test_skinned_model.py`) to write `tools/testdata/models/test_arm.glb/.gltf`: an arm of **3 joints** (shoulder, elbow, wrist) and a
+There is no skinned glTF in the repo. Options: (a) a downloaded rig (untrusted data, licence and size questions, and not reproducible); (b) **a generated one**, as `development/make_test_model.py` does for the crate.
+**Proposed:** extend `make_test_model.py` (or a sibling `make_test_skinned_model.py`) to write `development/testdata/models/test_arm.glb/.gltf`: an arm of **3 joints** (shoulder, elbow, wrist) and a
 **16-segment tube** with 4 rings of vertices per joint segment, vertex weights that cross-fade over the two rings at each joint (so there are vertices with 2 influences), one clip `"Wave"` (2 s: the elbow
 rotates 0 -> 90 deg -> 0, LINEAR with one STEP track and one CUBIC track so all three interpolations are exercised), a clip `"Idle"` (rest), and an `inverse_bind` for each joint.
 It is also enough for the 3DS limit tests: a second **40-joint rope** variant (`test_rope.glb`) exercises the part split (limit 22 -> 2 parts, a vertex ring shared across the split).
-Small (under 5 KB each), generated deterministically, committed in `tools/testdata/models/`, with the `.mbm` written by the build the way `test_crate` is.
+Small (under 5 KB each), generated deterministically, committed in `development/testdata/models/`, with the `.mbm` written by the build the way `test_crate` is.
 
 ## `mbsc` and the shader build workflow
 
@@ -334,7 +334,7 @@ the 3DS. On the Vita it is 37 draws of per-pixel-lit skinned meshes at a frame r
 
 - [x] G6-1. Read the branch and `main`, write this plan.
 - [x] G6-2. The user approves the API, the 3DS decision, the limits (marked "revisit later"), and that layers are left out. 2026-11-26.
-- [x] G6-3. Shared: `skeleton.odin`, `animator.odin`, `skin.odin`, `model_skin_split.odin`; the test asset generator (`tools/make_test_skinned_model.py`, which also prints the numpy palettes the tests assert on); the number tests (`skeleton_windows_test.odin`).
+- [x] G6-3. Shared: `skeleton.odin`, `animator.odin`, `skin.odin`, `model_skin_split.odin`; the test asset generator (`development/make_test_skinned_model.py`, which also prints the numpy palettes the tests assert on); the number tests (`skeleton_windows_test.odin`).
 - [x] G6-4. Loading: `model_skin_load.odin` (PC), `.mbm` version 3, `tools/modelpack.odin` takes the joint limit, round-trip test.
 - [x] G6-5. `mbsc`: the block, the attributes, the constant, PICA relative addressing, `mesh_skinned.mbs` and `mesh_skinned_lit.mbs` generated for all three targets (picasso and psp2cgc assemble them).
 - [x] G6-6. PC runtime; checked by screenshots on a real D3D11 device and by the palette numbers.
@@ -443,7 +443,7 @@ Hence: the pass runs over masked nodes only, a zero-strength layer is free, and 
 
 ### Tests that assert on numbers (written with the layer code)
 
-- `tools/make_test_skinned_model.py` gains a third clip on the test arm, `"Nod"` (J2 rotating LINEAR 0 to 30 degrees about Z over one second), and prints numpy palettes, from the glTF spec's formulas and no Matchbox code, for each case below.
+- `development/make_test_skinned_model.py` gains a third clip on the test arm, `"Nod"` (J2 rotating LINEAR 0 to 30 degrees about Z over one second), and prints numpy palettes, from the glTF spec's formulas and no Matchbox code, for each case below.
 - **Upper-body over base, worked by hand:** base "Wave" at t = 1 with layer "Bend" (a fixed 45 degree bend at J1) masked to J1 and below at weight 1: J1 is 45 degrees and J0 is still the base's (the mask leaves it alone). At weight 0.5: J1 is the half-way
   mix of the two rotations. With a mask of 0.5 on J1 and weight 1: the same half-way mix. A mask of zero everywhere: the base pose exactly.
 - **Additive:** "Nod" over "Wave" at t = 1 (layer at t = 1 too): J1 as the base, J2 turned a further 30 degrees; at layer weight 0.5, 15 degrees.
@@ -495,7 +495,7 @@ Approved as written in the addendum (names, per-node weight masks, additive mode
 - **A layer with weight 0, or at fade level 0 with no time passed, does not advance its clock**; one that is switched off by `stop_animation_layer` keeps running while it fades.
 - **A masked node takes its whole pose from the layer's clip**, rest where the clip has no track for it (as `main`), so a replace mask should cover the joints the clip drives. This is in the type's comment.
 
-**Verified (numbers, not by eye):** 7 new tests in `skeleton_windows_test.odin` against numpy's palettes for the layered cases (`python tools/make_test_skinned_model.py` prints them): "Bend" replacing J1 and J2 of "Wave" at weights 1 and 0.5,
+**Verified (numbers, not by eye):** 7 new tests in `skeleton_windows_test.odin` against numpy's palettes for the layered cases (`python development/make_test_skinned_model.py` prints them): "Bend" replacing J1 and J2 of "Wave" at weights 1 and 0.5,
 a 0.5 mask weight on J1 alone, a mask of nothing equal to the base, "Nod" additive at weights 1 and 0.5, translation and scale added by hand, the fades (half strength after half a fade, in and out, 67.5 degrees
 between 90 and 45), a one-shot's `playing` going false at its end and `active` a fade later, an inactive layer and a zero-weight layer not advancing their clocks, the same clip asked again changing nothing,
 two layers in order, two animators with different layers apart, the mask builders by hand (a subtree of the arm, a ramp, named, 35 nodes of the rope), and a limit of 2 making only two layers. 198 matchbox tests pass.

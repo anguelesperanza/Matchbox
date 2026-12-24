@@ -1,6 +1,6 @@
 """The VRM 1.0 specification's spring bone step, in world space and with rotation matrices, for the rig in
 matchbox/spring_bones_windows_test.odin. That code works in the model's space with quaternions, so the two agree only if both are right.
-Run it to print the numbers the test expects: python tools/verify_spring_bones.py"""
+Run it to print the numbers the test expects: python development/verify_spring_bones.py"""
 import numpy as np
 
 def turn(axis, angle):

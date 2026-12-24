@@ -1,8 +1,8 @@
-"""Writes tools/testdata/models/test_crate.gltf and .glb: the model Matchbox's glTF reader is tested with.
+"""Writes development/testdata/models/test_crate.gltf and .glb: the model Matchbox's glTF reader is tested with.
 Copies them into assets/models too, where examples/model-check loads one. assets/ is the game's own
-and git ignores it, so the tracked copies are the ones in tools/testdata.
+and git ignores it, so the tracked copies are the ones in development/testdata.
 
-    python tools/make_test_model.py
+    python development/make_test_model.py
 
 Two nodes, so the reader's node baking is tested, and both of glTF's ways of holding an image:
 - node "crate": a 1-unit cube, 24 vertices, normals, uvs, a 4 x 4 orange/white checker texture,
@@ -73,7 +73,7 @@ quad_index = accessor(add(struct.pack("<6B", *quad_indices), 34963), U8, 6, "SCA
 
 def document(image_entry, buffer_entry):
     return {
-        "asset": {"version": "2.0", "generator": "tools/make_test_model.py"},
+        "asset": {"version": "2.0", "generator": "development/make_test_model.py"},
         "scene": 0,
         "scenes": [{"nodes": [0]}],
         "nodes": [{"name": "crate", "mesh": 0, "children": [1]},

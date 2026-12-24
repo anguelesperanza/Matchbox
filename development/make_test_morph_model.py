@@ -1,6 +1,6 @@
-"""Writes tools/testdata/models/test_morph.glb: the model Matchbox's morphs are tested with (matchbox/morph_windows_test.odin).
+"""Writes development/testdata/models/test_morph.glb: the model Matchbox's morphs are tested with (matchbox/morph_windows_test.odin).
 
-    python tools/make_test_morph_model.py
+    python development/make_test_morph_model.py
 
 The arm of make_test_skinned_model.py with two shapes, and a triangle beside it with one of the same name.
   node 0 "face": the arm's ribbon, skinned. Weights start at (0, 0.25)
@@ -44,7 +44,7 @@ clips = [
     clip("Nod", (4, "rotation", floats([0, 1]), b.accessor(pack("<4f", [quat_z(0), quat_z(30)]), FLOAT, 2, "VEC4"), "LINEAR")),
 ]
 document = {
-    "asset": {"version": "2.0", "generator": "tools/make_test_morph_model.py"},
+    "asset": {"version": "2.0", "generator": "development/make_test_morph_model.py"},
     "scene": 0, "scenes": [{"nodes": [0, 1, 5]}],
     "nodes": [{"name": "face", "mesh": 0, "skin": 0}, {"name": "armature", "translation": [0, 1, 0], "children": [2]},
               {"name": "J0", "children": [3]}, {"name": "J1", "translation": [1, 0, 0], "children": [4]}, {"name": "J2", "translation": [1, 0, 0]},

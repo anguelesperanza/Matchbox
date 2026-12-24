@@ -5,10 +5,10 @@ package matchbox
 import "core:strings"
 import "core:testing"
 
-/*The rig tools/make_test_skinned_model.py writes: node 1 is an armature and no joint, node 2 is joint 0 of skin 0*/
+/*The rig development/make_test_skinned_model.py writes: node 1 is an armature and no joint, node 2 is joint 0 of skin 0*/
 @(test)
 a_skeleton_prints_its_nodes_joints_and_roles :: proc(t:^testing.T) {
-	data, ok := read_gltf_model("tools/testdata/models/test_arm.glb")
+	data, ok := read_gltf_model("development/testdata/models/test_arm.glb")
 	if testing.expect(t, ok, "the test rig did not read") == false do return
 	defer destroy_model_data(data)
 	model := Model{skeleton = data.skeleton, animations = data.animations}

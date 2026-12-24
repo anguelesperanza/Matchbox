@@ -104,7 +104,7 @@ Each phase ends with the PC check list from CLAUDE.md passing, and leaves the PC
 
 ### N0: groundwork, no engine change
 
-- Capture the reference images: every PC example (`examples/*-check`, `shia-test`, the root demo) through `tools/capture_window.ps1` on
+- Capture the reference images: every PC example (`examples/*-check`, `shia-test`, the root demo) through `development/capture_window.ps1` on
   D3D11, kept outside the repository. N7 compares against them.
 - Vendor NRI (decision 2): copy the NRI-Odin bindings into `matchbox/nri/`, build the static libraries from NRI `06ff6f6` with a script
   (Windows x64; Android arm64 is the same script with the NDK), place them beside the bindings.
@@ -114,7 +114,7 @@ Each phase ends with the PC check list from CLAUDE.md passing, and leaves the PC
 
 **Done 2026-12-07.**
 - **Bindings and libraries.** The bindings are in `matchbox/nri/`, their `foreign import` blocks marked `MATCHBOX PATCH`. The libraries
-  are in `matchbox/nri/lib/windows` and `lib/android`, from `tools/build_nri.ps1`. The build leaves out AGS, NVAPI and the Agility
+  are in `matchbox/nri/lib/windows` and `lib/android`, from `development/build_nri.ps1`. The build leaves out AGS, NVAPI and the Agility
   SDK, since each would be a DLL or a download a game has to ship, and uses the static CRT. `odin check` passes for Windows and for
   Android.
 - **Spike.** It lives outside the repository, in `nri-testing/windows`. It draws on D3D12, D3D11 and Vulkan with no NRI validation
@@ -384,7 +384,7 @@ vendored NRI bindings; shia-test and the demo build; the 3DS and Vita checks are
 - The D3D11 reference images are in `../nri-testing/d3d11-reference` (18 images plus msaa-check's printout; its README says how
   they were taken).
 - Examples have no API switch. N7 patched `create_gpu` for the run to read `MATCHBOX_CAPTURE_API` (`d3d12`, `d3d11`, `vulkan`),
-  built every example, ran each three times through `tools/capture_window.ps1`, then removed the patch. PrintWindow can hang
+  built every example, ran each three times through `development/capture_window.ps1`, then removed the patch. PrintWindow can hang
   (skybox-check): copy from the screen instead.
 - Expected to differ, so not mistaken for a bug: anything animated or timed, one-pixel lines on Vulkan, and msaa-check on Vulkan
   (560/321 half-covered pixels against 568/324).

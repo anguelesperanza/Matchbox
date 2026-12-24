@@ -3,7 +3,7 @@
 // Goal: minimizing latency between input sampling and frame presentation
 package NRI
 
-// MATCHBOX PATCH: static libraries built by tools/build_nri.ps1 from NRI 06ff6f6, one folder per target.
+// MATCHBOX PATCH: static libraries built by development/build_nri.ps1 from NRI 06ff6f6, one folder per target.
 when ODIN_OS == .Windows && ODIN_ARCH == .amd64 {
 	foreign import lib {"lib/windows/NRI.lib", "lib/windows/NRI_D3D12.lib", "lib/windows/NRI_D3D11.lib", "lib/windows/NRI_VK.lib", "lib/windows/NRI_Validation.lib", "lib/windows/NRI_NONE.lib", "lib/windows/NRI_Shared.lib", "system:dxgi.lib", "system:dxguid.lib", "system:d3d12.lib", "system:d3d11.lib", "system:User32.lib"}
 } else when ODIN_OS == .Linux && ODIN_ARCH == .arm64 {

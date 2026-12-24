@@ -116,12 +116,12 @@ a_model_loads_from_a_path_outside_the_assets :: proc(t: ^testing.T) {
 	}
 	defer stop_test_gpu()
 
-	// tools/testdata is not an asset folder: load_model would not find it there
-	model, ok := load_model_from_path_checked("tools/testdata/models/test_crate.glb")
+	// development/testdata is not an asset folder: load_model would not find it there
+	model, ok := load_model_from_path_checked("development/testdata/models/test_crate.glb")
 	testing.expect(t, ok)
 	testing.expect(t, len(model.parts) > 0)
 	if ok do destroy_model(model)
 
-	_, ok = load_model_from_path_checked("tools/testdata/models/no_such_model.glb")
+	_, ok = load_model_from_path_checked("development/testdata/models/no_such_model.glb")
 	testing.expect(t, ok == false)
 }

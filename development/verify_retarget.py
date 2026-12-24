@@ -6,7 +6,7 @@ Reads the same glTF files the game uses and works out what a ROTATION_ONLY retar
 forward kinematics through the destination skeleton. Prints the world positions that matchbox/retarget_windows_test.odin
 compares against, at the time of each clip's KEY_INDEX-th key on its densest track (no interpolation involved).
 
-    python tools/verify_retarget.py <the-game assets/models/character folder>
+    python development/verify_retarget.py <the-game assets/models/character folder>
 """
 import json, struct, sys, os
 import numpy as np

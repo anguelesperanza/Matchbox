@@ -5,7 +5,7 @@
 
 Sources: HLSL intrinsics (Microsoft Learn), the Cg standard library, the picasso manual, 3dbrew's
 shader instruction set, and the o3dx `c3d` bindings, **then checked by running the compilers**:
-`tools/mbsc_probe.odin` compiles one tiny shader per built-in with d3dcompiler (PC), `psp2cgc.exe`
+`mbsc_probe`, a tool since deleted, compiled one tiny shader per built-in with d3dcompiler (PC), `psp2cgc.exe`
 (Vita, from the vito repo's `tools/`) and `picasso` (3DS). On its last run, 84 probes, **every 3DS
 result matched this table**. See "What the probe found" at the end.
 
@@ -174,7 +174,8 @@ pairs, the reversed-component `dp4` into a temp) are on us.
 
 ## What the probe found (run 2026-11-18, 84 probes)
 
-Run it with `odin run tools/mbsc_probe.odin -file -- -psp2cgc:<path> -out:report.md`.
+The probe was deleted on 2026-12-24, its answers being below. To ask a changed compiler again, bring it back with
+`git show cbace99:tools/mbsc_probe.odin > mbsc_probe.odin` and run `odin run mbsc_probe.odin -file -- -psp2cgc:<path> -out:report.md`.
 
 **Vita (`psp2cgc`, profiles `sce_vp_psp2` and `sce_fp_psp2`), where it differs from "ordinary Cg":**
 

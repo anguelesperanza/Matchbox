@@ -7,7 +7,7 @@ package matchbox
 	without a person at it. For automated checks of a game: walk a character, open a door, quit, then read the log or a
 	capture. PC only.
 
-	Why not send real key presses: Windows' SendKeys (tools/capture_window.ps1 -keys) puts a key's down and up in the same
+	Why not send real key presses: Windows' SendKeys (development/capture_window.ps1 -keys) puts a key's down and up in the same
 	message queue at once, so poll_events sees both in one frame and a key is never held, which a walk needs. A script sets
 	the same state poll_events does, on frames it chooses, and keeps a held key held until it lets go.
 

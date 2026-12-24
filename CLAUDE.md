@@ -312,6 +312,7 @@ PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the ve
        odin test matchbox/level                     (72 pass)
        odin build examples/audio-check              -> plays a tone 6 ways and a stream, and times them; "check: audio-check, failures 0"
        odin check examples/animation-layers         (a VRoid character with a reload over its walk; its two files are not committed, see its main.odin)
+       odin check examples/vrm-animation            (plays .vrma clips on a VRM character given on the command line; wave.vrma is beside it)
        odin build examples/shia-test ; odin check demo.odin -file
 3DS:   3ds_check.bat                                (the demo at the root)
        odin check matchbox/level -target:freestanding_arm32 -no-entry-point -no-thread-local

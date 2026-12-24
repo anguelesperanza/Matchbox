@@ -64,7 +64,7 @@ To make one, in Blender with the VRM Add-on (tried with Blender 5.3 and add-on 4
 2. Key the bones in Pose Mode. The clip is the scene's frame range, a key a frame at the scene's frame rate.
 3. For the face, key the Preview sliders of the expressions in the add-on's panel. **They need an action of their own**, set on the armature's data. Since
    4.4 Blender puts them in the same action as the bones, and the add-on then writes no face at all, without a word.
-4. File > Export > VRM Animation (.vrma).
+4. File > Export > VRM Animation (.vrma). `examples/vrm-animation` plays it: `odin run examples/vrm-animation -- character.vrm clip.vrma`
 
 - **Checked against Blender.** A two-second clip turning the hips, spine, head, an arm, a leg and fingers: at seven frames all 54 bones are within 0.01 mm of
   where Blender has them on the 1.0 export, and 0.4 mm on the 0.0 one, whose rest pose differs by as much. The face matches to six digits.

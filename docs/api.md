@@ -43,10 +43,12 @@ render_skybox :: proc(skybox:Skybox)
 destroy_skybox :: proc(skybox:Skybox)
 
 // Runtime humanoid retargeting. PC only (humanoid_nri.odin, retarget_nri.odin): not compiled for the handhelds, and not in the `destroy` group
-// Types: Humanoid_Bone, Humanoid_Map, Humanoid_Bone_Name, Animation_Source, Retarget_Options{names, fit}, Retarget_Fit{PROPORTIONS, ROTATION_ONLY}
+// Types: Humanoid_Bone, Humanoid_Map, Humanoid_Bone_Name, Animation_Source{skeleton, animations, expressions}, Source_Expression, Retarget_Options{names, fit}, Retarget_Fit{PROPORTIONS, ROTATION_ONLY}
 // Name tables: UNITY_BONE_NAMES (a character's usual), UNREAL_BONE_NAMES (Mesh2Motion and Quaternius clip libraries; the default source)
 // A .vrm (VRoid Studio's export, 0.0 or 1.0) carries its own bone map, so map_humanoid_bones(model) needs no names; `names` only fills roles it left out.
 // It faces +Z, as every glTF character does: draw it with calculate_facing_rotation(yaw, .POS_Z)
+// A .vrma (VRM Animation) is a clip for any VRM character: load_animation_source, then retarget_animations, with no names either way. It brings
+// body and face (expressions, as tracks for the character's own morphs), not the gaze. An unnamed clip is called after its file: "wave.vrma" is "wave"
 map_humanoid_bones :: proc(model:Model, names:[]Humanoid_Bone_Name = UNITY_BONE_NAMES) -> (humanoid:Humanoid_Map, mapped:int)
 get_humanoid_node :: proc(humanoid:Humanoid_Map, bone:Humanoid_Bone) -> (node:u32, found:bool)
 load_animation_source :: proc(path:string, rest_pose_path := "") -> (source:Animation_Source, ok:bool)
@@ -55,7 +57,7 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 
 // Morphs (glTF morph targets, Blender shape keys, VRM blend shapes): shapes a mesh is blended towards by weight. PC and Android; a .mbm carries none.
 // The shapes are the Model's (model.morphs) and the weights an Animator's, so characters sharing a Model hold different faces. A clip's weights
-// tracks play by themselves, and win over a set weight while they do; retarget_animations does not carry them. An Animator works for this on a
+// tracks play by themselves, and win over a set weight while they do; retarget_animations carries only a .vrma's. An Animator works for this on a
 // model with no skeleton too. Setting by name sets every mesh's morph of that name; false for a name the model does not have
 get_morph_index :: proc(model:Model, name:string) -> (index:int, found:bool)
 get_morph_names :: proc(model:Model, allocator := context.temp_allocator) -> []string

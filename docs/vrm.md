@@ -46,6 +46,32 @@ their own, and a skinning palette divides the mesh node's transform out, so the 
 character and the player saw one facing away. Here the whole model changes axes instead (x and z change sign in the vertices,
 every node, the bind matrices and the clips), which has no special case for roots.
 
+## A clip made on the character itself (`.vrma`)
+
+VRM Animation is a file of its own for one clip that any VRM character plays. The `.vrm` stays as VRoid Studio exported it, since only the
+movement is written out:
+
+```odin
+clip, ok := mb.load_animation_source("bow.vrma")
+mb.retarget_animations(&model, humanoid, clip) // no bone names: the file says
+mb.destroy_animation_source(clip)
+mb.play_animation(&animator, model, "bow") // an unnamed clip goes by its file's name
+```
+
+To make one, in Blender with the VRM Add-on (tried with Blender 5.3 and add-on 4.7.1):
+
+1. File > Import > VRM, a **VRM 1.0** export. The clip then plays on the 0.0 export of a character too.
+2. Key the bones in Pose Mode. The clip is the scene's frame range, a key a frame at the scene's frame rate.
+3. For the face, key the Preview sliders of the expressions in the add-on's panel. **They need an action of their own**, set on the armature's data. Since
+   4.4 Blender puts them in the same action as the bones, and the add-on then writes no face at all, without a word.
+4. File > Export > VRM Animation (.vrma).
+
+- **Checked against Blender.** A two-second clip turning the hips, spine, head, an arm, a leg and fingers: at seven frames all 54 bones are within 0.01 mm of
+  where Blender has them on the 1.0 export, and 0.4 mm on the 0.0 one, whose rest pose differs by as much. The face matches to six digits.
+- **The face becomes tracks for the character's own morphs**, so fades and layers work on it. An expression the character lacks is left out. While the
+  clip plays it holds those morphs, and an expression the game sets is added on top.
+- **Not carried**: the gaze (`lookAt`), and hair and clothing, which the spring bones move.
+
 ## The two skeletons do not share a rest pose
 
 Corresponding bones of a VRoid character and a Mesh2Motion export differ by 100 to 170 degrees at rest, and no single turn fixes it: the
@@ -550,6 +576,7 @@ not a VRM works too: its parts have none, and are shaded with `mbi.model_setting
 - **An expression's colours and texture shifts** (`materialValues`, `materialColorBinds`, `textureTransformBinds`): only its shapes are used. VRoid writes none.
 - **The rest of MToon**: the shading shift, shading grade and rim multiply textures, and moving textures.
 - **`VRMC_node_constraint`**, twist bones that follow another, and **`meta`**, the author and licence.
+- **Where the eyes look**: a character's `lookAt` settings, and a `.vrma`'s gaze.
 
 ## Related
 

@@ -20,6 +20,7 @@ package matchbox
 import "core:encoding/json"
 import "core:math"
 import "core:math/linalg"
+import "core:path/filepath"
 import "core:reflect"
 import "core:slice"
 import "core:strings"
@@ -50,6 +51,40 @@ apply_vrm :: proc(file:^gltf.Data, skeleton:^Skeleton, animations:[]Model_Animat
 	// After the turn, as where a bone's far end is comes from the nodes
 	skeleton.springs = create_vrm_springs(file.extensions, version, skeleton^)
 	return version == .V0
+}
+
+/*
+	What a VRM Animation (`.vrma`) says of its own clip: which node is which bone, and which node's movement is which expression's weight.
+	The bones are written as 1.0's are, and the file faces +Z and rests in a T-pose as a 1.0 character does, so nothing is turned.
+	Its one clip is often unnamed (Blender's add-on never names it), and is then called after the file: "wave.vrma" is "wave".
+	Does nothing for any other file. Its `lookAt` is not read
+*/
+@(private)
+apply_vrm_animation :: proc(file:^gltf.Data, source:^Animation_Source, path:string) {
+	extensions, _ := file.extensions.(json.Object)
+	block, is_animation := extensions["VRMC_vrm_animation"].(json.Object)
+	if is_animation == false do return
+
+	if source.skeleton.roles == nil do source.skeleton.roles = create_vrm_roles(block, .V1, len(source.skeleton.rest))
+	if len(source.animations) > 0 && source.animations[0].name == "" {
+		delete(source.animations[0].name)
+		source.animations[0].name = strings.clone(filepath.stem(path))
+	}
+
+	found := make([dynamic]Source_Expression)
+	expressions, _ := block["expressions"].(json.Object)
+	for group in ([]string{"preset", "custom"}) {
+		entries, _ := expressions[group].(json.Object)
+		for name, value in entries {
+			entry, _ := value.(json.Object)
+			node, has_node := get_json_node(entry, "node", len(file.nodes))
+			if has_node == false do continue
+			expression := Source_Expression{node = node, name = strings.clone(name)}
+			if group == "preset" do expression.expression = get_vrm1_expression(name)
+			append(&found, expression)
+		}
+	}
+	source.expressions = found[:]
 }
 
 /*The file's VRM block and its version. A file carrying both is read as 1.0, whose facing is glTF's*/
@@ -246,7 +281,7 @@ create_vrm_expressions :: proc(file:^gltf.Data, morphs:[]Model_Morph) -> []Model
 					override_mouth = get_vrm_override(source, "overrideMouth"),
 				}
 				entry.binary, _ = source["isBinary"].(json.Boolean)
-				if group == "preset" do entry.expression, _ = reflect.enum_from_name(Expression, strings.to_screaming_snake_case(name, context.temp_allocator))
+				if group == "preset" do entry.expression = get_vrm1_expression(name)
 				binds := make([dynamic]Expression_Bind)
 				for bind_value in get_json_array(source, "morphTargetBinds") {
 					bind, _ := bind_value.(json.Object)
@@ -295,6 +330,13 @@ get_vrm_override :: proc(object:json.Object, key:string) -> Expression_Override 
 	case "blend": return .BLEND
 	}
 	return .NONE
+}
+
+// 1.0's names are the enum's own: `blinkLeft` is BLINK_LEFT
+@(private = "file")
+get_vrm1_expression :: proc(name:string) -> Expression {
+	expression, _ := reflect.enum_from_name(Expression, strings.to_screaming_snake_case(name, context.temp_allocator))
+	return expression
 }
 
 @(private = "file")

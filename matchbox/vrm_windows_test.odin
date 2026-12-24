@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:math/linalg"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -310,6 +311,96 @@ both_vrm_versions_give_the_same_expressions :: proc(t:^testing.T) {
 		testing.expect(t, set_expression_weight(&animator, model, .SAD, 1) == false, "an expression the file lacks was found")
 		testing.expect(t, set_expression_weight(&animator, model, .NONE, 1) == false, "NONE is not an expression")
 	}
+}
+
+// The arm as a VRM Animation: its clip moves J0 as a bone, and J1 and J2 are taken for two expressions
+@(private = "file")
+ARM_ANIMATION :: `"VRMC_vrm_animation":{"specVersion":"1.0","humanoid":{"humanBones":{"hips":{"node":2},"leftThumbMetacarpal":{"node":3},"head":{"node":99}}},"expressions":{"preset":{"blinkLeft":{"node":3},"happy":{"node":99}},"custom":{"Smirk":{"node":4}}}}`
+
+@(test)
+a_vrm_animation_says_its_bones_and_its_expressions :: proc(t:^testing.T) {
+	path, wrote := write_vrm(t, "matchbox_wave.vrma", "tools/testdata/models/test_arm.glb", ARM_ANIMATION)
+	if wrote == false do return
+	defer os.remove(path)
+	source, ok := load_animation_source(path)
+	if testing.expect(t, ok, "the .vrma did not read") == false do return
+	defer destroy_animation_source(source)
+
+	testing.expect_value(t, source.skeleton.roles[2], Humanoid_Bone.HIPS)
+	testing.expect_value(t, source.skeleton.roles[3], Humanoid_Bone.LEFT_THUMB_METACARPAL) // 1.0's names, not 0.0's
+	testing.expect_value(t, source.animations[0].name, "Wave") // a clip with a name keeps it
+	if testing.expect_value(t, len(source.expressions), 2) == false do return // the one on a node the file lacks is skipped
+	for entry in source.expressions {
+		if entry.name == "Smirk" {
+			testing.expect_value(t, entry, Source_Expression{4, .NONE, entry.name})
+		} else {
+			testing.expect_value(t, entry, Source_Expression{3, .BLINK_LEFT, entry.name})
+		}
+	}
+}
+
+/*Blender's add-on never names the clip, so it goes by the file's name*/
+@(test)
+an_unnamed_vrm_animation_is_called_after_its_file :: proc(t:^testing.T) {
+	text := `{"asset":{"version":"2.0"},"extensions":{"VRMC_vrm_animation":{}},"nodes":[{}]}`
+	file, parse_error := gltf.parse(transmute([]u8)strings.clone(text, context.temp_allocator), {})
+	if testing.expectf(t, parse_error == nil, "%v", parse_error) == false do return
+	defer gltf.unload(file)
+	source := Animation_Source{animations = make([]Model_Animation, 1)}
+	defer destroy_animation_source(source)
+	apply_vrm_animation(file, &source, "assets/clips/bow.vrma")
+	testing.expect_value(t, source.animations[0].name, "bow")
+}
+
+/*
+	A .vrma's weights become the character's own morphs. "happy" and "Smirk" both move morph 0 and add up; morph 1 starts at the file's
+	0.25; "sad" is one the character lacks. A weight below 0 counts as 0, a stepped blink holds and jumps, and SURPRISED blocks it
+*/
+@(test)
+a_vrm_animations_face_becomes_morph_tracks :: proc(t:^testing.T) {
+	morphs := []Model_Morph{{name = "Smile"}, {name = "Blink", weight = 0.25}, {name = "Other"}}
+	expressions := []Model_Expression {
+		{expression = .HAPPY, name = "Joy", binds = {{0, 1}}},
+		{expression = .BLINK, name = "Blink", binds = {{1, 0.5}}},
+		{name = "Smirk", binds = {{0, 0.5}}},
+		{expression = .SURPRISED, name = "Surprised", override_blink = .BLOCK},
+	}
+	model := Model{morphs = morphs, expressions = expressions}
+	weigh :: proc(node:u32, interpolation:Animation_Interpolation, times:[]f32, vectors:[][3]f32) -> Animation_Track {
+		return {node = node, path = .TRANSLATION, interpolation = interpolation, times = times, vectors = vectors}
+	}
+	happy := weigh(1, .LINEAR, {0, 1, 2}, {{0, 9, 9}, {1, 0, 0}, {-3, 0, 0}})
+	smirk := weigh(2, .LINEAR, {0, 2}, {{0, 0, 0}, {1, 0, 0}})
+	blink := weigh(3, .STEP, {0, 0.5, 1.5}, {{0, 0, 0}, {1, 0, 0}, {0, 0, 0}})
+	sad := weigh(4, .LINEAR, {0, 2}, {{1, 0, 0}, {1, 0, 0}})
+	surprised := weigh(5, .STEP, {0, 1}, {{0, 0, 0}, {1, 0, 0}})
+	names := []Source_Expression{{1, .HAPPY, "happy"}, {2, .NONE, "Smirk"}, {3, .BLINK, "blink"}, {4, .SAD, "sad"}, {5, .SURPRISED, "surprised"}}
+
+	Case :: struct {
+		tracks:[]Animation_Track,
+		time, smile, blink:f32,
+	}
+	calm, startled := []Animation_Track{happy, smirk, blink, sad}, []Animation_Track{happy, smirk, blink, sad, surprised}
+	for test_case in ([]Case {
+		{calm, 0, 0, 0.25},
+		{calm, 0.4, 0.5, 0.25}, // 0.4 happy and half of 0.2 smirk
+		{calm, 0.6, 0.75, 0.75},
+		{calm, 1, 1.25, 0.75},
+		{calm, 1.6, 0.4, 0.25},
+		{calm, 2, 0.5, 0.25},
+		{startled, 0.9, 1.125, 0.75},
+		{startled, 1.2, 0.5, 0.25},
+	}) {
+		result := create_expression_tracks(model, {expressions = names}, {tracks = test_case.tracks})
+		defer destroy_model_animations(slice.clone([]Model_Animation{{morph_tracks = result}}))
+		if testing.expect_value(t, len(result), 2) == false do continue // none for morph 2
+		weights:[3]f32
+		for track in result do sample_morph_track(track, test_case.time, weights[:])
+		testing.expectf(t, abs(weights[1] - test_case.blink) < 1e-3, "blink at %v: %v, not %v", test_case.time, weights[1], test_case.blink)
+		testing.expectf(t, abs(weights[0] - test_case.smile) < 1e-3, "smile at %v: %v, not %v", test_case.time, weights[0], test_case.smile)
+	}
+	testing.expect(t, create_expression_tracks(model, {expressions = names}, {tracks = {sad}}) == nil, "a face from an expression the character lacks")
+	testing.expect(t, create_expression_tracks({morphs = morphs}, {expressions = names}, {tracks = calm}) == nil, "a face on a character without expressions")
 }
 
 /*

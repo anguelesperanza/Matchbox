@@ -57,7 +57,7 @@ Model_Animation :: struct {
 	name:string,
 	duration:f32,
 	tracks:[]Animation_Track,
-	morph_tracks:[]Morph_Track, // the weights it drives (morph.odin); none in a retargeted clip or a .mbm
+	morph_tracks:[]Morph_Track, // the weights it drives (morph.odin); in a retargeted clip only a .vrma's, and none in a .mbm
 }
 
 /*
@@ -354,7 +354,7 @@ calculate_hermite :: proc(v0, out_tangent, v1, in_tangent:$T, t, span:f32) -> T 
 	return (2 * t3 - 3 * t2 + 1) * v0 + (t3 - 2 * t2 + t) * span * out_tangent + (-2 * t3 + 3 * t2) * v1 + (t3 - t2) * span * in_tangent
 }
 
-@(private = "file")
+@(private)
 sample_track :: proc(track:Animation_Track, time:f32, into:^Transform) {
 	if len(track.times) == 0 do return
 

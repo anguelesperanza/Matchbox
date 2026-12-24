@@ -134,7 +134,7 @@ add_expressions :: proc(morphs:Morph_Pose) {
 }
 
 /*An expression's weight as it counts: on or off for a binary one, and turned down by the others that override its kind*/
-@(private = "file")
+@(private)
 calculate_expression_amount :: proc(model:Model, morphs:Morph_Pose, index:int) -> f32 {
 	calculate_own :: proc(model:Model, morphs:Morph_Pose, index:int) -> f32 {
 		weight := morphs.expressions[index]

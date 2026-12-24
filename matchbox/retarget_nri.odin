@@ -37,6 +37,14 @@ import gltf "./gltf2"
 Animation_Source :: struct {
 	skeleton:Skeleton,
 	animations:[]Model_Animation,
+	expressions:[]Source_Expression, // a .vrma's face; none in any other file
+}
+
+/*One expression a .vrma animates. Its weight is the x of the translation a clip gives `node`, which is no part of the body*/
+Source_Expression :: struct {
+	node:u32,
+	expression:Expression, // NONE for one the character's author made up
+	name:string,
 }
 
 /*
@@ -120,8 +128,8 @@ HUMANOID_PAIRS :: []Retarget_Pair {
 }
 
 /*
-	A clip set and the skeleton it was authored for, from a `.glb`, `.gltf` or `.vrm` at `path` (a real path, not an
-	asset name). `ok` is false, with a printed reason, when the file cannot be read or is not glTF
+	A clip set and the skeleton it was authored for, from a `.glb`, `.gltf`, `.vrm` or `.vrma` at `path` (a real path, not an
+	asset name). A `.vrma` says which of its nodes is which bone, so retargeting one needs no names. `ok` is false, with a printed reason, when the file cannot be read or is not glTF
 
 	`rest_pose_path` is for a problem that otherwise ruins a retarget quietly. A retarget transfers a bone's *deviation from
 	its rest pose*, which means something only if the two rigs' rest poses depict the same physical pose. A rig exported with its
@@ -132,17 +140,17 @@ HUMANOID_PAIRS :: []Retarget_Pair {
 	lacks keeps its own rest
 */
 load_animation_source :: proc(path:string, rest_pose_path := "") -> (source:Animation_Source, ok:bool) {
-	source.skeleton, source.animations = read_animation_file(path) or_return
+	source = read_animation_file(path) or_return
 
 	if rest_pose_path != "" {
-		reference, reference_animations, reference_ok := read_animation_file(rest_pose_path)
+		reference, reference_ok := read_animation_file(rest_pose_path)
 		if reference_ok == false {
 			destroy_animation_source(source)
 			return {}, false
 		}
-		defer destroy_animation_source(Animation_Source{reference, reference_animations})
+		defer destroy_animation_source(reference)
 
-		adopt_rest_pose(&source.skeleton, reference)
+		adopt_rest_pose(&source.skeleton, reference.skeleton)
 	}
 	return source, true
 }
@@ -151,31 +159,34 @@ load_animation_source :: proc(path:string, rest_pose_path := "") -> (source:Anim
 destroy_animation_source :: proc(source:Animation_Source) {
 	destroy_skeleton(source.skeleton)
 	destroy_model_animations(source.animations)
+	for entry in source.expressions do delete(entry.name)
+	delete(source.expressions)
 }
 
 // What load_animation_source reads, twice when given a separate rest pose
 @(private)
-read_animation_file :: proc(path:string) -> (skeleton:Skeleton, animations:[]Model_Animation, ok:bool) {
+read_animation_file :: proc(path:string) -> (source:Animation_Source, ok:bool) {
 	bytes, read_error := os.read_entire_file(path, context.allocator)
 	if read_error != nil {
 		print("No such animation file:", path)
-		return {}, nil, false
+		return {}, false
 	}
 	defer delete(bytes)
 
 	extension := filepath.ext(path)
-	is_glb := strings.equal_fold(extension, ".glb") || strings.equal_fold(extension, ".vrm")
+	is_glb := strings.equal_fold(extension, ".glb") || strings.equal_fold(extension, ".vrm") || strings.equal_fold(extension, ".vrma")
 
 	file, parse_error := gltf.parse(bytes, {is_glb = is_glb, gltf_dir = filepath.dir(path)})
 	if parse_error != nil {
 		print("Not a glTF file:", path, parse_error)
-		return {}, nil, false
+		return {}, false
 	}
 	defer gltf.unload(file)
 
-	skeleton, animations = build_gltf_node_skeleton(file), build_gltf_animations(file)
-	apply_vrm(file, &skeleton, animations)
-	return skeleton, animations, true
+	source = {skeleton = build_gltf_node_skeleton(file), animations = build_gltf_animations(file)}
+	apply_vrm(file, &source.skeleton, source.animations)
+	apply_vrm_animation(file, &source, path)
+	return source, true
 }
 
 /*
@@ -307,6 +318,9 @@ calculate_matrix_position :: proc(m:matrix[4, 4]f32) -> [3]f32 {
 	destination loses its track. A scale track is dropped on every bone, and a translation track on any node but the hips. Counted and
 	logged once per call: Quaternius's rig carries both on nearly every bone of every clip
 
+	**A .vrma's face comes too**, as weights for the character's own morphs (create_expression_tracks). A weight a clip drives is
+	the clip's while it plays, and an expression the game sets adds to it
+
 	**Angles are not the whole of a pose.** `options.fit`, `.PROPORTIONS` by default, adds a second pass; see correct_paired_limbs
 */
 retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animation_Source, options:Retarget_Options = {}) -> (added:int) {
@@ -404,7 +418,8 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 			}
 		}
 
-		if len(tracks) == 0 {
+		morph_tracks := create_expression_tracks(model^, source, clip)
+		if len(tracks) == 0 && len(morph_tracks) == 0 {
 			delete(tracks)
 			continue
 		}
@@ -413,7 +428,8 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 
 		duration:f32 = 0
 		for track in tracks do duration = max(duration, track.times[len(track.times) - 1])
-		append(&result, Model_Animation{name = strings.clone(clip.name), duration = duration, tracks = tracks[:]})
+		for track in morph_tracks do duration = max(duration, track.times[len(track.times) - 1])
+		append(&result, Model_Animation{name = strings.clone(clip.name), duration = duration, tracks = tracks[:], morph_tracks = morph_tracks})
 		added += 1
 	}
 
@@ -428,6 +444,79 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 	delete(model.animations)
 	model.animations = result[:]
 	return added
+}
+
+/*
+	The expressions one clip of `source` animates, as tracks for the morphs that make them on `model`. Turned into morphs here rather
+	than kept as expressions, so that fades and layers treat them as they do any other clip's face. nil when it animates none
+	the character has.
+
+	Several expressions may move one morph, so a morph's track is their sum, at every time any of them has a key: exact for the
+	straight lines between keys that exporters write. What is not a straight line gets keys between: a curve and an on-or-off
+	expression every 60th of a second, and a stepped track one just before each jump
+*/
+@(private)
+create_expression_tracks :: proc(model:Model, source:Animation_Source, clip:Model_Animation) -> []Morph_Track {
+	if len(model.expressions) == 0 || len(source.expressions) == 0 do return nil
+
+	Driven :: struct {
+		index:int, // into model.expressions
+		track:Animation_Track,
+	}
+	driven := make([dynamic]Driven, context.temp_allocator)
+	tracks := make([dynamic]Animation_Track, context.temp_allocator)
+	touched := make([]bool, len(model.morphs), context.temp_allocator)
+	curved := false
+	for entry in source.expressions {
+		for own, index in model.expressions {
+			if own.expression != entry.expression || (entry.expression == .NONE && own.name != entry.name) do continue
+			for track in clip.tracks {
+				if track.node != entry.node || track.path != .TRANSLATION || len(track.times) == 0 do continue
+				append(&driven, Driven{index, track})
+				append(&tracks, track)
+				for bind in own.binds do touched[bind.morph] = true
+				if track.interpolation == .CUBIC || own.binary || own.override_blink != .NONE || own.override_mouth != .NONE do curved = true
+			}
+			break
+		}
+	}
+	if len(driven) == 0 do return nil
+
+	times := make([dynamic]f32, context.temp_allocator)
+	append(&times, ..calculate_union_times(tracks[:], context.temp_allocator))
+	first, last := times[0], times[len(times) - 1]
+	for track in tracks {
+		if track.interpolation != .STEP do continue
+		for time in track.times[1:] do append(&times, time - 0.0001)
+	}
+	if curved do for time := first; time < last; time += 1.0 / 60 do append(&times, time)
+	slice.sort(times[:])
+
+	// One row of morph weights a time
+	rows := make([]f32, len(times) * len(model.morphs), context.temp_allocator)
+	face := Morph_Pose{expressions = make([]f32, len(model.expressions), context.temp_allocator)}
+	for time, time_index in times {
+		row := rows[time_index * len(model.morphs):][:len(model.morphs)]
+		for morph, index in model.morphs do row[index] = morph.weight
+		for entry in driven {
+			sampled:Transform
+			sample_track(entry.track, time, &sampled)
+			face.expressions[entry.index] = clamp(sampled.position.x, 0, 1)
+		}
+		for entry in driven {
+			amount := calculate_expression_amount(model, face, entry.index)
+			for bind in model.expressions[entry.index].binds do row[bind.morph] += bind.weight * amount
+		}
+	}
+
+	result := make([dynamic]Morph_Track)
+	for is_touched, morph in touched {
+		if is_touched == false do continue
+		values := make([]f32, len(times))
+		for &value, time_index in values do value = rows[time_index * len(model.morphs) + morph]
+		append(&result, Morph_Track{first = u32(morph), count = 1, interpolation = .LINEAR, times = slice.clone(times[:]), values = values})
+	}
+	return result[:]
 }
 
 /*

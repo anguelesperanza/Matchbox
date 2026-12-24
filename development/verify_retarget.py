@@ -178,6 +178,17 @@ def main(folder):
         longest = max((t[0] for t in tracks.values()), key=len)  # a clip's dense time line, whichever bone has it
         time = float(longest[KEY_INDEX])
         rotations, translations = {}, {}
+
+        # Joints above the hips play no role, but their turning carries the whole body: pose them with their translations at rest, and
+        # keep how that moved the frame the hips stand in
+        above, turning = src.parent[hips_s], {}
+        node = above
+        while node >= 0:
+            if (node, "rotation") in tracks:
+                turning[node] = quat_matrix(value_at(tracks[(node, "rotation")], time, True))
+            node = src.parent[node]
+        turn = np.linalg.inv(sg[above]) @ src.globals(turning)[above] if above >= 0 else np.eye(4)
+
         for s_node, d_node in pairs.values():
             track = tracks.get((s_node, "rotation"))
             if track is None:
@@ -186,12 +197,14 @@ def main(folder):
             rps = rot(sg[ps]) if ps >= 0 else np.eye(3)
             rpd = rot(dg[pd]) if pd >= 0 else np.eye(3)
             ls = quat_matrix(value_at(track, time, True))
+            if s_node == hips_s:
+                ls = rot(turn) @ ls
             rotations[d_node] = np.linalg.inv(rpd) @ rps @ ls @ np.linalg.inv(rot(sg[s_node])) @ rot(dg[d_node])
         track = tracks.get((hips_s, "translation"))
         if track is not None:
             rps = rot(sg[src.parent[hips_s]]) if src.parent[hips_s] >= 0 else np.eye(3)
             rpd = rot(dg[dst.parent[hips_d]]) if dst.parent[hips_d] >= 0 else np.eye(3)
-            delta = np.linalg.inv(rpd) @ rps @ (value_at(track, time, False) - src.t[hips_s])
+            delta = np.linalg.inv(rpd) @ rps @ ((turn @ np.append(value_at(track, time, False), 1))[:3] - src.t[hips_s])
             translations[hips_d] = dst.t[hips_d] + delta * scale
         g = dst.globals(rotations, translations)
         print(clip, "time %.6f" % time)

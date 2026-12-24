@@ -75,7 +75,7 @@ retarget_a_hand_built_pair :: proc(t:^testing.T) {
 			{node = 2, path = .ROTATION, interpolation = .LINEAR, times = times, quats = {axis_rotation({0, 1, 0}, 40), axis_rotation({0, 1, 0}, 40)}},
 			{node = 1, path = .TRANSLATION, interpolation = .LINEAR, times = times, vectors = {{0, 1.1, 0.2}, {0, 1.1, 0.2}}},
 			{node = 1, path = .SCALE, interpolation = .LINEAR, times = times, vectors = {{1, 1, 1}, {1, 1, 1}}}, // dropped
-			{node = 0, path = .ROTATION, interpolation = .LINEAR, times = times, quats = {linalg.QUATERNIONF32_IDENTITY, linalg.QUATERNIONF32_IDENTITY}}, // the root is no humanoid role: dropped
+			{node = 0, path = .ROTATION, interpolation = .LINEAR, times = times, quats = {axis_rotation({0, 1, 0}, 90), axis_rotation({0, 1, 0}, 90)}}, // the root at its rest, which adds nothing: dropped
 		},
 	}
 	source := Animation_Source {
@@ -245,7 +245,7 @@ the_games_clips_play_on_the_games_character_where_numpy_puts_it :: proc(t:^testi
 		hips, head, left_hand, right_hand, left_foot, right_foot:[3]f32,
 	}
 	expected := []Expected {
-		{"Idle_Subtle", 0.25, {-0.00957, 0.98496, 0.01872}, {0.00209, 1.62847, 0.03230}, {0.27430, 1.05934, 0.08154}, {-0.24481, 1.05148, -0.00930}, {0.20033, 0.13523, 0.03723}, {-0.13383, 0.12995, 0.04373}},
+		{"Idle_Subtle", 0.25, {0.01155, 0.98496, 0.01909}, {0.01693, 1.62847, 0.03616}, {0.24784, 1.05934, 0.18849}, {-0.19372, 1.05148, -0.09918}, {0.19726, 0.13523, 0.11865}, {-0.11254, 0.12995, -0.00678}}, // its root stands turned 23 degrees
 		{"Walk", 0.208333, {0.00780, 0.97875, 0.01467}, {0.03459, 1.61392, 0.09448}, {0.24177, 1.02437, 0.00921}, {-0.21461, 1.10137, 0.25026}, {0.09010, 0.14009, 0.19056}, {-0.09224, 0.23769, -0.32249}},
 		{"Walk_Backwards", 0.25, {0.00008, 0.98167, -0.03777}, {0.00008, 1.62395, -0.01353}, {0.25052, 1.07930, 0.04057}, {-0.25035, 1.07930, 0.04057}, {0.13177, 0.28124, 0.05577}, {-0.11940, 0.12952, -0.02626}},
 		{"Run_Female", 0.25, {-0.00436, 0.96908, 0.03315}, {-0.01412, 1.58291, 0.19658}, {0.20152, 1.23194, 0.10329}, {-0.11460, 1.21847, 0.25246}, {0.04922, 0.47959, 0.17394}, {-0.03982, 0.30336, -0.45297}},
@@ -278,4 +278,100 @@ the_games_clips_play_on_the_games_character_where_numpy_puts_it :: proc(t:^testi
 			}
 		}
 	}
+}
+
+/*
+	A pelvis and two arms in a T-pose, with a wrist `hand` beyond each elbow. The two rigs the tests below make with it are the same width
+	from hand to hand and differ in where the joints sit, as two skeletons made for one mesh do
+*/
+@(private = "file")
+make_arms :: proc(hips, shoulder, elbow, hand:f32) -> Skeleton {
+	names := make([]string, 8, context.temp_allocator)
+	copy(names, []string{"root", "pelvis", "upperarm_l", "lowerarm_l", "hand_l", "upperarm_r", "lowerarm_r", "hand_r"})
+	parents := make([]i32, 8, context.temp_allocator)
+	copy(parents, []i32{-1, 0, 1, 2, 3, 1, 5, 6})
+	rest := make([]Transform, 8, context.temp_allocator)
+	for &transform in rest do transform = create_transform()
+	rest[1].position = {0, hips, 0}
+	for side, index in ([2]f32{1, -1}) {
+		rest[2 + index * 3].position = {side * shoulder, 0.4, 0}
+		rest[3 + index * 3].position = {side * (elbow - shoulder), 0, 0}
+		rest[4 + index * 3].position = {side * (hand - elbow), 0, 0}
+	}
+	return make_skeleton(names, parents, rest)
+}
+
+@(private = "file")
+play_first_clip :: proc(model:Model) -> []matrix[4, 4]f32 {
+	locals := make([]Transform, len(model.skeleton.rest), context.temp_allocator)
+	globals := make([]matrix[4, 4]f32, len(model.skeleton.rest), context.temp_allocator)
+	sample_skeleton_pose(model, 0, 0, locals)
+	calculate_pose_globals(model.skeleton, locals, globals)
+	return globals
+}
+
+@(private = "file")
+make_turn_track :: proc(node:u32, turn:quaternion128) -> Animation_Track {
+	times := make([]f32, 2, context.temp_allocator)
+	times[1] = 1
+	quats := make([]quaternion128, 2, context.temp_allocator)
+	quats[0], quats[1] = turn, turn
+	return Animation_Track{node = node, path = .ROTATION, interpolation = .LINEAR, times = times, quats = quats}
+}
+
+@(private = "file")
+expect_same_turn :: proc(t:^testing.T, label:string, a, b:matrix[4, 4]f32) {
+	same := abs(linalg.dot(calculate_matrix_rotation(a), calculate_matrix_rotation(b)))
+	testing.expectf(t, same > 0.99999, "%s is turned %v degrees off", label, 2 * math.to_degrees(math.acos(min(same, 1))))
+}
+
+// Both arms brought in front until the hands nearly meet. The destination's hips are higher and its shoulders narrower, on a body as wide
+@(test)
+hands_that_meet_are_as_far_apart_and_turned_as_the_source_has_them :: proc(t:^testing.T) {
+	source_skeleton := make_arms(0.8, 0.16, 0.33, 0.54)
+	inward := axis_rotation({0, 1, 0}, 80)
+	bend := axis_rotation({0, 1, 0}, 60)
+	roll := axis_rotation({1, 0, 0}, 25)
+	tracks := [?]Animation_Track {
+		make_turn_track(2, linalg.quaternion_inverse(inward)), make_turn_track(3, linalg.quaternion_inverse(bend)), make_turn_track(4, roll),
+		make_turn_track(5, inward), make_turn_track(6, bend), make_turn_track(7, linalg.quaternion_inverse(roll)),
+	}
+	clips := [1]Model_Animation{{name = "Hold", duration = 1, tracks = tracks[:]}}
+	source := Animation_Source{skeleton = source_skeleton, animations = clips[:]}
+
+	model := Model{skeleton = make_arms(0.9, 0.11, 0.33, 0.54)}
+	humanoid, _ := map_humanoid_bones(model, UNREAL_BONE_NAMES)
+	testing.expect_value(t, retarget_animations(&model, humanoid, source), 1)
+	defer destroy_model_animations(model.animations)
+
+	want := play_first_clip(Model{skeleton = source_skeleton, animations = clips[:]})
+	got := play_first_clip(model)
+	gap := calculate_matrix_position(want[4]) - calculate_matrix_position(want[7])
+	testing.expectf(t, linalg.length(gap) < 0.1, "the test's own hands are %v apart, which is no contact", linalg.length(gap))
+	off := linalg.length(calculate_matrix_position(got[4]) - calculate_matrix_position(got[7]) - gap)
+	testing.expectf(t, off < 0.001, "the gap between the hands is %v m off", off)
+	expect_same_turn(t, "the left hand", got[4], want[4])
+	expect_same_turn(t, "the right hand", got[7], want[7])
+}
+
+@(test)
+a_turn_of_the_root_turns_the_whole_character :: proc(t:^testing.T) {
+	source_skeleton := make_arms(0.8, 0.16, 0.33, 0.54)
+	source_skeleton.rest[1].position.z = 0.1 // off the root's axis, so the turn moves it too
+	tracks := [?]Animation_Track{make_turn_track(0, axis_rotation({0, 1, 0}, 23)), make_turn_track(1, axis_rotation({1, 0, 0}, 10))}
+	clips := [1]Model_Animation{{name = "Idle", duration = 1, tracks = tracks[:]}}
+	source := Animation_Source{skeleton = source_skeleton, animations = clips[:]}
+
+	model := Model{skeleton = make_arms(0.8, 0.16, 0.33, 0.54)}
+	model.skeleton.rest[1].position.z = 0.1
+	humanoid, _ := map_humanoid_bones(model, UNREAL_BONE_NAMES)
+	testing.expect_value(t, retarget_animations(&model, humanoid, source), 1)
+	defer destroy_model_animations(model.animations)
+
+	want := play_first_clip(Model{skeleton = source_skeleton, animations = clips[:]})
+	got := play_first_clip(model)
+	expect_same_turn(t, "the hips", got[1], want[1])
+	expect_same_turn(t, "the left hand", got[4], want[4])
+	testing.expect(t, linalg.distance(calculate_matrix_position(got[1]), calculate_matrix_position(want[1])) < 0.0001)
+	for track in model.animations[0].tracks do testing.expect(t, track.node == 1) // nothing else was moving
 }

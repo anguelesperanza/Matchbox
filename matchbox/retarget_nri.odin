@@ -314,6 +314,8 @@ calculate_matrix_position :: proc(m:matrix[4, 4]f32) -> [3]f32 {
 	the destination's frame and the ratio of the two hip rest heights absorbs how tall each character is. No hips mapped on either side
 	skips it
 
+	**A turn above the hips goes into the hips** (fold_turns_above_hips), as the joints there play no role and have nowhere else to go
+
 	**What is dropped.** A destination bone with no source keeps its rest (visible and still, not wrong). A source bone with no
 	destination loses its track. A scale track is dropped on every bone, and a translation track on any node but the hips. Counted and
 	logged once per call: Quaternius's rig carries both on nearly every bone of every clip
@@ -383,7 +385,8 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 	dropped_translation := 0
 	dropped_scale := 0
 
-	for clip in source.animations {
+	for authored in source.animations {
+		clip := fold_turns_above_hips(source_model, authored, hips_source_node) if has_hips else authored
 		tracks := make([dynamic]Animation_Track, 0, len(clip.tracks))
 
 		for track in clip.tracks {
@@ -424,7 +427,7 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 			continue
 		}
 
-		if options.fit == .PROPORTIONS do correct_paired_limbs(model^, source_model, clip, &tracks, roles, hips_scale)
+		if options.fit == .PROPORTIONS do correct_paired_limbs(model^, source_model, clip, &tracks, roles)
 
 		duration:f32 = 0
 		for track in tracks do duration = max(duration, track.times[len(track.times) - 1])
@@ -444,6 +447,68 @@ retarget_animations :: proc(model:^Model, humanoid:Humanoid_Map, source:Animatio
 	delete(model.animations)
 	model.animations = result[:]
 	return added
+}
+
+/*
+	`clip` with any turning of the joints above the hips (`root`) made the hips' own, or `clip` itself when nothing up there turns.
+	An exporter may stand a whole character at an angle with one constant key on `root`: Mesh2Motion's Idle_Subtle is 23 degrees round, and
+	without this the feet and body face away while the head looks ahead. Only turns: a translation up there is root motion, which is
+	the game's to do. In the temp allocator, where `clip` is not returned as it came
+*/
+@(private)
+fold_turns_above_hips :: proc(source:Model, clip:Model_Animation, hips:u32) -> Model_Animation {
+	is_above :: proc(skeleton:Skeleton, node, hips:u32) -> bool {
+		for above := skeleton.parents[hips]; above >= 0; above = skeleton.parents[above] do if u32(above) == node do return true
+		return false
+	}
+
+	SAME :: 0.9999999 // the cosine of half the angle: 0.05 degrees
+	involved := make([dynamic]Animation_Track, context.temp_allocator)
+	turned := false
+	for track in clip.tracks {
+		if track.path == .ROTATION && is_above(source.skeleton, track.node, hips) {
+			append(&involved, track)
+			for quat in track.quats do if abs(linalg.dot(quat, source.skeleton.rest[track.node].rotation)) < SAME do turned = true
+		} else if track.node == hips && track.path != .SCALE {
+			append(&involved, track)
+		}
+	}
+	if turned == false do return clip
+
+	times := calculate_union_times(involved[:], context.temp_allocator)
+	quats := make([]quaternion128, len(times), context.temp_allocator)
+	vectors := make([][3]f32, len(times), context.temp_allocator)
+	locals := make([]Transform, len(source.skeleton.rest), context.temp_allocator)
+	clips := [1]Model_Animation{clip}
+	single := Model{skeleton = source.skeleton, animations = clips[:]}
+
+	for time, key in times {
+		sample_skeleton_pose(single, 0, time, locals)
+		turned_parent, rest_parent := linalg.MATRIX4F32_IDENTITY, linalg.MATRIX4F32_IDENTITY
+		for above := source.skeleton.parents[hips]; above >= 0; above = source.skeleton.parents[above] {
+			rest := source.skeleton.rest[above]
+			rest_parent = calculate_transform_matrix(rest) * rest_parent
+			rest.rotation = locals[above].rotation
+			turned_parent = calculate_transform_matrix(rest) * turned_parent
+		}
+		local := linalg.inverse(rest_parent) * turned_parent * calculate_transform_matrix(locals[hips])
+		quats[key] = calculate_matrix_rotation(local)
+		vectors[key] = calculate_matrix_position(local)
+		if key > 0 && linalg.dot(quats[key], quats[key - 1]) < 0 do quats[key] = -quats[key]
+	}
+
+	tracks := make([dynamic]Animation_Track, 0, len(clip.tracks) + 2, context.temp_allocator)
+	for track in clip.tracks {
+		if track.node == hips && track.path != .SCALE do continue
+		if track.path == .ROTATION && is_above(source.skeleton, track.node, hips) do continue
+		append(&tracks, track)
+	}
+	append(&tracks, Animation_Track{node = hips, path = .ROTATION, interpolation = .LINEAR, times = times, quats = quats})
+	append(&tracks, Animation_Track{node = hips, path = .TRANSLATION, interpolation = .LINEAR, times = times, vectors = vectors})
+
+	folded := clip
+	folded.tracks = tracks[:]
+	return folded
 }
 
 /*
@@ -532,7 +597,12 @@ create_expression_tracks :: proc(model:Model, source:Animation_Source, clip:Mode
 		error = scale * (tip_left_source - tip_right_source) - (tip_left_destination - tip_right_destination)
 
 	This is written in world space with no basis change because the conjugation already gave both rigs the same world orientation (`post` and
-	its inverse cancel). `scale` is the whole rig's, the ratio of hip heights: a gap is across the body, not along a limb.
+	its inverse cancel). `scale` is how much wider the destination is from fingertip to fingertip, near enough: both limbs and the gap between their
+	roots, at rest. Hip height was the scale here and is a poor measure of size, as rigs put that joint where they like: two
+	skeletons made for one and the same VRoid mesh have it 9cm apart, which held the hands 11% too far from each other.
+
+	**The tips keep the turn they had.** Turning a forearm carries its hand along, so the hand's own track is rewritten to undo that.
+	Without it both hands sat where they should on a pistol and were rolled 4 to 13 degrees off it.
 
 	**Two designs measured a tip's offset from a point on the body (the chest, then the midpoint of the two roots) and scaled it.** Both put the
 	hand exactly where told and both were wrong on a running character: a rig's placement of a bone inside a torso is the
@@ -542,7 +612,7 @@ create_expression_tracks :: proc(model:Model, source:Animation_Source, clip:Mode
 	A pair the clip does not animate on both sides, or with the hands apart, is left alone (calculate_contact_weight)
 */
 @(private)
-correct_paired_limbs :: proc(destination:Model, source:Model, source_clip:Model_Animation, tracks:^[dynamic]Animation_Track, roles:map[Humanoid_Bone]Retarget_Nodes, scale:f32, tuning := RETARGET_TUNING) -> (corrected:int) {
+correct_paired_limbs :: proc(destination:Model, source:Model, source_clip:Model_Animation, tracks:^[dynamic]Animation_Track, roles:map[Humanoid_Bone]Retarget_Nodes, tuning := RETARGET_TUNING) -> (corrected:int) {
 	is_limb_mapped :: proc(roles:map[Humanoid_Bone]Retarget_Nodes, limb:Retarget_Limb) -> bool {
 		return limb.root in roles && limb.mid in roles && limb.tip in roles
 	}
@@ -588,13 +658,21 @@ correct_paired_limbs :: proc(destination:Model, source:Model, source_clip:Model_
 	source_clips := [1]Model_Animation{source_clip}
 	source_single := Model{skeleton = source.skeleton, animations = source_clips[:]}
 
-	// Root and mid keys per limb, one per sample time. Filled in the time loop and written after it, since a track cannot be
+	// How much bigger the destination is, per pair, measured on the two rests
+	calculate_pose_globals(source.skeleton, source.skeleton.rest, source_globals)
+	calculate_pose_globals(destination.skeleton, destination.skeleton.rest, destination_globals)
+	scales := make([]f32, len(pairs), context.temp_allocator)
+	for pair, p in pairs do scales[p] = calculate_pair_scale(source_globals, destination_globals, roles, pair)
+
+	// Root, mid and tip keys per limb, one per sample time. Filled in the time loop and written after it, since a track cannot be
 	// rewritten while the pose it is being read from is still being sampled
 	root_keys := make([][]quaternion128, len(limbs), context.temp_allocator)
 	mid_keys := make([][]quaternion128, len(limbs), context.temp_allocator)
+	tip_keys := make([][]quaternion128, len(limbs), context.temp_allocator)
 	for index in 0 ..< len(limbs) {
 		root_keys[index] = make([]quaternion128, len(times))
 		mid_keys[index] = make([]quaternion128, len(times))
+		tip_keys[index] = make([]quaternion128, len(times))
 	}
 
 	// Last keyframe's shift per pair, for calculate_limited_shift. Per pair, not per limb: both are moved by one vector with opposite
@@ -618,7 +696,7 @@ correct_paired_limbs :: proc(destination:Model, source:Model, source_clip:Model_
 			right_tip := roles[pair.right.tip]
 
 			// Half the error each, faded out as the tips separate: neither limb is singled out as the one that was wrong
-			want := scale * (calculate_matrix_position(source_globals[left_tip.source]) - calculate_matrix_position(source_globals[right_tip.source]))
+			want := scales[p] * (calculate_matrix_position(source_globals[left_tip.source]) - calculate_matrix_position(source_globals[right_tip.source]))
 			have := calculate_matrix_position(destination_globals[left_tip.destination]) - calculate_matrix_position(destination_globals[right_tip.destination])
 
 			reach := calculate_limb_reach(destination_globals, roles, pair.left)
@@ -641,6 +719,7 @@ correct_paired_limbs :: proc(destination:Model, source:Model, source_clip:Model_
 				if linalg.length(shift) <= 1e-7 {
 					root_keys[index][key] = destination_locals[root.destination].rotation
 					mid_keys[index][key] = destination_locals[mid.destination].rotation
+					tip_keys[index][key] = destination_locals[tip.destination].rotation
 
 					// The hint keeps up all the same. A stale plane from before the limb moved, handed to the solve when the pair
 					// comes back into contact with the chain straight, puts the joint on the wrong side: the knee-swing this pass
@@ -666,6 +745,7 @@ correct_paired_limbs :: proc(destination:Model, source:Model, source_clip:Model_
 				}
 				root_keys[index][key] = linalg.quaternion_inverse(parent_rotation) * root_world
 				mid_keys[index][key] = linalg.quaternion_inverse(root_world) * mid_world
+				tip_keys[index][key] = linalg.quaternion_inverse(mid_world) * calculate_matrix_rotation(destination_globals[tip.destination])
 			}
 		}
 	}
@@ -676,12 +756,14 @@ correct_paired_limbs :: proc(destination:Model, source:Model, source_clip:Model_
 				index := 2 * p + side
 				set_rotation_track(tracks, roles[limb.root].destination, times, root_keys[index])
 				set_rotation_track(tracks, roles[limb.mid].destination, times, mid_keys[index])
+				set_rotation_track(tracks, roles[limb.tip].destination, times, tip_keys[index])
 			}
 			corrected += 1
 		} else {
 			for side in 0 ..< 2 {
 				delete(root_keys[2 * p + side])
 				delete(mid_keys[2 * p + side])
+				delete(tip_keys[2 * p + side])
 			}
 		}
 	}
@@ -777,6 +859,19 @@ calculate_limb_reach :: proc(globals:[]matrix[4, 4]f32, roles:map[Humanoid_Bone]
 	mid := calculate_matrix_position(globals[roles[limb.mid].destination])
 	tip := calculate_matrix_position(globals[roles[limb.tip].destination])
 	return linalg.length(mid - root) + linalg.length(tip - mid)
+}
+
+// How much bigger the destination's pair is: both limbs and the gap between their roots, on each rig at rest
+@(private)
+calculate_pair_scale :: proc(source_globals, destination_globals:[]matrix[4, 4]f32, roles:map[Humanoid_Bone]Retarget_Nodes, pair:Retarget_Pair) -> f32 {
+	chain := [6]Humanoid_Bone{pair.left.tip, pair.left.mid, pair.left.root, pair.right.root, pair.right.mid, pair.right.tip}
+	source, destination:f32
+	for bone, index in chain[1:] {
+		from, to := roles[chain[index]], roles[bone]
+		source += linalg.length(calculate_matrix_position(source_globals[to.source]) - calculate_matrix_position(source_globals[from.source]))
+		destination += linalg.length(calculate_matrix_position(destination_globals[to.destination]) - calculate_matrix_position(destination_globals[from.destination]))
+	}
+	return destination / source if source > 0 else 1
 }
 
 /*

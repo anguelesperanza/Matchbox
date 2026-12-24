@@ -203,6 +203,17 @@ names lining up -- matching names says the *mapping* is right, not that the
 *rest poses* agree, and those are the two separate things this document's own
 history got burned conflating.
 
+**Do not build it for this pair of rigs** (measured 2026-12-24). The character and the Mesh2Motion export wear the same mesh, both
+in a T-pose, yet their bones point 11 to 27 degrees apart at the upper arm, hand and thumb. The wrists and elbows agree to 3mm: the
+difference is where each rig puts the *shoulder and finger joints* inside the mesh, not the pose. Turning one rest onto the other would
+bend a limb that is already straight.
+
+### A turn on the root, which was dropped
+
+`Idle_Subtle` stands on a `root` turned 23 degrees by one constant key. No role is played by `root`, so its track was dropped and the
+body stood 23 degrees round from where the clip has it. `fold_turns_above_hips` puts any turning above the hips into the hips. A
+translation up there is still dropped: that is root motion, and the game moves its characters.
+
 ## Proportions, where two limbs have to meet
 
 **Added after the retarget shipped and was watched rather than reasoned about.** The
@@ -247,6 +258,18 @@ rest facings agree to +1.000. An earlier measurement in chest-local axes
 appeared to show the hands mirrored, and that was an artefact of asking the
 question in each rig's own bone axes, which the conjugation deliberately does
 not preserve.
+
+### Two faults in that fix, corrected later
+
+Both found by laying the retarget beside the clip on its own rig, 2026-12-24, and both fixed in `correct_paired_limbs`:
+
+- **The hands rolled.** The arms were swung to close the gap and the hands' own tracks left alone, so each hand turned with its
+  forearm: 4 to 13 degrees in the pistol clips. The tips' tracks are now rewritten to keep the turn they had.
+- **The scale was the hips'.** Hip height is 1.113 between these rigs and their bodies are the same size, so the hands were held 11% too
+  far apart. The scale is now hand to hand along both arms and across the shoulders, which is 1.002.
+
+Over the 20 clips of third-person-game both hands are now 0.0 degrees and 0.0 cm from the source. What follows describes the pass as it
+was first built; read `scale` with that in mind.
 
 ### The fix: correct the gap, and only the gap
 

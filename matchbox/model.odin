@@ -114,6 +114,11 @@ Model_Part :: struct {
 	mesh_node:int, // the node its mesh hangs off, whose own transform glTF says a skinned mesh ignores (-1 for none)
 	joint_map:[]u32, // the skin's joints this part's vertices use, in the order their `joints` name them. At most mbi.skin_settings.joint_limit
 
+	// An unskinned part of a skinned model: the node it hangs off, such as hair or a hat on the head, which it follows when drawn with an
+	// animator (calculate_rigid_part_matrix). Its vertices are where they stood at rest, and `rest_inverse` takes them back to the node's own space
+	rigid_node:Maybe(u32),
+	rest_inverse:matrix[4, 4]f32,
+
 	morphs:Part_Morphs, // the shapes it can be blended towards (morph.odin); empty for most parts
 }
 
@@ -209,11 +214,23 @@ render_model_animated :: proc(model:Model, animator:Animator, transform:Transfor
 		if part.mesh.skinned && index < len(animator.pose.palettes) {
 			joint_offset, joint_count = push_skin_palette(animator.pose.palettes[index])
 		}
+		part_matrix := model_matrix * calculate_rigid_part_matrix(model, animator, part)
 		set_toon_values(part, tint)
 		mesh := get_morphed_mesh(model, index, animator.pose.morphs)
-		queue_render(mesh, model_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
-		queue_toon_outline(part, mesh, model_matrix, tint, blend, joint_offset, joint_count, fade)
+		queue_render(mesh, part_matrix, tint, blend, part.cull, part.texture, {0, 0, 1, 1}, part.alpha_cutoff, part.material, joint_offset, joint_count, part_color = part.color, emissive_texture = part.emissive_texture, normal_texture = part.normal_texture, normal_scale = part.normal_scale, fade = fade)
+		queue_toon_outline(part, mesh, part_matrix, tint, blend, joint_offset, joint_count, fade)
 	}
+}
+
+/*
+	How far the node an unskinned part hangs off has moved from its rest, in the model's own space: the identity for a skinned part, whose
+	joints do this, and for a part on no node
+*/
+@(private)
+calculate_rigid_part_matrix :: proc(model:Model, animator:Animator, part:Model_Part) -> matrix[4, 4]f32 {
+	node, is_rigid := part.rigid_node.?
+	if is_rigid == false || part.mesh.skinned || int(node) >= len(animator.pose.globals) do return linalg.MATRIX4F32_IDENTITY
+	return calculate_node_matrix(model, animator, node) * part.rest_inverse
 }
 
 /*A model at a position, at its own size and unturned. What most draws want. Part of the `render_model` group*/
@@ -279,6 +296,8 @@ create_model_from_mesh_indexed :: proc(vertices:[]Lit_Vertex, indices:[]$I) -> (
 create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Model) {
 	model.textures = textures
 	model.parts = make([]Model_Part, len(data.parts))
+	rest := make([]matrix[4, 4]f32, len(data.skeleton.rest), context.temp_allocator)
+	resolve_skeleton_pose({skeleton = data.skeleton}, data.skeleton.rest, rest, nil)
 	for part, index in data.parts {
 		model.parts[index] = Model_Part {
 			material = part.material,
@@ -321,6 +340,9 @@ create_model_from_data :: proc(data:Model_Data, textures:[]Texture) -> (model:Mo
 			model.parts[index].skin = part.skin
 			model.parts[index].mesh_node = part.mesh_node
 			model.parts[index].joint_map = part.joint_map
+		} else if node, is_rigid := part.rigid_node.?; is_rigid && int(node) < len(rest) {
+			model.parts[index].rigid_node = node
+			model.parts[index].rest_inverse = linalg.inverse(rest[node])
 		}
 		if part.image >= 0 && part.image < len(textures) {
 			// A copy of the texture, so two parts sharing an image can wrap differently

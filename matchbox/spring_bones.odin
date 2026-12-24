@@ -41,7 +41,21 @@ Model_Spring_Joint :: struct {
 	stiffness:f32, // the pull back to the rest direction
 	gravity:[3]f32, // direction times strength, in the world
 	drag:f32, // 0..1, the speed lost in a sixtieth of a second
-	radius:f32, // of the far end, against colliders
+	radius:f32, // of the far end, against colliders. For cloth, how much further from the body it is held than it was made
+	cloth:Maybe([2]u32), // the two of Model_Springs.guides its ends are at, for a bone in cloth that is skinned to others; nil for hair on a head
+}
+
+/*
+	A point of a cloth that other nodes hold: a skirt's hem goes with both legs, so no one bone above it says where it rests. These are
+	the nodes, and it goes with them as a skinned vertex does. A joint between two of these rests exactly where the cloth would be with no
+	springs, and sways from there, but never inwards: the body is there. add_model_sway writes them; a file has no such thing
+*/
+Spring_Guide :: struct {
+	point:[3]f32, // in the model's space as the cloth was bound
+	out:[3]f32, // away from the body, the same
+	nodes:[4]u32,
+	binds:[4]matrix[4, 4]f32, // the model's space to each node's own, as the cloth was bound
+	weights:[4]f32, // adding up to 1
 }
 
 /*A ball, or a capsule when `tail` is not `offset`, that springs stay out of. Both are in the node's own space*/
@@ -57,6 +71,7 @@ Model_Springs :: struct {
 	springs:[]Model_Spring,
 	joints:[]Model_Spring_Joint,
 	colliders:[]Model_Spring_Collider,
+	guides:[]Spring_Guide, // for cloth (Model_Spring_Joint.cloth)
 }
 
 /*Where a joint's far end is, and was a step ago, in the model's space*/
@@ -84,6 +99,8 @@ Spring_Bones :: struct {
 	nodes:[]Spring_Node, // parents first
 	centers:[]matrix[4, 4]f32, // each spring's centre node, as it was last update
 	colliders:[][2][3]f32, // each collider's two ends, worked out once an update
+	guides:[]matrix[4, 4]f32, // where each guide's nodes have taken it from where it was bound, the same
+	swings:[]quaternion128, // how far each joint of a cloth has swung from where it rests
 	world:matrix[4, 4]f32, // the transform last update
 	step:f32, // the length of the last step, which `previous` is that far behind
 	settled:bool, // false until the tails have been put at rest
@@ -101,6 +118,8 @@ create_spring_bones :: proc(model:Model, travel:f32 = 0.25) -> (springs:Spring_B
 	springs.tails = make([]Spring_Tail, len(skeleton.springs.joints))
 	springs.centers = make([]matrix[4, 4]f32, len(skeleton.springs.springs))
 	springs.colliders = make([][2][3]f32, len(skeleton.springs.colliders))
+	springs.guides = make([]matrix[4, 4]f32, len(skeleton.springs.guides))
+	springs.swings = make([]quaternion128, len(skeleton.springs.joints) if len(skeleton.springs.guides) > 0 else 0)
 
 	joint_of := make([]i32, len(skeleton.parents), context.temp_allocator)
 	moves := make([]bool, len(skeleton.parents), context.temp_allocator)
@@ -122,6 +141,8 @@ destroy_spring_bones :: proc(springs:Spring_Bones) {
 	delete(springs.nodes)
 	delete(springs.centers)
 	delete(springs.colliders)
+	delete(springs.guides)
+	delete(springs.swings)
 }
 
 /*Puts the hair back at rest on the next update. For a character that has been moved in one go: without it, the jump throws its hair*/
@@ -161,6 +182,14 @@ update_spring_bones :: proc(springs:^Spring_Bones, model:Model, animator:^Animat
 		springs.colliders[index] = {transform_point(globals[collider.node], collider.offset), transform_point(globals[collider.node], collider.tail)}
 	}
 
+	for guide, index in skeleton.springs.guides {
+		springs.guides[index] = {}
+		for weight, slot in guide.weights do if weight > 0 {
+			moved := globals[guide.nodes[slot]] * guide.binds[slot]
+			for column in 0 ..< 4 do springs.guides[index][column] += moved[column] * weight
+		}
+	}
+
 	// A sixtieth of a second at most to a step; a stall is not caught up on
 	time := clamp(delta_time, 0, 0.1)
 	step_count := int(math.ceil(time * 60 - 0.01))
@@ -179,11 +208,17 @@ update_spring_bones :: proc(springs:^Spring_Bones, model:Model, animator:^Animat
 			parent := skeleton.parents[entry.node]
 			above := globals[parent] if parent >= 0 else linalg.MATRIX4F32_IDENTITY
 			local := &animator.pose.locals[entry.node]
+			if entry.joint >= 0 && skeleton.springs.joints[entry.joint].cloth != nil {
+				globals[entry.node] = move_cloth_joint(springs, skeleton, entry, world_to_model, step if step_count > 0 else 0)
+				continue
+			}
 			if entry.joint >= 0 {
 				rest := local^
 				rest.rotation = skeleton.rest[entry.node].rotation
 				resting := above * calculate_transform_matrix(rest)
-				move_spring_joint(springs, skeleton.springs, int(entry.joint), resting, world_to_model, step if step_count > 0 else 0)
+				head := calculate_spring_head(resting)
+				home := transform_point(resting, skeleton.springs.joints[entry.joint].tail)
+				move_spring_joint(springs, skeleton.springs, int(entry.joint), head, home, {}, world_to_model, step if step_count > 0 else 0)
 
 				// The turn from the rest direction to where the end has gone, in the node's own space. A transposed rotation is its
 				// inverse, and a uniform scale only changes the length
@@ -200,13 +235,45 @@ update_spring_bones :: proc(springs:^Spring_Bones, model:Model, animator:^Animat
 	resolve_skeleton_palettes(model, globals, animator.pose.palettes)
 }
 
-/*One joint's far end, moved by a step. `resting` is its node's global with the bone at rest under its parent as that is now*/
+/*
+	One joint of a cloth, moved by a step, and its node's new global: where the nodes that hold the cloth have it, moved along with the end
+	of the joint above and turned by its own swing. It is not a bone's transform, as skinning by several nodes is not, so the local stays unused
+*/
 @(private = "file")
-move_spring_joint :: proc(springs:^Spring_Bones, settings:Model_Springs, index:int, resting:matrix[4, 4]f32, world_to_model:matrix[3, 3]f32, step:f32) {
+move_cloth_joint :: proc(springs:^Spring_Bones, skeleton:Skeleton, entry:Spring_Node, world_to_model:matrix[3, 3]f32, step:f32) -> matrix[4, 4]f32 {
+	index := int(entry.joint)
+	ends := skeleton.springs.joints[index].cloth.?
+	top, bottom := skeleton.springs.guides[ends[0]], skeleton.springs.guides[ends[1]]
+	head := transform_point(springs.guides[ends[0]], top.point)
+	along := transform_point(springs.guides[ends[1]], bottom.point) - head
+
+	// Hung from the end of the joint above, and turned as that is. A chain's joints are in order, so that one is just before this
+	at, swing := head, linalg.QUATERNIONF32_IDENTITY
+	if index > 0 {
+		above := skeleton.springs.joints[index - 1]
+		if above_ends, is_cloth := above.cloth.?; is_cloth && above_ends[1] == ends[0] do at, swing = springs.tails[index - 1].current, springs.swings[index - 1]
+	}
+	out := linalg.normalize0((cast(matrix[3, 3]f32)springs.guides[ends[1]]) * bottom.out)
+	rest := along
+	along = linalg.quaternion_mul_vector3(swing, along) + out * skeleton.springs.joints[index].radius
+	move_spring_joint(springs, skeleton.springs, index, at, at + along, out, world_to_model, step)
+
+	swung := springs.tails[index].current - at
+	if linalg.length(rest) > 1e-6 && linalg.length(swung) > 1e-6 {
+		along = linalg.quaternion_mul_vector3(swing, rest)
+		swing = linalg.quaternion_between_two_vector3_f32(linalg.normalize(along), linalg.normalize(swung)) * swing
+	}
+	springs.swings[index] = swing
+	held := springs.guides[ends[0]] // the bone's vertices are about its middle, so it goes half with each end
+	for column in 0 ..< 4 do held[column] = (held[column] + springs.guides[ends[1]][column]) * 0.5
+	return linalg.matrix4_translate(at) * linalg.matrix4_from_quaternion(swing) * linalg.matrix4_translate(-head) * held * linalg.matrix4_translate(top.point)
+}
+
+/*One joint's far end, moved by a step. `head` and `home` are its two ends as they are at rest under the joint above as that is now. With `out`, it is kept from going the other way from `home`*/
+@(private = "file")
+move_spring_joint :: proc(springs:^Spring_Bones, settings:Model_Springs, index:int, head, home, out:[3]f32, world_to_model:matrix[3, 3]f32, step:f32) {
 	joint := settings.joints[index]
 	tail := &springs.tails[index]
-	head := calculate_spring_head(resting)
-	home := transform_point(resting, joint.tail)
 	length := linalg.length(home - head)
 	if springs.settled == false {
 		tail^ = {home, home}
@@ -236,6 +303,7 @@ move_spring_joint :: proc(springs:^Spring_Bones, settings:Model_Springs, index:i
 			next = calculate_spring_reach(head, closest + out * (reach / distance), home, length)
 		}
 	}
+	if inwards := linalg.dot(next - home, out); inwards < 0 do next = calculate_spring_reach(head, next - out * inwards, home, length)
 	if step > 0 do tail.previous = tail.current
 	tail.current = next
 }
@@ -264,4 +332,5 @@ destroy_model_springs :: proc(springs:Model_Springs) {
 	delete(springs.springs)
 	delete(springs.joints)
 	delete(springs.colliders)
+	delete(springs.guides)
 }

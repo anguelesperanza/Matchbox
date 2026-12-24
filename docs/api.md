@@ -81,6 +81,11 @@ update_spring_bones :: proc(springs:^Spring_Bones, model:Model, animator:^Animat
 reset_spring_bones :: proc(springs:^Spring_Bones) // after moving a character in one jump
 destroy_spring_bones :: proc(springs:Spring_Bones)
 
+// Bones and springs for hair and cloth whose file has none, given as the model loads; the calls above then move them. PC only.
+// Types: Model_Sway{meshes, anchor, top, bottom, chains, bones, stiffness, gravity, drag, radius, colliders}, Model_Sway_Collider{from, to, offset, radius}
+load_model_with_sway_checked :: proc(filename:string, sway:[]Model_Sway, filter:Filter_Mode = .POINT) -> (model:Model, ok:bool)
+add_model_sway :: proc(data:^Model_Data, sway:Model_Sway) -> bool // between read_gltf_model and create_model_from_data
+
 // Physics (physics.odin): Box3D on every target. A game that makes none carries none of it. Once a frame: update_physics(get_delta_time());
 // 1.0 / 60 instead gives the same result to the last bit on every device. Categories decide what a ray sees, not what collides
 // Types: Physics_Body{id, shape, offset, half_extents}, Physics_Body_Type{STATIC, KINEMATIC, DYNAMIC}, Motion_Locks (a bit_set of LINEAR_X.. ANGULAR_Z),

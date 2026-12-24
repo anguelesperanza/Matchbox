@@ -479,7 +479,7 @@ create_vrm_springs :: proc(extensions:gltf.Extensions, version:Vrm_Version, skel
 
 	// A bone of no length has no direction to swing
 	for index := len(joints) - 1; index >= 0; index -= 1 do if linalg.length(joints[index].tail) < 1e-5 do ordered_remove(&joints, index)
-	return {springs[:], joints[:], colliders[:]}
+	return {springs = springs[:], joints = joints[:], colliders = colliders[:]}
 }
 
 @(private = "file")

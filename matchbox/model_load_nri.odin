@@ -92,12 +92,19 @@ load_model_from_path :: proc(path:string, filter:Filter_Mode = .POINT) -> (model
 
 /*load_model_from_path, but a file that is missing, isn't glTF or has nothing to draw is `ok` = false (the reason printed)*/
 load_model_from_path_checked :: proc(path:string, filter:Filter_Mode = .POINT) -> (model:Model, ok:bool) {
+	return load_model_from_path_with_sway(path, filter, nil)
+}
+
+/*`sway` as load_model_with_sway_checked has it (sway_bones_nri.odin)*/
+@(private)
+load_model_from_path_with_sway :: proc(path:string, filter:Filter_Mode, sway:[]Model_Sway) -> (model:Model, ok:bool) {
 	data, read_ok := read_gltf_model(path, mbi.skin_settings.joint_limit)
 	defer destroy_model_data_leftovers(data)
 	if read_ok == false {
 		print("Could not read model", path)
 		return {}, false
 	}
+	for entry in sway do add_model_sway(&data, entry)
 
 	// A normal map holds directions, not colours, so its texture is made linear; an image that is also some part's colour or
 	// glow stays sRGB, which leaves its normals a little off rather than its colours wrong
@@ -277,6 +284,7 @@ gather_gltf_mesh :: proc(file:^gltf.Data, index:gltf.Integer, world:matrix[4, 4]
 		}
 		set_gltf_part_indices(&part, indices, len(part.vertices))
 		read_gltf_material(file, primitive.material, &part, data, images)
+		if skin < 0 && node_index >= 0 do part.rigid_node = u32(node_index)
 		append(&data.parts, part)
 		gather_gltf_morph_shapes(file, primitive, world, first_morph, normals, data.parts[len(data.parts) - 1:], {source}, has_normals == false)
 	}

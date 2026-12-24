@@ -71,6 +71,8 @@ Model_Data_Part :: struct {
 	mesh_node:int, // the node its mesh hangs off, -1 for none
 	joint_map:[]u32, // the skin's joints its vertices use, in the order their `joints` name them
 
+	rigid_node:Maybe(u32), // the node an unskinned part hangs off (Model_Part.rigid_node); a .mbm leaves it out, so there the part stays where it was at rest
+
 	shapes:[]Morph_Shape, // what each of the model's morphs does to it (morph.odin); a .mbm leaves them out
 }
 

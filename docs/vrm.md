@@ -540,6 +540,24 @@ mb.update_spring_bones(&hair, model, &animator, transform, delta_time)
   worst joint of a turning walk is up to 2 cm from there at the default travel, a shirt hem in full swing.
 - Costs about 10 microseconds a character on the PC, beside 4 for the animator.
 
+### A model whose file has no such bones
+
+A character that is not a VRM often has hair that is one mesh on the head, and clothes that only follow the body. `sway_bones_nri.odin` gives
+those meshes bones and springs as the model loads, and the three calls above then move them:
+
+```odin
+sway := [?]mb.Model_Sway{{
+	meshes = {"Skirt", "Belt"}, anchor = "Hips", top = 0.96, bottom = 0.69, chains = 32, bones = 5,
+	stiffness = 6, gravity = 0.3, drag = 0.35, radius = 0.004,
+}}
+model, ok := mb.load_model_with_sway_checked("character.glb", sway[:])
+```
+
+- `meshes` are the names of the nodes the meshes are on, and `top` and `bottom` heights in the model's own space.
+- **Hair** (a mesh skinned to nothing) hangs from the anchor and needs `colliders`, capsules between two bones, for what it must stay out of.
+- **Cloth** (a skinned mesh) goes on moving as the file's weights have it, with the sway added. It never sways in past where the file has it,
+  so it needs no colliders, but one the file lets the body through still does. `radius` holds it that much further out.
+
 ## The face
 
 Ask for what the face should mean, and any VRM character of either version answers (`expression.odin`):

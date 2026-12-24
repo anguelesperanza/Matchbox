@@ -303,7 +303,7 @@ the_shipped_shaders_give_hlsl_that_compiles :: proc(t: ^testing.T) {
 
 	sources := [?]string {
 		no_carriage_returns(#load("../../matchbox/shaders/mesh.mbs", string)),
-		no_carriage_returns(#load("../../examples/shader-language/hit_flash.mbs", string)),
+		no_carriage_returns((#load("../../examples/shader-language/hit_flash.mbs", string) or_else "")),
 	}
 	for source in sources {
 		text, problems := generate(t, source)

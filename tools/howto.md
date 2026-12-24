@@ -1,9 +1,34 @@
+# Tools
+
+Everything here is for making a game with Matchbox. Run the commands from the game's folder, the one that holds `matchbox/` and `tools/`.
+
+| Tool | What it does | Needed for |
+|---|---|---|
+| [tritex](#tritex) | PNG and JPEG to the 3DS's `.t3x` | Any 3DS build |
+| [sheetpack](#sheetpack) | A folder of frames to one sprite sheet | Animated sprites |
+| [modelpack](#modelpack) | glTF models to `.mbm` | 3DS and Vita builds with models |
+| [mp3towav](#mp3towav) | MP3 and FLAC to WAV | Sounds that are not WAV or OGG |
+| [mbsc](#mbsc) | Compiles a `.mbs` shader for every target | Writing your own shaders |
+| [build_box3d.ps1](#build_box3dps1) | Builds the physics library | 3DS, Vita and Android builds with physics (runs by itself) |
+| [console_deploy](#console_deploy) | Sends a build to a 3DS or Vita over FTP | Testing on a console |
+
+The build scripts look for the `.exe` files in `tools/`. These are the ones they use, built once each:
+
+```bat
+odin build tools/tritex.odin -file -out:tools/tritex.exe -o:speed
+odin build tools/modelpack.odin -file -out:tools/modelpack.exe -o:speed
+odin build tools/mp3towav.odin -file -out:tools/mp3towav.exe -o:speed
+```
+
+After a Matchbox update, build `modelpack` and `mbsc` again: they share code and file formats with it.
+
+---
+
 # tritex
 
 **tritex** is a drop-in replacement for the `tex3ds` tool from devkitPro.
 It converts PNG / JPEG images to `.t3x` texture files compatible with libcitro3d and citro2d.
 
-Build it once with Odin, then drop `tritex.exe` wherever your project expects it.
 
 This was built due to a bug I encounted while using ImageMagik on Windows that prevented me from using `tex3ds`
 
@@ -16,16 +41,10 @@ Other features are planned as tool is stress tested and bugs are hammered out.
 ## Building
 
 ```bat
-odin build tools/tritex.odin -file -out:tritex.exe
+odin build tools/tritex.odin -file -out:tools/tritex.exe -o:speed
 ```
 
-Or from inside the `tools/` directory:
-
-```bat
-odin build tritex.odin -file -out:tritex.exe
-```
-
-Copy the resulting `tritex.exe` to any directory on your `PATH` (e.g. `C:\Users\<you>\odin-projects\3dsLib\tools\`).
+`3ds_build.bat` runs it from there for every image in `assets/`, so most games never call it themselves.
 
 ---
 
@@ -202,6 +221,167 @@ sheetpack -columns 4 -rows 2 -ppu 16 -3ds assets/3ds/images/sprites/hero.png -3d
 - The PC sheet can be at most 16384 pixels on a side, and the 3DS sheet at most 1024, and the Vita sheet at most 4096.
 - Do not write the output sheet into the frames folder, or the next run will pack it as a frame.
 - With the `LINEAR` filter, the edge of a frame can pick up a sliver of its neighbour. `POINT` does not.
+
+---
+
+# modelpack
+
+**modelpack** turns a glTF model (`.gltf`, `.glb` or `.vrm`) into the `.mbm` that Matchbox loads on the 3DS and the Vita.
+PC and Android read the glTF itself and do not need it.
+
+`3ds_build.bat` and `vita_build.bat` run it for every `.gltf` and `.glb` in `assets/models` (and `assets/3ds/models` or
+`assets/vita/models`, whose copy wins), so most games only have to build it. They do not pick up a `.vrm`.
+
+## Building
+
+```bat
+odin build tools/modelpack.odin -file -out:tools/modelpack.exe -o:speed
+```
+
+## Usage
+
+```bat
+modelpack <model> <model_folder> <image_folder> [joint_limit]
+```
+
+To see what a model comes to on the 3DS, without a build:
+
+```bat
+tools\modelpack assets\models\hero.glb build\packed build\packed\images 22
+```
+
+- It writes `<model_folder>/hero.mbm`, and each picture the model uses as `<image_folder>/models/hero_0.png`, `hero_1.png` and so on.
+- It prints the parts, vertices and images, and for a character the joints and clips.
+- `joint_limit` is the most joints one draw can use: **22 for the 3DS, 64 for the Vita**. A character with more is cut into parts
+  that fit, each one more draw. Left out it is the PC's 256, which neither console can draw.
+- Skeletons and clips are kept. Face shapes (morphs) and a VRM's hair springs, expressions and toon settings are not.
+
+---
+
+# mp3towav
+
+**mp3towav** turns an MP3, FLAC or OGG file into a 16-bit WAV. Matchbox plays WAV and OGG on every target, and MP3 on none.
+An OGG can be used as it is, and is much smaller than a WAV: better for music.
+
+`3ds_build.bat` runs it for any `.mp3` in `assets/audio`. That only helps the 3DS build, so for a game on other targets
+convert the file once and keep the WAV in `assets/audio`.
+
+## Building
+
+```bat
+odin build tools/mp3towav.odin -file -out:tools/mp3towav.exe -o:speed
+```
+
+## Usage
+
+```bat
+tools\mp3towav -i jump.mp3 -o assets\audio\jump.wav
+tools\mp3towav -i theme.mp3 -o assets\audio\theme.wav -r 32000 -c 1
+```
+
+| Option | Description |
+|--------|-------------|
+| `-i <path>` | The file to read: MP3, FLAC, OGG or WAV |
+| `-o <path>` | The WAV to write |
+| `-r <rate>` | Samples a second (default: the same as the input). Lower is smaller |
+| `-c <count>` | Channels: 1 is mono and half the size of stereo (default: the same as the input) |
+| `--version` | Print the version |
+
+---
+
+# mbsc
+
+**mbsc** is the Matchbox shader compiler. You write one `.mbs` file, and it makes what each target loads.
+The language is in `docs/shader_language.md`, and `matchbox/optional/shaders/` has finished shaders to copy or start from.
+
+## Building
+
+It needs `matchbox/` and `docs/` beside `tools/`, as `farlite init` sets them up.
+
+```bat
+odin build tools/mbsc -out:tools/mbsc/mbsc.exe -o:speed
+```
+
+## Checking a shader
+
+With no target it checks all three and says what compiles where:
+
+```bat
+tools\mbsc\mbsc glow.mbs --check
+```
+
+A 3DS fragment shader has rules this does not check yet, so "3ds ok" can still be refused by `--emit-pica` below, which says why.
+
+An error has a code. This explains one:
+
+```bat
+tools\mbsc\mbsc --explain MBS-E12
+```
+
+## Building a shader for the game
+
+For a `glow.mbs` in the game's folder. Make the output folders first; mbsc does not.
+
+**PC and Android** (Windows is needed to build it):
+
+```bat
+tools\mbsc\mbsc glow.mbs -target:pc --emit-reflection -o:assets\pc\shaders\glow.pc.refl
+tools\mbsc\mbsc glow.mbs -target:pc --emit-bytecode -o:assets\pc\shaders\glow
+```
+
+The second writes `glow.pc.dxil`, `glow.pc.dxbc` and `glow.pc.spv`, one for each graphics API. Keep all three.
+
+**3DS** (`picasso` comes with devkitPro, in `C:\devkitPro\tools\bin`):
+
+```bat
+tools\mbsc\mbsc glow.mbs -target:3ds --emit-reflection -o:assets\3ds\shaders\glow.3ds.refl
+tools\mbsc\mbsc glow.mbs -target:3ds --emit-pica -o:assets\3ds\shaders\glow.3ds
+picasso -o assets\3ds\shaders\glow.3ds.shbin assets\3ds\shaders\glow.3ds.v.pica
+```
+
+**Vita** (`psp2cgc.exe` is in the `tools` folder of the vito repository):
+
+```bat
+tools\mbsc\mbsc glow.mbs -target:vita --emit-reflection -o:assets\vita\shaders\glow.vita.refl
+tools\mbsc\mbsc glow.mbs -target:vita --emit-cg -o:assets\vita\shaders\glow
+psp2cgc -profile sce_vp_psp2 -o assets\vita\shaders\glow_v.gxp assets\vita\shaders\glow_v.cg
+psp2cgc -profile sce_fp_psp2 -o assets\vita\shaders\glow_f.gxp assets\vita\shaders\glow_f.cg
+```
+
+The `.v.pica` and `.cg` files are only steps on the way, and can be deleted.
+
+Then, in the game:
+
+```odin
+glow := mb.load_shader("glow")
+mb.set_shader(glow)
+// draw
+mb.set_shader({})
+```
+
+Run the commands again after every change to the `.mbs`: the game loads what they wrote, not the `.mbs`.
+`tools\mbsc\mbsc --help` lists every option.
+
+---
+
+# build_box3d.ps1
+
+**build_box3d.ps1** builds Box3D, the physics library, for the 3DS, the Vita and Android, from the source that comes with Odin.
+**You do not normally run it.** The build scripts do, the first time and again after Odin is updated: the 3DS and Vita ones only for a
+game that uses physics, the Android one always. On PC, Odin has the library already.
+
+```bat
+pwsh -NoProfile -File tools/build_box3d.ps1 -Target 3ds
+```
+
+| Option | Description |
+|--------|-------------|
+| `-Target` | `3ds`, `vita` or `android` |
+| `-Force` | Build it even when it is up to date |
+
+- The library goes in `native/<target>/`. That folder can be deleted, and need not be in Git.
+- It needs PowerShell 7 (`pwsh`) and the target's own compiler: devkitPro in `C:\devkitPro`, VitaSDK (`VITASDK`, or `C:\vitasdk`), or
+  the Android NDK (`ODIN_ANDROID_NDK`).
 
 ---
 

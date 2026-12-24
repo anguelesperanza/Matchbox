@@ -14,7 +14,8 @@ Example :: struct {
 @(private = "file")
 examples := [?]Example {
 	{"matchbox/shaders/mesh.mbs", #load("../../matchbox/shaders/mesh.mbs", string)},
-	{"examples/shader-language/hit_flash.mbs", #load("../../examples/shader-language/hit_flash.mbs", string)},
+	// or_else: a game has tools/ and no examples/, and Odin loads a test file's #load in an ordinary build too
+	{"examples/shader-language/hit_flash.mbs", (#load("../../examples/shader-language/hit_flash.mbs", string) or_else "")},
 }
 
 @(test)

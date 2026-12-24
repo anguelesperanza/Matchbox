@@ -175,7 +175,7 @@ the_spec_shader_runs_the_same_on_the_3ds :: proc(t: ^testing.T) {
 the_example_shader_runs_the_same_on_the_3ds :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
 
-	source := no_carriage_returns_for_pica(#load("../../examples/shader-language/hit_flash.mbs", string))
+	source := no_carriage_returns_for_pica((#load("../../examples/shader-language/hit_flash.mbs", string) or_else ""))
 	expect_pica_matches(t, source, "hit_flash.mbs", {.MIXED, .POSITIVE})
 	ir, parsed, _ := build_ir_for(source, .PICA200)
 	defer destroy_parsed(parsed)
@@ -194,7 +194,7 @@ every_output_register_is_written_whole :: proc(t: ^testing.T) {
 
 	sources := [?]struct{name, text:string} {
 		{"mesh.mbs", #load("../../matchbox/shaders/mesh.mbs", string)},
-		{"hit_flash.mbs", #load("../../examples/shader-language/hit_flash.mbs", string)},
+		{"hit_flash.mbs", (#load("../../examples/shader-language/hit_flash.mbs", string) or_else "")},
 	}
 	for source in sources {
 		ir, parsed, _ := build_ir_for(no_carriage_returns_for_pica(source.text), .PICA200)

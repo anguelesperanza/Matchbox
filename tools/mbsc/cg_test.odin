@@ -166,7 +166,7 @@ the_shipped_shaders_give_cg_that_compiles :: proc(t: ^testing.T) {
 
 	sources := [?]string {
 		no_carriage_returns(#load("../../matchbox/shaders/mesh.mbs", string)),
-		no_carriage_returns(#load("../../examples/shader-language/hit_flash.mbs", string)),
+		no_carriage_returns((#load("../../examples/shader-language/hit_flash.mbs", string) or_else "")),
 		no_carriage_returns(#load("testdata/uniforms.mbs", string)),
 		no_carriage_returns(#load("testdata/mesh.mbs", string)),
 	}

@@ -18,6 +18,15 @@ These items were deliberately left, or were not verified. Each says why, so it c
 - **PBR materials.** Lighting stays Blinn-Phong plus emissive and normal maps; glTF roughness/metallic are still
   converted to shininess rather than used.
 - **Audio** is written for every target (2026-12-23, #148 to #151); an OGG or MP3 streams (#171, #173).
+- **MP3 goes through `matchbox/mp3/mp3.c`, not Odin's `vendor:miniaudio`** (2026-12-24, #173). It is miniaudio's decoder all the same:
+  `mp3.c` includes Odin's own `miniaudio.h`, turns off all but MP3, and wraps the rest in five functions. The bindings were tried:
+  - **3DS and Vita:** they do not compile, as they need `pthread` types Odin does not have there. This is what decided it: the
+    consoles need some C either way, and one decoder on every target is less to keep than two.
+  - **Android:** everyone would have to run Odin's `build_miniaudio_android.bat` once per Odin install.
+  - **PC:** they work, but a small test program was 957 KB with them and 398 KB with `mp3.c`.
+
+  The cost is two committed libraries, for PC and Android, which `development/build_mp3.ps1` rebuilds. If the consoles are ever
+  dropped, the bindings (`ma.decoder_init_memory`) are the simpler choice.
 - **`odin check -vet` fails, on purpose for now.** The unused `import lib` in nine NRI binding files (`NRIDescs`,
   `NRIImgui`, `NRILowLatency`, `NRIMeshShader`, `NRIRayTracing`, `NRIStreamer`, `NRISwapChain`, `NRIUpscaler`,
   `NRIVideo`) and the unused `import nri` in `render_nri.odin` are extensions that will be used later. Do not

@@ -1,8 +1,8 @@
 /*
 	MP3, read with dr_mp3, out of the copy of miniaudio that Odin ships (vendor/miniaudio/src): public domain or MIT-0.
 
-	Not Odin's own miniaudio.lib: the decoder's state is a large struct whose layout an Odin copy would have to follow from version to
-	version, and the library brings its whole engine into every game. This keeps the struct in C and is about 25 KB.
+	Not through vendor:miniaudio: its bindings do not compile for the 3DS and the Vita, and bring the whole engine into a PC game
+	(docs/api_audit_deferred.md has the comparison). This is the decoder alone, about 25 KB, and the same on every target.
 
 	Everything of miniaudio's is static here, so a game can use vendor:miniaudio itself with no name defined twice, and what
 	is not called is left out. 3ds_build.bat and vita_build.bat compile this file; for the PC and Android it is in lib/, from

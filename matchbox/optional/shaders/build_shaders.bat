@@ -1,7 +1,7 @@
 @echo off
 rem Regenerates the files beside each .mbs in this folder, for PC, the 3DS and the Vita. Run it after editing one.
 rem Needs tools\mbsc\mbsc.exe, picasso (devkitPro) and psp2cgc (the vito repository next to Matchbox, or set PSP2CGC).
-rem The psx shaders are PC only: their HLSL is not rebuilt here, only the bytecode made from it (the last loop).
+rem psx, psx_skinned and psx_post are PC only: their HLSL is not rebuilt here, only the bytecode made from it (the last loop).
 setlocal
 cd /d "%~dp0"
 set MBSC=..\..\..\tools\mbsc\mbsc.exe
@@ -21,8 +21,8 @@ for %%S in (water dreamcast_water sand toon dissolve hologram shield crt lava ha
 	%MBSC% %%S.mbs -target:vita --emit-reflection -o:%%S.vita.refl || exit /b 1
 	del %%S_v.cg %%S_f.cg
 )
-rem mtoon is PC and Android only: light_toon is written for no other target
-for %%S in (mtoon mtoon_skinned) do (
+rem mtoon is PC and Android only: light_toon is written for no other target. psx_no_dither is PC only, as psx is
+for %%S in (mtoon mtoon_skinned psx_no_dither psx_no_dither_skinned psx_no_dither_post) do (
 	echo %%S
 	%MBSC% %%S.mbs -target:pc --emit-hlsl -o:%%S.pc.hlsl || exit /b 1
 	%MBSC% %%S.mbs -target:pc --emit-reflection -o:%%S.pc.refl || exit /b 1

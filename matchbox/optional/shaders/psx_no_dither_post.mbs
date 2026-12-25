@@ -1,0 +1,73 @@
+// The PSX look without its dither: the picture. Hard pixels and harder light over a scene drawn small, for a game that wants
+// the PlayStation's pixels and not its dots. psx_post.mbs without the dither, the scanlines and the 15-bit colour, which goes
+// too since so few colours leave rings where the dither no longer blends them.
+//
+// `grid` is the small picture's size, so each cell is one of its pixels: the size of the render target, which wants a POINT
+// filter and no multisampling, and the same as psx_no_dither.mbs's `psx_grid`. Zero reads as 320 x 240. `brightness` is a
+// gamma for a settings menu: over 1 lifts the darks, and 1 or zero leaves them. PC only.
+
+@(texture = 0) tex:Texture2D
+
+Vertex_In :: struct {
+	position: [3]f32 `attr:"position"`,
+	uv: [2]f32 `attr:"texcoord"`,
+	color: [4]f32 `attr:"color"`,
+}
+
+Varying :: struct {
+	position: [4]f32 `out:"position"`,
+	uv: [2]f32 `out:"texcoord0"`,
+	color: [4]f32 `out:"color"`,
+}
+
+@(uniform = .FRAME) frame: struct {
+	view_projection:matrix[4,4]f32
+}
+
+@(uniform = .RENDER) render: struct {
+	model: matrix[4,4]f32,
+	tint: [4]f32,
+	uv_rectangle: [4]f32,
+	alpha_cutoff: f32,
+}
+
+@(uniform) grid: [2]f32
+@(uniform) brightness: f32
+
+vertex_main :: proc(input: Vertex_In) -> Varying {
+	output: Varying
+	world := render.model * [4]f32{input.position.x, input.position.y, input.position.z, 1.0}
+	output.position = frame.view_projection * world
+	output.color = input.color * render.tint
+	output.uv = lerp(render.uv_rectangle.xy, render.uv_rectangle.zw, input.uv)
+	return output
+}
+
+GAIN :: 1.25 // makes up for what the contrast takes from a dark scene
+CONTRAST :: 0.5 // 0 leaves the light as it is
+
+fragment_main :: proc(v:Varying) -> [4]f32 {
+	cells := grid
+	if cells.x <= 0.0 || cells.y <= 0.0 {
+		cells = [2]f32{320.0, 240.0}
+	}
+
+	// 1. Snap to the coarse grid: the centre of each cell, so the pixels are square rather than smeared
+	cell := floor(v.uv * cells)
+	centre := (cell + 0.5) / cells
+	// Taken to display space (gamma 2.2), where brightness and contrast are judged by eye
+	colour := pow(sample(tex, centre).xyz, [3]f32{0.4545454545, 0.4545454545, 0.4545454545})
+
+	if brightness > 0.0 {
+		bent := 1.0 / brightness
+		colour = pow(colour, [3]f32{bent, bent, bent})
+	}
+
+	// 2. Harder light: the darks darker and the lights lighter, about the middle
+	colour = saturate(colour * GAIN)
+	curve := colour * colour * (3.0 - 2.0 * colour)
+	colour = lerp(colour, curve, CONTRAST)
+
+	colour = pow(saturate(colour), [3]f32{2.2, 2.2, 2.2})
+	return [4]f32{colour.x, colour.y, colour.z, 1.0}
+}

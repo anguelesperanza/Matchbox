@@ -32,5 +32,6 @@ set with `mb.set_shader_value`. A uniform nobody set is zero.
 | `haze` | Heat haze, full screen | Post shader; set no uniforms on the 3DS | Plain picture |
 | `mtoon`, `mtoon_skinned` | VRoid's own toon look, from the character's file | Copy both; nothing to set (docs/vrm.md) | Not built |
 | `psx`, `psx_skinned`, `psx_post` | PlayStation 1 look | | Not built |
+| `psx_no_dither`, `psx_no_dither_skinned`, `psx_no_dither_post` | The PlayStation look with smooth light: no dither, scanlines or 15-bit colour, and with fog and glow | Copy all three; draw the scene into a small POINT target; `psx_grid` and `grid` are its size; `brightness` | Not built |
 
 The 3DS has no pixel shader, so its results are simpler than the PC's and the Vita's.

@@ -106,6 +106,9 @@ D5 **the PSX files go in this work** (done: `psx`, `psx_skinned`, `psx_post`).
    [2]f32{320, 240}, psx)` and `set_shader_value("grid", [2]f32{320, 240}, post)`.
 4. `mb.render_upscaled_target(view.target, .FIT, shader = post)`.
 
+For the same look with smooth light, use `psx_no_dither` and `psx_no_dither_post` in their place, set the same way: no dither,
+scanlines or 15-bit colour, and its models have the fog and glow `psx` leaves out.
+
 ## What was measured, and what was not
 
 Measured on a WARP device, pixel by pixel (`shader_windows_test.odin`): a loaded shader draws and takes its uniforms (a

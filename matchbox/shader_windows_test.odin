@@ -364,9 +364,9 @@ create_lit_quad :: proc(size: [2]f32) -> Mesh {
 }
 
 // The middle pixel of a lit quad drawn with `shader` and the grid set, on a blue background. Lighting is off, so the lit
-// shader paints the surface black: black is the quad, blue is the background
+// shader paints the surface black, plus what `material` gives off: black is the quad, blue is the background
 @(private = "file")
-draw_lit_quad :: proc(shader: Shader, size: [2]f32) -> [4]u8 {
+draw_lit_quad :: proc(shader: Shader, size: [2]f32, material := Material{}) -> [4]u8 {
 	target := create_render_target({width = SIZE, height = SIZE})
 	defer destroy_render_target(&target)
 	mesh := create_lit_quad(size)
@@ -375,7 +375,7 @@ draw_lit_quad :: proc(shader: Shader, size: [2]f32) -> [4]u8 {
 	render_target_start(&target, [4]f32{0, 0, 1, 1})
 	camera_start(create_screen_camera(SIZE))
 	set_shader(shader)
-	queue_render(mesh, linalg.MATRIX4F32_IDENTITY, {1, 1, 1, 1}, .NONE, .NONE, {}, {0, 0, 1, 1}, 0)
+	queue_render(mesh, linalg.MATRIX4F32_IDENTITY, {1, 1, 1, 1}, .NONE, .NONE, {}, {0, 0, 1, 1}, 0, material)
 	set_shader({})
 	camera_end()
 	render_target_end()
@@ -414,6 +414,89 @@ the_psx_mesh_shader_snaps_vertices_to_its_grid :: proc(t: ^testing.T) {
 	// Zero reads as 320 x 240 and not as "no cells", which would divide by zero
 	set_shader_value("psx_grid", [2]f32{0, 0}, psx)
 	testing.expect_value(t, draw_lit_quad(psx, {1.6, 1.6}), [4]u8{0, 0, 0, 255})
+}
+
+@(test)
+the_psx_picture_filter_without_dither_is_flat_coarse_pixels :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device(OPTIONAL_ASSETS)
+	defer stop_device(saved)
+	if ok == false do return
+
+	post, loaded := load_shader_checked("psx_no_dither_post")
+	testing.expect(t, loaded, "optional/shaders/psx_no_dither_post.pc.* should load")
+	if loaded == false do return
+	defer destroy_shader(post)
+
+	// 0.502 in display space on the left half and black on the right, split at 7 pixels of 16: inside the second of 4 cells, whose
+	// centre is at 6, so the whole cell is grey
+	source := create_render_target({width = SIZE, height = SIZE})
+	defer destroy_render_target(&source)
+	linear := math.pow(f32(0.502), 2.2)
+	render_target_start(&source, [4]f32{0, 0, 0, 1})
+	camera_start(create_screen_camera(SIZE))
+	left := calculate_model_matrix({-4.5, 0, 0}, linalg.QUATERNIONF32_IDENTITY, {7, SIZE, 1})
+	queue_render(mbi.sprite_mesh, left, calculate_srgb_color({linear, linear, linear, 1}), .NONE, .NONE, {}, {0, 0, 1, 1}, 0)
+	camera_end()
+	render_target_end()
+
+	destination := create_render_target({width = SIZE, height = SIZE})
+	defer destroy_render_target(&destination)
+	set_shader_value("grid", [2]f32{4, 4}, post)
+
+	// By hand from the shader's steps: grey * 1.25 = 0.6275, half way to its curve (3c^2 - 2c^3 = 0.6871) = 0.6573. A brightness of 2 is
+	// the square root first: 0.7085 * 1.25 = 0.8857, curve 0.9637, half way 0.9247. No brightness set is a zero, which leaves it be
+	cases := [?]struct {
+		brightness: f32,
+		display:    f32,
+	}{{0, 0.6573}, {1, 0.6573}, {2, 0.9247}}
+	for entry in cases {
+		if entry.brightness > 0 do set_shader_value("brightness", entry.brightness, post)
+		render_target_start(&destination, [4]f32{1, 0, 1, 1})
+		camera_start(create_screen_camera(SIZE))
+		model := calculate_model_matrix({0, 0, 0}, linalg.QUATERNIONF32_IDENTITY, {SIZE, SIZE, 1})
+		queue_render(mbi.sprite_mesh, model, {1, 1, 1, 1}, .NONE, .NONE, source.texture, {0, 0, 1, 1}, 0, shader = post)
+		camera_end()
+		render_target_end()
+		pixels := read_render_target_pixels(destination)
+		defer delete(pixels)
+
+		shown := calculate_srgb_color({math.pow(entry.display, 2.2), 0, 0, 1}).r
+		want := u8(shown * 255 + 0.5)
+		for y in 0 ..< int(SIZE) do for x in 0 ..< int(SIZE) {
+			expected := [4]u8{want, want, want, 255} if x < 8 else [4]u8{0, 0, 0, 255} // every pixel alike: no dots and no lines
+			got := read_pixel(pixels, x, y)
+			testing.expectf(t, is_near(got, expected, 2), "brightness %v, pixel (%d, %d): got %v, want %v", entry.brightness, x, y, got, expected)
+		}
+	}
+}
+
+@(test)
+the_psx_mesh_shader_without_dither_snaps_and_glows :: proc(t: ^testing.T) {
+	defer free_all(context.temp_allocator)
+	saved, ok := start_device(OPTIONAL_ASSETS)
+	defer stop_device(saved)
+	if ok == false do return
+
+	psx, loaded := load_shader_checked("psx_no_dither")
+	testing.expect(t, loaded, "optional/shaders/psx_no_dither.pc.* should load")
+	if loaded == false do return
+	defer destroy_shader(psx)
+	testing.expect(t, (^Shader_Data)(psx.data).has_skinned, "psx_no_dither_skinned.pc.* sits beside psx_no_dither and is loaded with it")
+
+	// The same quad as the psx test's: no width on a grid of 8, and there on a fine one
+	set_shader_value("psx_grid", [2]f32{8, 8}, psx)
+	testing.expect_value(t, draw_lit_quad(psx, {1.6, 1.6}), [4]u8{0, 0, 255, 255})
+	set_shader_value("psx_grid", [2]f32{320, 240}, psx)
+	testing.expect_value(t, draw_lit_quad(psx, {1.6, 1.6}), [4]u8{0, 0, 0, 255})
+
+	// What psx leaves out: the light a material gives off, and the fog over it. Neither is worked out with lighting off
+	set_lighting({enabled = true})
+	defer set_lighting({})
+	glowing := Material{emissive = {0, 1, 0}}
+	testing.expect_value(t, draw_lit_quad(psx, {8, 8}, glowing), [4]u8{0, 255, 0, 255})
+	set_lighting({enabled = true, fog = {enabled = true, color = {1, 0, 0, 1}, start = 0, end = 0.001}})
+	testing.expect_value(t, draw_lit_quad(psx, {8, 8}, glowing), [4]u8{255, 0, 0, 255})
 }
 
 /*

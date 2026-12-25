@@ -3,12 +3,10 @@ setlocal enabledelayedexpansion
 :: ---------------------------------------------------------------
 :: Tool paths — local copies relative to this project.
 ::
-:: To use PATH-installed versions instead, change lines 9-10 to:
+:: To use PATH-installed versions instead, change the line below to:
 ::   set TRITEX=tritex
-::   set MP3TOWAV=mp3towav
 :: ---------------------------------------------------------------
 set TRITEX=tools\tritex.exe
-set MP3TOWAV=tools\mp3towav.exe
 set MODELPACK=tools\modelpack.exe
 :: ---------------------------------------------------------------
 :: Project settings — update these for your project
@@ -156,33 +154,15 @@ for /r %IMAGES% %%f in (*.png *.jpg *.jpeg) do (
 )
 if "%IMG_FOUND%"=="0" echo  - No standalone images found.
 :: ---------------------------------------------------------------
-:: Convert MP3 → WAV
-:: NDSP requires uncompressed PCM; MP3 cannot be played directly.
-:: Converted WAVs are written into assets\audio alongside originals.
-:: ---------------------------------------------------------------
-echo.
-echo Converting MP3 audio...
-set MP3_FOUND=0
-for /r %AUDIO% %%f in (*.mp3) do set MP3_FOUND=1
-if "%MP3_FOUND%"=="1" (
-    for /r %AUDIO% %%f in (*.mp3) do (
-        echo  - %%f
-        "%MP3TOWAV%" "%%f" "%%~dpnf.wav"
-        if errorlevel 1 goto :fail
-    )
-) else (
-    echo  - No MP3 files found, skipping.
-)
-:: ---------------------------------------------------------------
-:: Copy WAV/OGG audio → romfs\audio  (MP3 excluded — convert above), subfolders kept, since
+:: Copy WAV, OGG and MP3 audio → romfs\audio, subfolders kept, since
 :: load_audio("ui\click.wav") looks there. Emptied first, so a sound taken out of assets goes too
 :: ---------------------------------------------------------------
 echo.
 echo Copying audio...
 set AUDIO_FOUND=0
-for /r %AUDIO% %%f in (*.wav *.ogg) do set AUDIO_FOUND=1
+for /r %AUDIO% %%f in (*.wav *.ogg *.mp3) do set AUDIO_FOUND=1
 if "%AUDIO_FOUND%"=="1" (
-    for %%e in (wav ogg) do xcopy /S /Y "%AUDIO%\*.%%e" "%AUDIOOUT%\" 2>nul
+    for %%e in (wav ogg mp3) do xcopy /S /Y "%AUDIO%\*.%%e" "%AUDIOOUT%\" 2>nul
 ) else (
     echo  - No audio found in %AUDIO%, skipping.
 )
@@ -273,6 +253,10 @@ if errorlevel 1 goto :fail
 :: ---------------------------------------------------------------
 for /f "delims=" %%r in ('odin root') do set "ODIN_FOLDER=%%r"
 arm-none-eabi-gcc -c "%ODIN_FOLDER%vendor\stb\src\stb_vorbis.c" -o "%BUILD%\stb_vorbis.o" ^
+    -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -O2 -w
+if errorlevel 1 goto :fail
+:: And the MP3 decoder, out of Odin's miniaudio (matchbox\mp3\mp3.c)
+arm-none-eabi-gcc -c "matchbox\mp3\mp3.c" -I"%ODIN_FOLDER%vendor\miniaudio\src" -o "%BUILD%\mp3.o" ^
     -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -O2 -w
 if errorlevel 1 goto :fail
 :: ---------------------------------------------------------------

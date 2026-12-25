@@ -307,7 +307,7 @@ counts are from 2026-12-09, the PC's from 2026-12-18 (`odin test matchbox` from 
 
 ```
 PC:    odin check matchbox -no-entry-point          (clean; -vet stops in the vendored NRI bindings, matchbox/nri)
-       odin test matchbox                           (516 pass)
+       odin test matchbox                           (524 pass)
        odin test tools/mbsc                         (151 pass; needs an Odin with commit dc767b601, December 2026, whose core:odin/ast has Range_Stmt.unroll)
        odin test matchbox/level                     (72 pass)
        odin build examples/audio-check              -> plays a tone 6 ways and a stream, and times them; "check: audio-check, failures 0"
@@ -400,6 +400,9 @@ until this step has run.
 one that does not. It builds Odin's copy of the C source into `native/` (git-ignored), again after an Odin upgrade. Its header says what it
 changes so that Odin can call it: without that, positions come back as garbage with no error.
 
+**The MP3 decoder** (`matchbox/mp3/mp3.c`) comes out of Odin's own miniaudio source. The two console builds compile it; for the PC and
+Android its libraries are committed, so after editing it run `pwsh -NoProfile -File development/build_mp3.ps1`.
+
 **The NRI libraries** in `matchbox/nri/lib/windows` and `lib/android` are
 committed, built from NRI `06ff6f6`, the commit the bindings in `matchbox/nri`
 match. Rebuild them only when moving NRI to a new commit, and then the bindings
@@ -417,7 +420,7 @@ three and compares them.
 
 **Building:** `cmd /c ".\3ds_build.bat examples\<x>"` writes `app.3dsx`;
 `cmd /c ".\vita_build.bat examples\<x>"` writes `<TARGET>.vpk`. The 3DS build
-needs the untracked `tools/*.exe` (tritex, mp3towav, modelpack) and
+needs the untracked `tools/*.exe` (tritex, modelpack) and
 `assets/models/test_crate.glb` (git-ignored; `python development/make_test_model.py`
 writes it). In a fresh worktree, copy both in, and convert the `.bat` files to
 CRLF (the worktree checks them out LF, which cmd can't run). The other tools

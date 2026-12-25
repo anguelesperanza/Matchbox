@@ -13,7 +13,7 @@ package matchbox
 		mb.set_audio_volume(song, 0.2)
 		mb.stop_audio(song)
 
-	A long song is better streamed (load_audio_stream, audio_ogg.odin): decoded as it plays, so only the file is in memory.
+	A long song is better streamed (load_audio_stream, audio_compressed.odin): decoded as it plays, so only the file is in memory.
 
 	An Audio is the sound itself. Each play_audio starts a voice, one playing of it, and answers with an Audio_Voice to change
 	or stop that one by; a game that only wants the noise ignores it. A voice that has ended is not an error to hold on to:
@@ -22,7 +22,7 @@ package matchbox
 	A voice given a position is heard from there: quieter with distance (Audio_Attenuation), and to the left or right of the
 	listener, which a game moves with its camera or player (set_audio_listener). One without is heard as recorded.
 
-	It reads WAV and OGG. MP3 is not read: tools/mp3towav makes a WAV of one.
+	It reads WAV, OGG and MP3. For music, prefer an OGG: at the same size it sounds better.
 
 	Each target's output is in its own file: audio_windows.odin, audio_android.odin, audio_vita_freestanding_arm32.odin, and
 	audio_3ds_freestanding_arm32.odin, where the 3DS's sound chip does the mixing.
@@ -42,7 +42,7 @@ MAX_AUDIO_VOICES :: 24 when ODIN_OS == .Freestanding && !VITA else 64
 /*A sound, whole and decoded, as 16-bit samples: one a frame for mono, left then right for stereo. Or a stream, which has none here. The zero value plays nothing*/
 Audio :: struct {
 	samples:[]i16,
-	stream:^Ogg_Stream, // from load_audio_stream; nil for a sound that is whole
+	stream:^Audio_Stream, // from load_audio_stream; nil for a sound that is whole
 	channels:int, // 1 or 2
 	sample_rate:int, // frames a second
 }
@@ -238,7 +238,7 @@ mix_audio :: proc(mixer:^Audio_Mixer, output:[]f32, sample_rate:int) {
 		stream := voice.audio.stream
 		if stream != nil && !voice.mixed {
 			if is_stream_taken(mixer, &voice) do continue
-			rewind_ogg_stream(stream)
+			rewind_audio_stream(stream)
 		}
 
 		target := [2]f32{} if voice.stopping else calculate_voice_gains(mixer^, voice)
@@ -246,7 +246,7 @@ mix_audio :: proc(mixer:^Audio_Mixer, output:[]f32, sample_rate:int) {
 		glide := (target - gains) / f32(frame_count)
 
 		_, placed := voice.position.?
-		samples := voice.audio.samples if stream == nil else get_ogg_stream_piece(stream)
+		samples := voice.audio.samples if stream == nil else get_audio_stream_piece(stream)
 		channels := voice.audio.channels
 		length := len(samples) / channels
 		step := f64(voice.audio.sample_rate) / f64(sample_rate)
@@ -254,9 +254,9 @@ mix_audio :: proc(mixer:^Audio_Mixer, output:[]f32, sample_rate:int) {
 		for frame in 0 ..< frame_count {
 			// From a stream's last frame on, what it is blended with is in the next piece
 			for stream != nil && voice.cursor >= f64(length - 1) {
-				moved, more := advance_ogg_stream(stream, voice.looping)
+				moved, more := advance_audio_stream(stream, voice.looping)
 				voice.cursor -= f64(moved)
-				samples = get_ogg_stream_piece(stream)
+				samples = get_audio_stream_piece(stream)
 				length = len(samples) / channels
 				if !more do break
 			}

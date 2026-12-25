@@ -67,7 +67,7 @@ get_asset_folder_name :: proc(asset_type:Asset_Type) -> string {
 	target_assets.txt: one source path a line under assets/<target>/ (images\x\meme.png, Windows' slashes). The handhelds' builds merge
 	the target's folder into the shared one, so this list is the only record of which file came from where, and the user's
 	rule is that the target's copy wins (#47). Paths are compared without their extension, because the build changes some:
-	.png to the 3DS's .t3x, .glb to .mbm, .mp3 to .wav
+	.png to the 3DS's .t3x, .glb to .mbm
 */
 @(private)
 keep_target_asset_matches :: proc(matches:[]string, asset_type:Asset_Type, list:string) -> []string {

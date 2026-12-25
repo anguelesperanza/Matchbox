@@ -17,7 +17,7 @@ These items were deliberately left, or were not verified. Each says why, so it c
 - **The `Image` allocator choice** follows `main`: an Image keeps the allocator it was made with.
 - **PBR materials.** Lighting stays Blinn-Phong plus emissive and normal maps; glTF roughness/metallic are still
   converted to shininess rather than used.
-- **Audio** is written for every target (2026-12-23, #148 to #151); an OGG streams (#171); MP3 is not read (#173, canceled).
+- **Audio** is written for every target (2026-12-23, #148 to #151); an OGG or MP3 streams (#171, #173).
 - **`odin check -vet` fails, on purpose for now.** The unused `import lib` in nine NRI binding files (`NRIDescs`,
   `NRIImgui`, `NRILowLatency`, `NRIMeshShader`, `NRIRayTracing`, `NRIStreamer`, `NRISwapChain`, `NRIUpscaler`,
   `NRIVideo`) and the unused `import nri` in `render_nri.odin` are extensions that will be used later. Do not

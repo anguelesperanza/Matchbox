@@ -7,7 +7,7 @@ Everything here is for making a game with Matchbox. Run the commands from the ga
 | [tritex](#tritex) | PNG and JPEG to the 3DS's `.t3x` | Any 3DS build |
 | [sheetpack](#sheetpack) | A folder of frames to one sprite sheet | Animated sprites |
 | [modelpack](#modelpack) | glTF models to `.mbm` | 3DS and Vita builds with models |
-| [mp3towav](#mp3towav) | MP3 and FLAC to WAV | Sounds that are not WAV or OGG |
+| [mp3towav](#mp3towav) | MP3, FLAC and OGG to WAV | FLAC sounds; short sounds you want as WAV |
 | [mbsc](#mbsc) | Compiles a `.mbs` shader for every target | Writing your own shaders |
 | [build_box3d.ps1](#build_box3dps1) | Builds the physics library | 3DS, Vita and Android builds with physics (runs by itself) |
 | [console_deploy](#console_deploy) | Sends a build to a 3DS or Vita over FTP | Testing on a console |
@@ -17,7 +17,6 @@ The build scripts look for the `.exe` files in `tools/`. These are the ones they
 ```bat
 odin build tools/tritex.odin -file -out:tools/tritex.exe -o:speed
 odin build tools/modelpack.odin -file -out:tools/modelpack.exe -o:speed
-odin build tools/mp3towav.odin -file -out:tools/mp3towav.exe -o:speed
 ```
 
 After a Matchbox update, build `modelpack` and `mbsc` again: they share code and file formats with it.
@@ -260,11 +259,9 @@ tools\modelpack assets\models\hero.glb build\packed build\packed\images 22
 
 # mp3towav
 
-**mp3towav** turns an MP3, FLAC or OGG file into a 16-bit WAV. Matchbox plays WAV and OGG on every target, and MP3 on none.
-An OGG can be used as it is, and is much smaller than a WAV: better for music.
-
-`3ds_build.bat` runs it for any `.mp3` in `assets/audio`. That only helps the 3DS build, so for a game on other targets
-convert the file once and keep the WAV in `assets/audio`.
+**mp3towav** turns an MP3, FLAC or OGG file into a 16-bit WAV. **Most games do not need it:** Matchbox plays WAV,
+OGG and MP3 as they are on every target. It is for a FLAC, which Matchbox does not read, or to have a short sound as WAV.
+The build scripts do not use it.
 
 ## Building
 
@@ -275,7 +272,7 @@ odin build tools/mp3towav.odin -file -out:tools/mp3towav.exe -o:speed
 ## Usage
 
 ```bat
-tools\mp3towav -i jump.mp3 -o assets\audio\jump.wav
+tools\mp3towav -i jump.flac -o assets\audio\jump.wav
 tools\mp3towav -i theme.mp3 -o assets\audio\theme.wav -r 32000 -c 1
 ```
 

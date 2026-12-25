@@ -8,6 +8,7 @@ package matchbox
 */
 
 import "core:math"
+import "core:slice"
 import "core:testing"
 
 /*A mono sound that is `value` throughout, at 48 kHz*/
@@ -319,13 +320,28 @@ a_fading_voice_makes_way_before_a_playing_one :: proc(t:^testing.T) {
 @(private = "file")
 SWEEP_OGG :: #load("testdata/audio/sweep.ogg")
 
+// The same sound from ffmpeg's LAME, at one bitrate throughout and at one that varies. Both say how much silence the encoder added
+@(private = "file")
+SWEEP_MP3 :: #load("testdata/audio/sweep.mp3")
+
+@(private = "file")
+SWEEP_VBR_MP3 :: #load("testdata/audio/sweep_vbr.mp3")
+
+@(private = "file")
+SWEEPS := [?][]u8{SWEEP_OGG, SWEEP_MP3, SWEEP_VBR_MP3}
+
 /*Against the whole file read at once, over three times round, at a rate that lands between samples and in pieces that line up with nothing*/
 @(test)
 a_stream_mixes_as_the_whole_sound_does :: proc(t:^testing.T) {
-	whole, whole_ok := read_ogg(SWEEP_OGG)
-	stream, stream_ok := open_ogg_stream(SWEEP_OGG)
+	for bytes in SWEEPS do expect_stream_mixes_as_whole(t, bytes)
+}
+
+@(private = "file")
+expect_stream_mixes_as_whole :: proc(t:^testing.T, bytes:[]u8) {
+	whole, whole_ok := read_audio(bytes)
+	stream, stream_ok := open_audio_stream(bytes)
 	defer delete(whole.samples)
-	defer close_ogg_stream(stream.stream)
+	defer close_audio_stream(stream.stream)
 	testing.expect(t, whole_ok && stream_ok)
 	testing.expect_value(t, stream.channels, 2)
 	testing.expect_value(t, stream.sample_rate, 44100)
@@ -352,11 +368,16 @@ a_stream_mixes_as_the_whole_sound_does :: proc(t:^testing.T) {
 /*It ends with the file, and a loop turned off part way through its second time round ends with that*/
 @(test)
 a_stream_ends_where_its_file_does :: proc(t:^testing.T) {
-	whole, _ := read_ogg(SWEEP_OGG)
+	for bytes in SWEEPS do expect_stream_ends_with_file(t, bytes)
+}
+
+@(private = "file")
+expect_stream_ends_with_file :: proc(t:^testing.T, bytes:[]u8) {
+	whole, _ := read_audio(bytes)
 	defer delete(whole.samples)
 	length := len(whole.samples) / 2
-	stream, _ := open_ogg_stream(SWEEP_OGG)
-	defer close_ogg_stream(stream.stream)
+	stream, _ := open_audio_stream(bytes)
+	defer close_audio_stream(stream.stream)
 
 	for loops in 0 ..= 1 {
 		mixer:Audio_Mixer
@@ -375,8 +396,13 @@ a_stream_ends_where_its_file_does :: proc(t:^testing.T) {
 /*The first playing fades out, and only then does the second start, from the beginning*/
 @(test)
 a_stream_played_again_starts_over :: proc(t:^testing.T) {
-	stream, _ := open_ogg_stream(SWEEP_OGG)
-	defer close_ogg_stream(stream.stream)
+	for bytes in SWEEPS do expect_stream_starts_over(t, bytes)
+}
+
+@(private = "file")
+expect_stream_starts_over :: proc(t:^testing.T, bytes:[]u8) {
+	stream, _ := open_audio_stream(bytes)
+	defer close_audio_stream(stream.stream)
 	mixer:Audio_Mixer
 	beginning, output:[256]f32
 	first := start_mixer_voice(&mixer, stream, {})
@@ -399,7 +425,61 @@ a_stream_played_again_starts_over :: proc(t:^testing.T) {
 }
 
 @(test)
-a_stream_needs_an_ogg :: proc(t:^testing.T) {
-	_, ok := open_ogg_stream(transmute([]u8)string("RIFF, which is a WAV"))
+a_stream_needs_an_ogg_or_mp3 :: proc(t:^testing.T) {
+	_, ok := open_audio_stream(transmute([]u8)string("RIFF, which is a WAV"))
 	testing.expect(t, !ok)
+}
+
+/*As long as the OGG it was made from, so with the encoder's silence gone, and the same sound at the same place in it*/
+@(test)
+an_mp3_is_the_sound_it_was_made_from :: proc(t:^testing.T) {
+	original, _ := read_ogg(SWEEP_OGG)
+	defer delete(original.samples)
+	for bytes in ([?][]u8{SWEEP_MP3, SWEEP_VBR_MP3}) {
+		sound, ok := read_audio(bytes)
+		defer delete(sound.samples)
+		testing.expect(t, ok)
+		testing.expect_value(t, sound.channels, original.channels)
+		testing.expect_value(t, sound.sample_rate, original.sample_rate)
+		if !testing.expect_value(t, len(sound.samples), len(original.samples)) do continue
+
+		error, power:f64
+		for sample, i in original.samples {
+			error += math.pow(f64(sample) - f64(sound.samples[i]), 2)
+			power += math.pow(f64(sample), 2)
+		}
+		testing.expectf(t, error < power * 0.01, "it differs by %v of the sound", error / power)
+	}
+}
+
+/*A title in front is stepped over; one cut short plays what there is; and what only looks like an MP3 is refused*/
+@(test)
+a_tagged_or_broken_mp3 :: proc(t:^testing.T) {
+	whole, _ := read_audio(SWEEP_MP3)
+	defer delete(whole.samples)
+
+	header := [10]u8{'I', 'D', '3', 3, 0, 0, 0, 0, 1, 0} // 128 bytes of tag follow: seven bits a byte
+	tagged := make([dynamic]u8)
+	defer delete(tagged)
+	append(&tagged, ..header[:])
+	for _ in 0 ..< 128 do append(&tagged, 0)
+	append(&tagged, ..SWEEP_MP3)
+	sound, ok := read_audio(tagged[:])
+	defer delete(sound.samples)
+	testing.expect(t, ok)
+	testing.expect(t, slice.equal(sound.samples, whole.samples))
+
+	file := SWEEP_MP3
+	half, half_ok := read_audio(file[:len(file) / 2])
+	defer delete(half.samples)
+	testing.expect(t, half_ok)
+	testing.expect_value(t, len(half.samples), len(whole.samples))
+	testing.expect(t, slice.equal(half.samples[:8000], whole.samples[:8000]))
+
+	junk:[4096]u8
+	copy(junk[:], []u8{0xFF, 0xFB, 0x90, 0x00})
+	_, junk_ok := read_audio(junk[:])
+	testing.expect(t, !junk_ok)
+	_, junk_stream_ok := open_audio_stream(junk[:])
+	testing.expect(t, !junk_stream_ok)
 }

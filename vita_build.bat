@@ -162,6 +162,9 @@ for %%b in (%BRIDGES%) do (
 for /f "delims=" %%r in ('odin root') do set "ODIN_FOLDER=%%r"
 arm-vita-eabi-gcc -c "%ODIN_FOLDER%vendor\stb\src\stb_vorbis.c" -o "%BUILD%\stb_vorbis.o" %ARCH% -O2 -w
 if errorlevel 1 goto :fail
+:: And the MP3 decoder, out of Odin's miniaudio (matchbox\mp3\mp3.c)
+arm-vita-eabi-gcc -c "matchbox\mp3\mp3.c" -I"%ODIN_FOLDER%vendor\miniaudio\src" -o "%BUILD%\mp3.o" %ARCH% -O2 -w
+if errorlevel 1 goto :fail
 :: ---------------------------------------------------------------
 :: Box3D, for a game that calls it and no other: its functions are named in the assembly then.
 :: tools\build_box3d.ps1 makes the library the first time

@@ -111,12 +111,12 @@ place_body :: proc(body:^Physics_Body, hit:Ray_Hit) -> bool
 get_category_bits :: proc(categories:$T/bit_set[$E; u64]) -> u64
 // level.create_collider_body(description, category) makes the body a level's collider describes (level/collider.odin)
 
-// WAV and OGG, on every target. The 3DS needs sdmc:/3ds/dspfirm.cdc, from the DSP1 app, and is silent without it
+// WAV, OGG and MP3, on every target. The 3DS needs sdmc:/3ds/dspfirm.cdc, from the DSP1 app, and is silent without it
 // Types: Audio, Audio_Voice, Audio_Settings{looping, volume, position, attenuation}, Audio_Attenuation{model, minimum_distance, maximum_distance, rolloff}
 load_audio :: proc(filename:string) -> (audio:Audio)
 load_audio_checked :: proc(filename:string) -> (audio:Audio, ok:bool)
 create_audio :: proc(bytes:[]u8) -> (audio:Audio, ok:bool)
-load_audio_stream :: proc(filename:string) -> (audio:Audio) // an OGG decoded as it plays, for music: about 1 MB a minute, not 10. Plays once at a time
+load_audio_stream :: proc(filename:string) -> (audio:Audio) // an OGG or MP3 decoded as it plays, for music: about 1 MB a minute, not 10. Plays once at a time
 load_audio_stream_checked :: proc(filename:string) -> (audio:Audio, ok:bool)
 create_audio_stream :: proc(bytes:[]u8) -> (audio:Audio, ok:bool) // `bytes` must stay until destroy_audio
 destroy_audio :: proc(audio:Audio)

@@ -117,7 +117,7 @@ when !VITA {
 		if mbi.audio_output.started do ctru.LightLock_Unlock(&mbi.audio_output.lock)
 	}
 
-	/*Linear memory as an Odin allocator, for the WAV and OGG readers to write their samples straight into*/
+	/*Linear memory as an Odin allocator, for the readers of each file type to write their samples straight into*/
 	@(private)
 	get_audio_allocator :: proc() -> runtime.Allocator {
 		allocate :: proc(_:rawptr, mode:runtime.Allocator_Mode, size, alignment:int, old_memory:rawptr, old_size:int, location := #caller_location) -> ([]byte, runtime.Allocator_Error) {
@@ -137,7 +137,7 @@ when !VITA {
 	}
 
 	/*
-		The sound `filename` names in assets/audio, WAV or OGG, decoded whole into memory: a minute of 44.1 kHz stereo is 10 MB.
+		The sound `filename` names in assets/audio, WAV, OGG or MP3, decoded whole into memory: a minute of 44.1 kHz stereo is 10 MB.
 		The caller frees it with destroy_audio
 	*/
 	load_audio :: proc(filename:string) -> (audio:Audio) {
@@ -162,17 +162,13 @@ when !VITA {
 		}
 		defer delete(bytes)
 		audio, ok = create_audio(bytes)
-		if !ok do log_message(.Warning, "Not a WAV or OGG this can play, or too big for the memory left: %s", path)
+		if !ok do log_message(.Warning, "Not a WAV, OGG or MP3 this can play, or too big for the memory left: %s", path)
 		return
 	}
 
-	/*A sound from a WAV or OGG file's bytes, for one built into the program with #load. `bytes` is not needed afterwards. False when it is neither*/
+	/*A sound from a WAV, OGG or MP3 file's bytes, for one built into the program with #load. `bytes` is not needed afterwards. False when it is none of them*/
 	create_audio :: proc(bytes:[]u8) -> (audio:Audio, ok:bool) {
-		if len(bytes) >= 4 && string(bytes[:4]) == "OggS" {
-			audio, ok = read_ogg(bytes, get_audio_allocator())
-		} else {
-			audio, ok = read_wav(bytes, get_audio_allocator())
-		}
+		audio, ok = read_audio(bytes, get_audio_allocator())
 		if !ok do return
 		if start_audio_output() {
 			// The chip reads memory, not the processor's cache, where the last of the samples may still be
@@ -188,7 +184,7 @@ when !VITA {
 		// The chip hears of it a few milliseconds from now, and until then reads on: what is loaded next must not be there yet
 		if playing do ctru.svcSleepThread(15_000_000)
 		delete(audio.samples, get_audio_allocator())
-		close_ogg_stream(audio.stream, get_audio_allocator())
+		close_audio_stream(audio.stream, get_audio_allocator())
 	}
 
 	/*Takes the sound off the chip and ends its voices; false when it was not playing*/
@@ -240,7 +236,7 @@ when !VITA {
 				return {}
 			}
 		}
-		rewind_ogg_stream(audio.stream)
+		rewind_audio_stream(audio.stream)
 		// Two now, so the second is there before the first ends; the thread fills the rest
 		for _ in 0 ..< 2 do fill_channel_stream(handle.slot)
 		return handle
@@ -462,7 +458,7 @@ when !VITA {
 
 		size := STREAM_BUFFER_FRAMES * voice.audio.channels
 		samples := stream.samples[stream.next * STREAM_BUFFER_FRAMES * 2:][:size]
-		frames, started_over := decode_ogg_stream(voice.audio.stream, samples, voice.looping)
+		frames, started_over := decode_audio_stream(voice.audio.stream, samples, voice.looping)
 		if frames == 0 do return
 		ctru.DSP_FlushDataCache(raw_data(samples), u32(size * size_of(i16)))
 		buffer^ = {data_vaddr = raw_data(samples), nsamples = u32(frames)}

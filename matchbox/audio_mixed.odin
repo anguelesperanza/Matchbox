@@ -25,7 +25,7 @@ when NRI_TARGET || VITA {
 	}
 
 	/*
-		The sound `filename` names in assets/audio, WAV or OGG, decoded whole into memory: a minute of 44.1 kHz stereo is 10 MB.
+		The sound `filename` names in assets/audio, WAV, OGG or MP3, decoded whole into memory: a minute of 44.1 kHz stereo is 10 MB.
 		The caller frees it with destroy_audio
 	*/
 	load_audio :: proc(filename:string) -> (audio:Audio) {
@@ -50,21 +50,16 @@ when NRI_TARGET || VITA {
 		}
 		defer delete(bytes)
 		audio, ok = create_audio(bytes)
-		if !ok do log_message(.Warning, "Not a WAV or OGG this can play: %s", path)
+		if !ok do log_message(.Warning, "Not a WAV, OGG or MP3 this can play: %s", path)
 		return
 	}
 
 	/*
-		A sound from a WAV or OGG file's bytes, for one built into the program with #load. `bytes` is not needed afterwards. False when
-		it is neither
+		A sound from a WAV, OGG or MP3 file's bytes, for one built into the program with #load. `bytes` is not needed afterwards. False when
+		it is none of them
 	*/
 	create_audio :: proc(bytes:[]u8) -> (audio:Audio, ok:bool) {
-		allocator := get_audio_allocator()
-		if len(bytes) >= 4 && string(bytes[:4]) == "OggS" {
-			audio, ok = read_ogg(bytes, allocator)
-		} else {
-			audio, ok = read_wav(bytes, allocator)
-		}
+		audio, ok = read_audio(bytes, get_audio_allocator())
 		if ok do start_audio_output()
 		return
 	}
@@ -76,7 +71,7 @@ when NRI_TARGET || VITA {
 			end_mixer_voices_of(&mbi.audio_mixer, audio)
 		}
 		delete(audio.samples, get_audio_allocator())
-		close_ogg_stream(audio.stream, get_audio_allocator())
+		close_audio_stream(audio.stream, get_audio_allocator())
 	}
 
 	/*
